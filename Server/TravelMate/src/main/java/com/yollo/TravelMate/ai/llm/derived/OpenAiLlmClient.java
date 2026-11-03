@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.yollo.TravelMate.ai.llm.base.*;
 import com.yollo.TravelMate.ai.llm.budget.*;
@@ -18,6 +19,7 @@ import org.springframework.web.client.RestClient;
 @Component
 public class OpenAiLlmClient implements LlmStrategy {
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final int MAX_STREAM_OUTPUT_TOKENS = 512;
     private final RestClient restClient;
     private final String model;
     private final String apiKey;
@@ -26,6 +28,10 @@ public class OpenAiLlmClient implements LlmStrategy {
     private final LlmCallGuard guard;
     private final OpenAiToolContracts.Mode toolContractMode;
     private final OpenAiBatchBudget batchBudget;
+    private final ReasoningEffort reasoningEffort;
+    private final boolean streamingEnabled;
+
+    public enum ReasoningEffort { PROVIDER_DEFAULT, NONE }
 
     @Autowired
     public OpenAiLlmClient(
@@ -38,12 +44,23 @@ public class OpenAiLlmClient implements LlmStrategy {
             @Value("${openai.limits-model:}") String limitsModel,
             @Value("${openai.limits-source:}") String limitsSource,
             @Value("${openai.tool-contract-mode:CANONICAL}") OpenAiToolContracts.Mode toolContractMode,
+            @Value("${openai.reasoning-effort:NONE}") ReasoningEffort reasoningEffort,
+            @Value("${openai.streaming-enabled:true}") boolean streamingEnabled,
             OpenAiBatchBudget batchBudget,
             LlmCallGuard guard
     ) {
-        this(LlmHttpClients.create(baseUrl), apiKey, TokenBudget.Limits.builder()
-                .provider(LlmProvider.OPENAI).model(model).contextTokens(contextTokens).outputReservation(maxOutputTokens)
-                .modelOutputLimit(modelOutputLimit).limitsModel(limitsModel).limitsSource(limitsSource).build(), guard, toolContractMode, batchBudget);
+        this(
+                LlmHttpClients.create(baseUrl),
+                apiKey,
+                TokenBudget.Limits.builder()
+                        .provider(LlmProvider.OPENAI).model(model).contextTokens(contextTokens).outputReservation(maxOutputTokens)
+                        .modelOutputLimit(modelOutputLimit).limitsModel(limitsModel).limitsSource(limitsSource).build(),
+                guard,
+                toolContractMode,
+                batchBudget,
+                reasoningEffort,
+                streamingEnabled
+        );
     }
 
     public OpenAiLlmClient(
@@ -84,6 +101,40 @@ public class OpenAiLlmClient implements LlmStrategy {
             OpenAiToolContracts.Mode toolContractMode,
             OpenAiBatchBudget batchBudget
     ) {
+        this(restClient, apiKey, limits, guard, toolContractMode, batchBudget, ReasoningEffort.PROVIDER_DEFAULT);
+    }
+
+    public OpenAiLlmClient(
+            RestClient restClient,
+            String apiKey,
+            TokenBudget.Limits limits,
+            LlmCallGuard guard,
+            OpenAiToolContracts.Mode toolContractMode,
+            OpenAiBatchBudget batchBudget,
+            ReasoningEffort reasoningEffort
+    ) {
+        this(
+                restClient,
+                apiKey,
+                limits,
+                guard,
+                toolContractMode,
+                batchBudget,
+                reasoningEffort,
+                false
+        );
+    }
+
+    public OpenAiLlmClient(
+            RestClient restClient,
+            String apiKey,
+            TokenBudget.Limits limits,
+            LlmCallGuard guard,
+            OpenAiToolContracts.Mode toolContractMode,
+            OpenAiBatchBudget batchBudget,
+            ReasoningEffort reasoningEffort,
+            boolean streamingEnabled
+    ) {
         this.restClient = restClient;
         this.model = limits.model();
         this.apiKey = apiKey;
@@ -92,6 +143,8 @@ public class OpenAiLlmClient implements LlmStrategy {
         this.guard = guard;
         this.toolContractMode = toolContractMode;
         this.batchBudget = batchBudget;
+        this.reasoningEffort = java.util.Objects.requireNonNull(reasoningEffort);
+        this.streamingEnabled = streamingEnabled;
     }
 
     @Override
@@ -111,7 +164,16 @@ public class OpenAiLlmClient implements LlmStrategy {
 
     @Override
     public LlmTurn chat(List<LlmMessage> messages, List<LlmTurn.ToolDefinition> tools) {
-        return complete(messages, tools, false);
+        return complete(messages, tools, false, streamingEnabled ? ignored -> {} : null);
+    }
+
+    @Override
+    public LlmTurn chatStream(
+            List<LlmMessage> messages,
+            List<LlmTurn.ToolDefinition> tools,
+            Consumer<String> onTextDelta
+    ) {
+        return complete(messages, tools, false, java.util.Objects.requireNonNull(onTextDelta));
     }
 
     private LlmTurn complete(
@@ -119,15 +181,26 @@ public class OpenAiLlmClient implements LlmStrategy {
             List<LlmTurn.ToolDefinition> tools,
             boolean jsonOutput
     ) {
+        return complete(messages, tools, jsonOutput, null);
+    }
+
+    private LlmTurn complete(
+            List<LlmMessage> messages,
+            List<LlmTurn.ToolDefinition> tools,
+            boolean jsonOutput,
+            Consumer<String> onTextDelta
+    ) {
         var preparedTools = OpenAiToolContracts.prepare(tools, toolContractMode);
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("model", model);
         request.put("input", messages.stream().flatMap(message -> wireItems(message).stream()).toList());
-        request.put("stream", false);
+        request.put("stream", onTextDelta != null);
+        if (reasoningEffort == ReasoningEffort.NONE) request.put("reasoning", Map.of("effort", "none"));
         request.put("store", false);
         request.put("service_tier", "default");
         request.put("truncation", "disabled");
-        request.put("max_output_tokens", maxOutputTokens);
+        request.put("max_output_tokens", onTextDelta == null
+                ? maxOutputTokens : Math.min(maxOutputTokens, MAX_STREAM_OUTPUT_TOKENS));
         request.put("include", List.of("reasoning.encrypted_content"));
         if (jsonOutput) request.put("text", Map.of("format", Map.of("type", "json_object")));
         if (!tools.isEmpty()) {
@@ -151,7 +224,7 @@ public class OpenAiLlmClient implements LlmStrategy {
                     countedInput.set(counted);
                     return counted;
                 },
-                () -> infer(request), this::receipt, response -> {
+                () -> infer(request, onTextDelta), this::receipt, response -> {
                     batchBudget.verifyProvider(reservation.get(), response);
                     batchBudget.observe(reservation.get(), receipt(response), countedInput.get());
                     return decode(response, preparedTools);
@@ -178,8 +251,18 @@ public class OpenAiLlmClient implements LlmStrategy {
                 "OPENAI_RESPONSES_INPUT_TOKENS", null, count);
     }
 
-    private JsonNode infer(Map<String, Object> request) {
+    private JsonNode infer(Map<String, Object> request, Consumer<String> onTextDelta) {
         try {
+            if (onTextDelta != null) {
+                return restClient.post().uri("/responses")
+                        .header("Authorization", "Bearer " + apiKey)
+                        .body(request).exchange((httpRequest, response) -> {
+                            if (!response.getStatusCode().is2xxSuccessful()) {
+                                throw new java.io.IOException("OpenAI streaming request failed");
+                            }
+                            return OpenAiResponseStream.read(response.getBody(), onTextDelta);
+                        });
+            }
             return restClient.post().uri("/responses")
                     .header("Authorization", "Bearer " + apiKey)
                     .body(request).retrieve().body(JsonNode.class);

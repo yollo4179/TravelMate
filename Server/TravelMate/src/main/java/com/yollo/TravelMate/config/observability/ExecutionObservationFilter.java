@@ -37,7 +37,7 @@ public class ExecutionObservationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return !path.equals("/api/v1/conversation/turns")
+        return !path.equals("/api/v1/conversation/turns") && !path.equals("/api/v1/conversation/turns/stream")
                 && !path.startsWith("/api/v1/plans") && !path.startsWith("/api/v1/planning-jobs/");
     }
 
@@ -60,6 +60,15 @@ public class ExecutionObservationFilter extends OncePerRequestFilter {
         response.setHeader("X-Request-Id", requestId);
         response.setHeader("X-Conversation-Id", conversationId);
         try (var scope = ObservationContext.open(context)) {
+            if (request.getRequestURI().equals("/api/v1/conversation/turns/stream")) {
+                // Response buffering would hide every flushed SSE frame until generation finishes.
+                chain.doFilter(cachedRequest, response);
+                String rawBody = new String(cachedRequest.getContentAsByteArray(), StandardCharsets.UTF_8);
+                var input = mapper.createObjectNode().put("method", request.getMethod()).put("path", request.getRequestURI())
+                        .put("rawBody", rawBody).put("bodySha256", LlmCallGuard.sha256(rawBody));
+                ObservationContext.record(ObservationContext.Event.API_REQUEST, input);
+                return;
+            }
             try {
                 chain.doFilter(cachedRequest, cachedResponse);
             } finally {

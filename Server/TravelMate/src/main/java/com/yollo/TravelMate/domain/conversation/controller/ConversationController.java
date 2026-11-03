@@ -1,6 +1,9 @@
 package com.yollo.TravelMate.domain.conversation.controller;
 
 import java.util.UUID;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
 import com.yollo.TravelMate.domain.conversation.service.ConversationService;
@@ -8,6 +11,9 @@ import com.yollo.TravelMate.domain.user.entity.User;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -23,5 +29,40 @@ public class ConversationController {
             @Valid @RequestBody ConversationRequest request
     ) {
         return conversation.respond(user.getUid(), turnKey, request);
+    }
+
+    @PostMapping(value = "/turns/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<StreamingResponseBody> stream(
+            @AuthenticationPrincipal User user,
+            @RequestHeader("Idempotency-Key") UUID turnKey,
+            @Valid @RequestBody ConversationRequest request
+    ) {
+        String userUid = user.getUid();
+        var captured = ObservationContext.capture();
+        StreamingResponseBody body = output -> {
+            try (var scope = ObservationContext.open(captured)) {
+                long started = System.nanoTime();
+                try {
+                    conversation.respond(userUid, turnKey, request, event -> {
+                        try {
+                            String frame = "event: " + event.type().name() + "\ndata: "
+                                    + event.payload() + "\n\n";
+                            output.write(frame.getBytes(StandardCharsets.UTF_8));
+                            output.flush();
+                        } catch (java.io.IOException exception) {
+                            throw new UncheckedIOException(exception);
+                        }
+                    });
+                } finally {
+                    var receipt = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                            .put("httpStatus", 200).put("streaming", true)
+                            .put("durationMs", (System.nanoTime() - started) / 1_000_000.0);
+                    ObservationContext.record(ObservationContext.Event.API_RESPONSE, receipt);
+                }
+            }
+        };
+        return ResponseEntity.ok().contentType(MediaType.TEXT_EVENT_STREAM)
+                .header("Cache-Control", "no-cache, no-transform")
+                .header("X-Accel-Buffering", "no").body(body);
     }
 }

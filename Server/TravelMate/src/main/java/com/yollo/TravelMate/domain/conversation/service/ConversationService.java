@@ -7,12 +7,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.*;
 import com.yollo.TravelMate.ai.llm.budget.TokenBudgetException;
 import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
+import com.yollo.TravelMate.domain.conversation.data.ConversationStreamEvent;
+import com.yollo.TravelMate.domain.conversation.data.ConversationStreamEvent.Phase;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.*;
 import com.yollo.TravelMate.domain.conversation.tool.*;
 import com.yollo.TravelMate.domain.plan.prompts.ContextPlanPromptFactory.CitationSource;
@@ -46,6 +49,7 @@ public class ConversationService {
             출처 표시는 citations만 사용하고 설명 문자열에 출처 ID를 별도로 만들어 쓰지 마라.
             출력 분량과 입력 근거의 분량은 별개다. 전달된 전체 original을 검토하되 답변에 원문 전체를 옮기지 마라.
             단순 장소명 조회는 찾은 장소와 구별되는 특징을 한두 문장으로 답하라. 묻지 않은 역사·연혁을 나열하지 마라.
+            결과 개수를 지정하지 않은 장소 검색은 limit=5를 사용하라. 별도 data로 전달되는 장소 목록을 설명에서 다시 나열하지 마라.
             복합 질문은 요청한 조건별 핵심과 제한·불확실성을 간결하게 설명하라. 사용자가 자세한 설명을 요청하면 필요한 내용을 더 설명할 수 있다.
             citations.quote는 설명의 주장을 뒷받침하는 최소한의 연속 원문 구간을 그대로 인용하라. 원문 전체를 기본 인용으로 쓰지 마라.
             부정·주체·조건·시점이 달라지지 않도록 필요한 앞뒤 문맥은 포함하라. 상충 근거를 짧게 만들기 위해 생략하지 마라.
@@ -98,15 +102,31 @@ public class ConversationService {
     }
 
     public ConversationResponse respond(String userUid, UUID turnKey, ConversationRequest request) {
+        return respond(userUid, turnKey, request, null);
+    }
+
+    public ConversationResponse respond(
+            String userUid,
+            UUID turnKey,
+            ConversationRequest request,
+            Consumer<ConversationStreamEvent> progress
+    ) {
         try (var scope = ObservationContext.open(ObservationContext.child(
                 ObservationContext.Phase.CONVERSATION, null, null, null))) {
-            var response = run(userUid, turnKey, request);
+            emit(progress, ConversationStreamEvent.Type.STATUS, mapper.valueToTree(Phase.ACCEPTED));
+            var response = run(userUid, turnKey, request, progress);
             ObservationContext.record(ObservationContext.Event.TURN_RESULT, mapper.valueToTree(response));
+            emit(progress, ConversationStreamEvent.Type.COMPLETE, mapper.valueToTree(response));
             return response;
         }
     }
 
-    private ConversationResponse run(String userUid, UUID turnKey, ConversationRequest request) {
+    private ConversationResponse run(
+            String userUid,
+            UUID turnKey,
+            ConversationRequest request,
+            Consumer<ConversationStreamEvent> progress
+    ) {
         List<LlmMessage> messages = new ArrayList<>();
         messages.add(LlmMessage.text(LlmMessage.Role.SYSTEM, SYSTEM_PROMPT));
         request.history().forEach(message -> messages.add(LlmMessage.text(
@@ -124,7 +144,12 @@ public class ConversationService {
             final LlmTurn completion;
             try (var scope = ObservationContext.open(ObservationContext.child(
                     ObservationContext.Phase.CONVERSATION, null, null, turn))) {
-                completion = llm.chat(List.copyOf(messages), registry.definitions());
+                emit(progress, ConversationStreamEvent.Type.STATUS,
+                        mapper.valueToTree(observations.isEmpty() ? Phase.SELECTING : Phase.EXPLAINING));
+                completion = progress == null
+                        ? llm.chat(List.copyOf(messages), registry.definitions())
+                        : llm.chatStream(List.copyOf(messages), registry.definitions(), delta ->
+                                emit(progress, ConversationStreamEvent.Type.ANSWER_DELTA, mapper.valueToTree(delta)));
                 if (completion == null) throw new IllegalStateException("모델 응답이 없습니다.");
                 var observedTurn = mapper.createObjectNode().put("modelTurn", turn).put("content", completion.content());
                 observedTurn.set("toolCalls", mapper.valueToTree(completion.toolCalls()));
@@ -150,6 +175,7 @@ public class ConversationService {
             }
             messages.add(LlmMessage.assistant(completion));
             for (var call : completion.toolCalls()) {
+                emit(progress, ConversationStreamEvent.Type.STATUS, mapper.valueToTree(Phase.SEARCHING));
                 var invocation = ConversationTool.Invocation.builder().userUid(userUid).turnKey(turnKey).request(request).build();
                 long toolStarted = System.nanoTime();
                 final ConversationToolExecutor.Executed executed;
@@ -168,6 +194,11 @@ public class ConversationService {
                 if (toolFailurePolicy == ToolFailurePolicy.STOP && executed.status() == ToolStatus.FAILED) {
                     return renderer.render(primary, null, Termination.TOOL_FAILED, turn, observations);
                 }
+                if (executed.status() != ToolStatus.FAILED) {
+                    var available = mapper.createObjectNode().put("type", result.type().name());
+                    available.set("data", result.publicData());
+                    emit(progress, ConversationStreamEvent.Type.RESULT, available);
+                }
                 sources.putAll(result.sources());
                 var feedback = mapper.createObjectNode().put("type", result.type().name());
                 feedback.set("data", result.modelData());
@@ -176,6 +207,14 @@ public class ConversationService {
             }
         }
         return renderer.render(primary, null, Termination.MODEL_LIMIT, maxModelTurns, observations);
+    }
+
+    private static void emit(
+            Consumer<ConversationStreamEvent> progress,
+            ConversationStreamEvent.Type type,
+            com.fasterxml.jackson.databind.JsonNode payload
+    ) {
+        if (progress != null) progress.accept(new ConversationStreamEvent(type, payload));
     }
 
     private static boolean validCallIds(List<LlmTurn.ToolCall> calls, Set<String> usedCallIds) {

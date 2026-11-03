@@ -1,6 +1,7 @@
 package com.yollo.TravelMate.ai.llm.base;
 
 import java.util.List;
+import java.util.function.Consumer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
@@ -29,5 +30,14 @@ public class StrategyLlmClient implements LlmClient {
     @Override
     public LlmTurn chat(List<LlmMessage> messages, List<LlmTurn.ToolDefinition> tools) {
         return selected.chat(messages, tools);
+    }
+
+    @Override
+    public LlmTurn chatStream(
+            List<LlmMessage> messages,
+            List<LlmTurn.ToolDefinition> tools,
+            Consumer<String> onTextDelta
+    ) {
+        return selected.chatStream(messages, tools, onTextDelta);
     }
 }

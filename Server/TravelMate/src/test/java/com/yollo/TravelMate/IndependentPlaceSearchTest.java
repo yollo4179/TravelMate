@@ -117,6 +117,31 @@ class IndependentPlaceSearchTest {
     }
 
     @Test
+    void omitsOnlyARepeatedModelSummaryWhileKeepingPublicDescriptionAndEveryOriginal() throws Exception {
+        var searches = mock(PlaceSemanticSearchService.class);
+        String repeated = ORIGINAL.substring(0, 200);
+        var document = mapper.createObjectNode().put("id", 101).put("name", "A").put("description", repeated);
+        var place = mapper.treeToValue(document, PlaceResult.class);
+        when(searches.search(any(PlaceSearchRequest.class))).thenReturn(List.of(new PlaceSemanticSearchResult(
+                place, .8f, List.of(new SearchEvidenceChunk(chunk(mapper, ORIGINAL, WALK))))));
+        var tool = new SearchPlacesTool(searches, resolver, new ContextPlanPromptFactory(mapper), mapper);
+        var invocation = ConversationTool.Invocation.builder().request(new ConversationRequest("find", null, List.of()))
+                .arguments(mapper.readTree("{\"query\":\"find\"}")).build();
+        var compact = tool.execute(invocation);
+        var candidate = compact.modelData().path("candidates").get(0);
+        assertFalse(candidate.has("description"));
+        assertEquals(repeated, compact.publicData().get(0).path("description").asText());
+        assertEquals(ORIGINAL, candidate.path("selectedEvidence").get(0).path("original").path("chunk_text").asText());
+        assertFalse(compact.sources().isEmpty());
+
+        document.put("description", "Unique condition missing from selected original");
+        var distinct = mapper.treeToValue(document, PlaceResult.class);
+        when(searches.search(any(PlaceSearchRequest.class))).thenReturn(List.of(new PlaceSemanticSearchResult(
+                distinct, .8f, List.of(new SearchEvidenceChunk(chunk(mapper, ORIGINAL, WALK))))));
+        assertEquals(document.get("description"), tool.execute(invocation).modelData().path("candidates").get(0).get("description"));
+    }
+
+    @Test
     void toolNeedsOnlyQueryAndPreservesOriginalsRelationsAndSupplementSeparation() throws Exception {
         var searches = mock(PlaceSemanticSearchService.class);
         var place = mapper.readValue("{\"id\":101,\"name\":\"A\",\"description\":\"summary\"}", PlaceResult.class);
