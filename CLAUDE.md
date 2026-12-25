@@ -58,6 +58,7 @@
 - 계층형 아키텍처: Controller, Service, Repository의 역할을 명확히 분리하세요. Controller에는 비즈니스 로직을 넣지 않습니다.
 - 의존성 주입: 필드 주입(@Autowired)을 피하고, 반드시 생성자 주입(Constructor Injection)을 사용하세요. (Lombok 사용 시 컴파일 타임에 안전하게 처리되도록 @RequiredArgsConstructor 활용)
 - 데이터 전송 객체 (DTO): Entity를 직접 반환하거나 요청으로 받지 말고, 반드시 용도에 맞는 DTO(Request/Response)를 분리하여 매핑하세요.
+- 오류 코드: 전체 목록과 처리 흐름은 `MDs/error_codes.md`를 보세요. 새 코드는 `domain/<분야>/exception/<분야>ErrorCode`(`ErrorType` 구현 enum)에 넣고, 같은 커밋에서 이 문서의 표도 고치세요(`ErrorCodeCatalogTest`가 어긋나면 실패합니다). 응답 code 값(`ERR_*`)은 클라이언트와의 약속이라 바꾸지 말고, 특정 코드만의 처리는 `ErrorCodeHandler` 구현(@Component)으로 붙이세요.
 
 3. 백엔드 (FastAPI & Python)
 - 타입 힌트 (Type Hinting): 모든 함수의 매개변수와 반환 값에 엄격한 타입 힌트를 적용하세요. (예: `def get_user(user_id: int) -> UserResponse:`)

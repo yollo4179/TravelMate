@@ -89,6 +89,8 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// ErrorCodeCatalogTest가 읽는 문서. 문서만 고쳐도 테스트가 다시 돌게 한다.
+	inputs.file('../../MDs/error_codes.md')
 }
 
 // Both profiles embed a content identity from exactly the same runtime source files.
