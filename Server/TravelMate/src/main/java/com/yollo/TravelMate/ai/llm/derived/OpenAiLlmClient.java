@@ -1,10 +1,12 @@
 package com.yollo.TravelMate.ai.llm.derived;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.yollo.TravelMate.ai.llm.base.*;
 import com.yollo.TravelMate.ai.llm.budget.*;
@@ -19,6 +21,8 @@ import org.springframework.web.client.RestClient;
 @Component
 public class OpenAiLlmClient implements LlmStrategy {
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** 스트리밍 호출의 출력 토큰 상한. 화면에 바로 보이는 대화 답변은 짧게 유지해 비용과 대기 시간을 줄인다. */
+    private static final int MAX_STREAM_OUTPUT_TOKENS = 512;
     private final RestClient restClient;
     private final String model;
     private final String apiKey;
@@ -34,6 +38,8 @@ public class OpenAiLlmClient implements LlmStrategy {
     // longer recommendation and plan calls, which users already wait for, stay without it.
     private Map<String, ReasoningMode> reasoningByOutput = Map.of();
     private InputCountPolicy inputCountPolicy = InputCountPolicy.PROVIDER_ALWAYS;
+    /** 대화 호출(chat)을 스트리밍으로 보낼지. true면 도구 호출과 답변을 만들어지는 대로 받는다(openai.streaming-enabled). */
+    private boolean streamingEnabled;
 
     @Autowired
     public OpenAiLlmClient(
@@ -51,6 +57,7 @@ public class OpenAiLlmClient implements LlmStrategy {
             @Value("${openai.reasoning-by-output:}") String reasoningByOutput,
             @Value("${openai.evaluation-budget-requirement:OPTIONAL}") BatchBudgetRequirement budgetRequirement,
             @Value("${openai.input-count-policy:PROVIDER_ALWAYS}") InputCountPolicy inputCountPolicy,
+            @Value("${openai.streaming-enabled:true}") boolean streamingEnabled,
             OpenAiBatchBudget batchBudget,
             LlmCallGuard guard
     ) {
@@ -61,6 +68,13 @@ public class OpenAiLlmClient implements LlmStrategy {
         this.reasoningByOutput = reasoningByOutput(reasoningByOutput);
         this.budgetRequirement = java.util.Objects.requireNonNull(budgetRequirement);
         this.inputCountPolicy = java.util.Objects.requireNonNull(inputCountPolicy);
+        this.streamingEnabled = streamingEnabled;
+    }
+
+    /** 스트리밍 사용 여부를 정한다. 테스트와 코드에서 만든 클라이언트용. */
+    public OpenAiLlmClient streaming(boolean enabled) {
+        this.streamingEnabled = enabled;
+        return this;
     }
 
     /** Selects how inputs are bounded before dispatch; the default keeps the provider count on every call. */
@@ -167,12 +181,38 @@ public class OpenAiLlmClient implements LlmStrategy {
 
     @Override
     public LlmTurn chat(List<LlmMessage> messages, List<LlmTurn.ToolDefinition> tools) {
-        return complete(messages, tools, false, null);
+        return complete(messages, tools, false, null, streamDelta());
     }
 
     @Override
     public LlmTurn chat(List<LlmMessage> messages, List<LlmTurn.ToolDefinition> tools, StructuredOutput output) {
-        return complete(messages, tools, false, output);
+        return complete(messages, tools, false, output, streamDelta());
+    }
+
+    /** 답변 글자 조각을 onTextDelta로 넘기며 대화 호출을 한다. 구조화 출력(StructuredOutput)은 받지 않는 대화 답변 경로다. */
+    @Override
+    public LlmTurn chatStream(
+            List<LlmMessage> messages,
+            List<LlmTurn.ToolDefinition> tools,
+            Consumer<String> onTextDelta
+    ) {
+        return complete(messages, tools, false, null, java.util.Objects.requireNonNull(onTextDelta));
+    }
+
+    /** 스키마를 강제한 호출(LiLi 대사 등)을 스트리밍한다. 조각은 스키마 JSON 원문이다. */
+    @Override
+    public LlmTurn chatStream(
+            List<LlmMessage> messages,
+            List<LlmTurn.ToolDefinition> tools,
+            StructuredOutput output,
+            Consumer<String> onTextDelta
+    ) {
+        return complete(messages, tools, false, output, java.util.Objects.requireNonNull(onTextDelta));
+    }
+
+    /** 조각을 화면에 보이지 않는 호출도 스트리밍 설정이면 같은 경로로 보낸다(조각은 버림). null이면 한 번에 받는다. */
+    private Consumer<String> streamDelta() {
+        return streamingEnabled ? ignored -> {} : null;
     }
 
     private LlmTurn complete(
@@ -180,25 +220,28 @@ public class OpenAiLlmClient implements LlmStrategy {
             List<LlmTurn.ToolDefinition> tools,
             boolean jsonOutput
     ) {
-        return complete(messages, tools, jsonOutput, null);
+        return complete(messages, tools, jsonOutput, null, null);
     }
 
     private LlmTurn complete(
             List<LlmMessage> messages,
             List<LlmTurn.ToolDefinition> tools,
             boolean jsonOutput,
-            StructuredOutput output
+            StructuredOutput output,
+            Consumer<String> onTextDelta
     ) {
         var preparedTools = OpenAiToolContracts.prepare(tools, toolContractMode);
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("model", model);
         request.put("prompt_cache_key", promptCacheKey(output, jsonOutput, tools));
         request.put("input", messages.stream().flatMap(message -> wireItems(message).stream()).toList());
-        request.put("stream", false);
+        request.put("stream", onTextDelta != null);
         request.put("store", false);
         request.put("service_tier", "default");
         request.put("truncation", "disabled");
-        request.put("max_output_tokens", maxOutputTokens);
+        // 짧은 상한은 대화 답변 스트리밍에만 둔다. 스키마 호출은 추론 토큰도 출력 상한에 포함되므로 원래 상한을 쓴다.
+        request.put("max_output_tokens", onTextDelta == null || output != null
+                ? maxOutputTokens : Math.min(maxOutputTokens, MAX_STREAM_OUTPUT_TOKENS));
         var mode = output == null ? reasoningMode : reasoningByOutput.getOrDefault(output.name(), reasoningMode);
         mode.effort().ifPresent(effort -> request.put("reasoning", Map.of("effort", effort)));
         if (jsonOutput) request.put("text", Map.of("format", responseFormat == ConversationResponseFormat.JSON_SCHEMA_V1
@@ -242,7 +285,7 @@ public class OpenAiLlmClient implements LlmStrategy {
                     countedInput.set(counted);
                     return counted;
                 },
-                () -> infer(request), this::receipt, response -> {
+                () -> infer(request, onTextDelta), this::receipt, response -> {
                     batchBudget.verifyProvider(reservation.get(), response);
                     batchBudget.observe(reservation.get(), receipt(response), countedInput.get());
                     return decode(response, preparedTools);
@@ -284,8 +327,26 @@ public class OpenAiLlmClient implements LlmStrategy {
                 "OPENAI_RESPONSES_INPUT_TOKENS", null, count);
     }
 
-    private JsonNode infer(Map<String, Object> request) {
+    private JsonNode infer(Map<String, Object> request, Consumer<String> onTextDelta) {
         try {
+            if (onTextDelta != null) {
+                return restClient.post().uri("/responses")
+                        .header("Authorization", "Bearer " + apiKey)
+                        .body(request).exchange((httpRequest, response) -> {
+                            if (!response.getStatusCode().is2xxSuccessful()) {
+                                // 스트림 경로도 일반 호출과 같이 상태·오류 type·code를 남기도록, 공급자 오류 응답으로 던진다.
+                                // 그러지 않으면 키 오류(401)·요청 오류(400)가 모두 연결 실패처럼 기록된다.
+                                throw new org.springframework.web.client.RestClientResponseException(
+                                        "OpenAI streaming request failed",
+                                        response.getStatusCode(),
+                                        response.getStatusText(),
+                                        response.getHeaders(),
+                                        response.getBody().readAllBytes(),
+                                        StandardCharsets.UTF_8);
+                            }
+                            return OpenAiResponseStream.read(response.getBody(), onTextDelta);
+                        });
+            }
             return restClient.post().uri("/responses")
                     .header("Authorization", "Bearer " + apiKey)
                     .body(request).retrieve().body(JsonNode.class);

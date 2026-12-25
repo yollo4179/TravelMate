@@ -18,7 +18,7 @@ import {
 } from '@/conversation/contracts'
 import { TurnMilestone, startTurn, reached } from '@/conversation/turnTiming'
 import { EmotionAssets, EmotionTags } from '@/conversation/character'
-import { conversationTurn, conversationOptions, recommendationJob } from '@/conversation/service'
+import { conversationTurnStream, conversationOptions, recommendationJob } from '@/conversation/service'
 import RangeMap from '@/conversation/RangeMap.vue'
 import KakaoRangeMap from '@/conversation/KakaoRangeMap.vue'
 import {
@@ -98,6 +98,8 @@ async function send() {
   busy.value = true
   startTurn()
   const text = draft.value.trim()
+  // 스트리밍 중 LiLi 말풍선. 최종 응답이 오면 검증된 대사로 바꾼다.
+  let live = null
   try {
     const bounds = radiusLoaded.value ? radiusBounds : null
     const context = searchContext(filters, bounds)
@@ -105,29 +107,53 @@ async function send() {
     const history = messages.value
       .slice(-20)
       .map((item) => ({ role: item.role, content: item.text }))
-    const result = await conversationTurn({
-      message: text,
-      history,
-      filters: context,
-      intentHint: intent.value,
-      plan: planning,
-      conversationId,
-      displayed: shown.value,
-    })
+    // 보낸 말은 바로 보여 주고, LiLi의 대사는 만들어지는 대로 채운다.
     messages.value.push({ role: 'USER', text })
+    const result = await conversationTurnStream(
+      {
+        message: text,
+        history,
+        filters: context,
+        intentHint: intent.value,
+        plan: planning,
+        conversationId,
+        displayed: shown.value,
+      },
+      {
+        accessToken: auth.accessToken,
+        onMessage: (visible) => {
+          if (live) {
+            live.text = visible
+            return
+          }
+          messages.value.push({ role: 'ASSISTANT', text: visible, streaming: true })
+          live = messages.value[messages.value.length - 1]
+          reached(TurnMilestone.FIRST_LINE)
+        },
+      },
+    )
+    removeLiveBubble(live)
     showReply(result)
-    reached(TurnMilestone.FIRST_LINE)
+    if (!live) reached(TurnMilestone.FIRST_LINE)
     draft.value = ''
     if (result.messageSource === 'SERVER_FALLBACK')
       error.value = '서버 대체 응답입니다. 모델 설명은 생성되지 않았습니다.'
     if (result.type === ReplyType.RECOMMENDATION_JOB) await followRecommendation(result.data.jobId)
     reached(TurnMilestone.DONE)
   } catch (failure) {
+    // 실패한 턴은 화면에서 지워, 입력창에 남은 글을 그대로 다시 보낼 수 있게 한다.
+    removeLiveBubble(live)
+    if (messages.value.at(-1)?.role === 'USER' && messages.value.at(-1).text === text) messages.value.pop()
     error.value =
       failure.response?.data?.message || failure.message || '요청을 완료하지 못했습니다.'
   } finally {
     busy.value = false
   }
+}
+// 스트리밍으로 채우던 말풍선을 지운다. 최종 대사는 showReply가 검증된 응답으로 다시 그린다.
+function removeLiveBubble(live) {
+  const index = messages.value.indexOf(live)
+  if (index >= 0) messages.value.splice(index, 1)
 }
 function showReply(result, resultId = null) {
   const cuts = dialogueCuts(result)
@@ -371,7 +397,7 @@ onMounted(loadOptions)
               :key="index"
               :class="['bubble', item.role.toLowerCase()]"
             >
-              <p>{{ item.text }}</p>
+              <p :class="{ streaming: item.streaming }">{{ item.text }}</p>
               <details v-if="item.citations?.length">
                 <summary>판단 근거 {{ item.citations.length }}개</summary>
                 <blockquote
@@ -689,6 +715,17 @@ summary {
 }
 .bubble p {
   margin: 0;
+}
+/* LiLi가 아직 쓰는 중인 말풍선: 끝에 깜박이는 커서를 붙여 진행 중임을 보여 준다. */
+.bubble p.streaming::after {
+  content: '▍';
+  margin-left: 2px;
+  animation: caret-blink 1s steps(2, start) infinite;
+}
+@keyframes caret-blink {
+  to {
+    visibility: hidden;
+  }
 }
 .assistant {
   background: #f4f8fa;

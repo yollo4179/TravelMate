@@ -14,6 +14,7 @@ import com.yollo.TravelMate.ai.llm.base.StructuredOutput;
 import com.yollo.TravelMate.domain.conversation.data.CharacterEmotion;
 import com.yollo.TravelMate.domain.conversation.data.ConversationIntent;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
+import com.yollo.TravelMate.domain.conversation.data.ConversationStreamEvent;
 import com.yollo.TravelMate.domain.conversation.data.DialogueCut;
 import com.yollo.TravelMate.domain.conversation.data.DisplayedResult;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
@@ -106,6 +107,29 @@ class LiliRouterTest {
         // fx runs: with no list sent, LiLi still offered position, name and "show the list" choices that cannot work.
         assertTrue(system.contains("displayedResultCount가 0이면 앱이 목록을 보내지 않은 것이라 어떤 순번도 고를 수 없다"));
         assertFalse(prompts.get(0).get(1).content().contains("serverEvidence"), "LiLi decides before any place evidence");
+    }
+
+    @Test
+    void streamedTurnSendsLilisJsonPiecesAsTheyArriveAndKeepsTheFinalCut() throws Exception {
+        String reply = decision("CHAT", "CONVERSATION", null, "HAPPY", "천만에! 오늘도 즐거웠어.", List.of());
+        int half = reply.length() / 2;
+        when(llm.chatStream(anyList(), anyList(), any(StructuredOutput.class), any())).thenAnswer(invocation -> {
+            java.util.function.Consumer<String> pieces = invocation.getArgument(3);
+            pieces.accept(reply.substring(0, half));
+            pieces.accept(reply.substring(half));
+            return LlmTurn.builder().content(reply).build();
+        });
+        List<ConversationStreamEvent> events = new ArrayList<>();
+        var response = router.execute(new ConversationRoutingModule.Turn(
+                OWNER,
+                UUID.randomUUID(),
+                new ConversationRequest("고마워", null, List.of()),
+                events::add));
+        assertEquals(List.of(reply.substring(0, half), reply.substring(half)), events.stream()
+                .filter(event -> event.type() == ConversationStreamEvent.Type.ANSWER_DELTA)
+                .map(event -> event.payload().asText()).toList());
+        assertEquals("천만에! 오늘도 즐거웠어.", response.dialogue().get(0).text());
+        verify(llm, never()).chat(anyList(), anyList(), any(StructuredOutput.class));
     }
 
     @Test

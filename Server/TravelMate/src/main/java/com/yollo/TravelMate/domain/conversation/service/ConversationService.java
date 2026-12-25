@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.*;
 import com.yollo.TravelMate.ai.llm.budget.TokenBudgetException;
@@ -18,6 +19,8 @@ import com.yollo.TravelMate.domain.conversation.pipeline.ConversationRoutingModu
 import com.yollo.TravelMate.domain.conversation.pipeline.ModelModule;
 import com.yollo.TravelMate.domain.conversation.pipeline.ModuleSelection;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
+import com.yollo.TravelMate.domain.conversation.data.ConversationStreamEvent;
+import com.yollo.TravelMate.domain.conversation.data.ConversationStreamEvent.Phase;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.*;
 import com.yollo.TravelMate.domain.conversation.tool.*;
 import com.yollo.TravelMate.domain.plan.prompts.ContextPlanPromptFactory.CitationSource;
@@ -171,11 +174,27 @@ public class ConversationService {
         this.routing = ModuleSelection.requireOne(available, module -> module.supports(generation.config().routing()), "routing");
     }
 
+    /** 대화 한 턴을 처리하고 최종 응답을 돌려준다(스트리밍 없음). */
     public ConversationResponse respond(String userUid, UUID turnKey, ConversationRequest request) {
+        return respond(userUid, turnKey, request, null);
+    }
+
+    /**
+     * 대화 한 턴을 처리하며 진행 이벤트를 progress로 보낸다.
+     * ACCEPTED로 시작해 COMPLETE(최종 응답)로 끝난다. progress가 null이면 스트리밍 없이 처리한다.
+     */
+    public ConversationResponse respond(
+            String userUid,
+            UUID turnKey,
+            ConversationRequest request,
+            Consumer<ConversationStreamEvent> progress
+    ) {
         try (var scope = ObservationContext.open(ObservationContext.child(
                 ObservationContext.Phase.CONVERSATION, null, null, null))) {
-            var response = routing.execute(new ConversationRoutingModule.Turn(userUid, turnKey, request));
+            emit(progress, ConversationStreamEvent.Type.STATUS, mapper.valueToTree(Phase.ACCEPTED));
+            var response = routing.execute(new ConversationRoutingModule.Turn(userUid, turnKey, request, progress));
             ObservationContext.record(ObservationContext.Event.TURN_RESULT, mapper.valueToTree(response));
+            emit(progress, ConversationStreamEvent.Type.COMPLETE, mapper.valueToTree(response));
             return response;
         }
     }
@@ -184,6 +203,7 @@ public class ConversationService {
         String userUid = routed.userUid();
         UUID turnKey = routed.turnKey();
         ConversationRequest request = routed.request();
+        Consumer<ConversationStreamEvent> progress = routed.progress();
         long preparationStarted = System.nanoTime();
         var prepared = evidencePreparation.prepare(userUid, turnKey, request, registry);
         var preparationEvent = mapper.createObjectNode().put("state", prepared.state().name())
@@ -220,7 +240,11 @@ public class ConversationService {
             final LlmTurn completion;
             try (var scope = ObservationContext.open(ObservationContext.child(
                     ObservationContext.Phase.CONVERSATION, null, null, turn))) {
-                completion = generation.execute(new ModelModule.Input(messages, registry.definitions()));
+                emit(progress, ConversationStreamEvent.Type.STATUS,
+                        mapper.valueToTree(observations.isEmpty() ? Phase.SELECTING : Phase.EXPLAINING));
+                completion = generation.execute(new ModelModule.Input(messages, registry.definitions(), null,
+                        progress == null ? null : delta ->
+                                emit(progress, ConversationStreamEvent.Type.ANSWER_DELTA, mapper.valueToTree(delta))));
                 if (completion == null) throw new IllegalStateException("모델 응답이 없습니다.");
                 var observedTurn = mapper.createObjectNode().put("modelTurn", turn).put("content", completion.content());
                 observedTurn.set("toolCalls", mapper.valueToTree(completion.toolCalls()));
@@ -256,6 +280,7 @@ public class ConversationService {
             messages.add(LlmMessage.assistant(completion));
             boolean toolFailed = false;
             for (var call : completion.toolCalls()) {
+                emit(progress, ConversationStreamEvent.Type.STATUS, mapper.valueToTree(Phase.SEARCHING));
                 var invocation = ConversationTool.Invocation.builder().userUid(userUid).turnKey(turnKey).request(request).build();
                 long toolStarted = System.nanoTime();
                 final ConversationToolExecutor.Executed executed;
@@ -275,6 +300,11 @@ public class ConversationService {
                 toolFailed |= executed.status() == ToolStatus.FAILED;
                 if (toolFailurePolicy == ToolFailurePolicy.STOP && executed.status() == ToolStatus.FAILED) {
                     return renderer.receipt(primary, Termination.TOOL_FAILED, turn, observations);
+                }
+                if (executed.status() != ToolStatus.FAILED) {
+                    var available = mapper.createObjectNode().put("type", result.type().name());
+                    available.set("data", result.publicData());
+                    emit(progress, ConversationStreamEvent.Type.RESULT, available);
                 }
                 sources.putAll(result.sources());
                 var feedback = mapper.createObjectNode().put("type", result.type().name());
@@ -305,6 +335,15 @@ public class ConversationService {
         public ConversationResponse execute(Turn turn) {
             return loop.apply(turn);
         }
+    }
+
+    /** 스트리밍 턴일 때만 이벤트를 보낸다. 받는 쪽이 끊기면 예외가 나서 다음 도구 실행과 유료 모델 호출을 막는다. */
+    private static void emit(
+            Consumer<ConversationStreamEvent> progress,
+            ConversationStreamEvent.Type type,
+            com.fasterxml.jackson.databind.JsonNode payload
+    ) {
+        if (progress != null) progress.accept(new ConversationStreamEvent(type, payload));
     }
 
     private static boolean validCallIds(List<LlmTurn.ToolCall> calls, Set<String> usedCallIds) {
