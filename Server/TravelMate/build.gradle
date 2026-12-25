@@ -2,6 +2,8 @@ plugins {
 	id 'java'
 	id 'org.springframework.boot' version '3.5.13'
 	id 'io.spring.dependency-management' version '1.1.7'
+	// src/main/proto의 검색 gRPC 계약에서 Java 코드를 만든다.
+	id 'com.google.protobuf' version '0.10.1'
 }
 
 group = 'com.yollo'
@@ -31,6 +33,12 @@ repositories {
 
 dependencies {
 	implementation 'org.springframework.kafka:spring-kafka'
+	// 검색 서버 gRPC 클라이언트. grpc-java 1.86이 쓰는 protobuf-java 3.25.9에 protoc를 맞춘다.
+	implementation platform('io.grpc:grpc-bom:1.86.0')
+	implementation 'io.grpc:grpc-netty-shaded'
+	implementation 'io.grpc:grpc-protobuf'
+	implementation 'io.grpc:grpc-stub'
+	testImplementation 'io.grpc:grpc-inprocess'
 	implementation platform('io.opentelemetry:opentelemetry-bom:1.55.0')
 	implementation 'io.opentelemetry:opentelemetry-api'
 	implementation 'io.opentelemetry:opentelemetry-sdk'
@@ -85,6 +93,21 @@ dependencies {
 
     // .env 파일 자동 로드
     implementation 'me.paulschwarz:spring-dotenv:4.0.0'
+}
+
+protobuf {
+	protoc { artifact = 'com.google.protobuf:protoc:3.25.9' }
+	plugins {
+		grpc { artifact = 'io.grpc:protoc-gen-grpc-java:1.86.0' }
+	}
+	generateProtoTasks {
+		all().configureEach {
+			plugins {
+				// javax.annotation.Generated 없이 만들어 별도 annotation 의존성이 필요 없게 한다.
+				grpc { option '@generated=omit' }
+			}
+		}
+	}
 }
 
 tasks.named('test') {

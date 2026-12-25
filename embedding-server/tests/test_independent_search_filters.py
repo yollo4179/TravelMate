@@ -18,8 +18,8 @@ from test_contextual_subject_filter import mock_database
 
 class IndependentSearchFilterTests(unittest.IsolatedAsyncioTestCase):
     async def test_region_city_exclusions_and_meter_radius_reach_where_before_top_k(self) -> None:
-        module = ast.parse((ROOT / "app/kafka_runtime.py").read_text(encoding="utf-8"))
-        runtime = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "KafkaRuntime")
+        module = ast.parse((ROOT / "app/recommendation_search.py").read_text(encoding="utf-8"))
+        runtime = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "RecommendationSearch")
         method = next(node for node in runtime.body if isinstance(node, ast.AsyncFunctionDef) and node.name == "_retrieve_candidates")
         namespace = {"PlaceMetadataFilter": __import__("app.contextual.metadata_filter", fromlist=["PlaceMetadataFilter"]).PlaceMetadataFilter, "Any": Any, "ObservationFilter": ObservationFilter, "resolve_retrieval_strategy": resolve_retrieval_strategy,
                      "time": time, "tracer": lambda: MagicMock(), "RETRIEVE_TOP_K": 30}

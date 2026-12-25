@@ -222,8 +222,8 @@ class SupportingRelationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_runtime_queries_keep_relation_roles_and_scoped_input_in_both_search_stages(self) -> None:
         # 실제 메서드를 추출해 SQL 생성과 반환 범위를 확인한다. DB·모델은 호출하지 않는다.
-        module = ast.parse((ROOT / "app/kafka_runtime.py").read_text(encoding='utf-8'))
-        runtime = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "KafkaRuntime")
+        module = ast.parse((ROOT / "app/recommendation_search.py").read_text(encoding='utf-8'))
+        runtime = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "RecommendationSearch")
         methods = [node for node in runtime.body if isinstance(node, ast.AsyncFunctionDef) and node.name in ("_retrieve_candidates", "_retrieve_evidence")]
         trace = MagicMock()
         from app.contextual.retrieval import resolve_retrieval_strategy

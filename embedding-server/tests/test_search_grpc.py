@@ -1,0 +1,106 @@
+"""실제 gRPC 서버를 띄워 요청·응답 변환과 오류 상태를 확인한다. 검색은 가짜로 바꿔 모델을 싣지 않는다."""
+from __future__ import annotations
+
+from contextlib import nullcontext
+import json
+from pathlib import Path
+import sys
+import tempfile
+from typing import Any
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT)]
+import grpc
+
+from app.grpc_server import start_grpc_server
+from app.search_grpc import recommendation_pb2 as pb
+from app.search_grpc import recommendation_pb2_grpc as pb_grpc
+
+EVIDENCE = [{"chunk_text": "벤치가 많은 공원이다.", "place_refs": [{"place_id": 7, "role": "subject"}]}]
+
+
+class FakeSearch:
+    def __init__(self, outcome: dict[str, Any] | Exception) -> None:
+        self.outcome = outcome
+        self.calls: list[tuple[dict[str, Any], str, int]] = []
+
+    async def recommend(self, payload: dict[str, Any], request_id: str, context_version: int) -> dict[str, Any]:
+        self.calls.append((payload, request_id, context_version))
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
+
+
+def completed(*items: dict[str, Any]) -> dict[str, Any]:
+    return {"items": list(items), "candidate_count": 12, "rerank_status": "APPLIED"}
+
+
+class SearchGrpcTests(unittest.IsolatedAsyncioTestCase):
+    async def call(self, search: FakeSearch, request: pb.RecommendRequest) -> pb.RecommendResponse:
+        server, port = await start_grpc_server(search, "127.0.0.1:0")
+        self.addAsyncCleanup(server.stop, None)
+        async with grpc.aio.insecure_channel(f"127.0.0.1:{port}") as channel:
+            return await pb_grpc.RecommendationSearchStub(channel).Recommend(request, timeout=10)
+
+    async def test_request_becomes_the_kafka_payload_shape_and_result_keeps_absent_fields_absent(self) -> None:
+        search = FakeSearch(completed({
+            "place_id": 7, "rank": 1, "name": "서울로7017", "description": None, "region": "서울", "city": "중구",
+            "category": "공원", "source_category": None, "latitude": 37.556, "longitude": 126.969,
+            "tour_content_id": 12345, "image_url": None, "homepage_url": None,
+            "semantic_score": 0.81, "rerank_score": None, "evidence_chunks": EVIDENCE,
+        }))
+        request = pb.RecommendRequest(
+            request_id="req-1", query="서울역 근처 쉬기 좋은 공원", ranking_mode=pb.RERANKED, limit=5,
+            traceparent="00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+            filters=pb.Filters(region="서울", exclude_place_ids=[3, 4], area=pb.Area(
+                type=pb.CIRCLE, center=pb.Coordinate(lat=37.5547, lon=126.9707), radius_meters=1500)),
+        )
+
+        response = await self.call(search, request)
+
+        payload, request_id, context_version = search.calls[0]
+        self.assertEqual((request_id, context_version), ("req-1", 0))
+        self.assertEqual(payload, {
+            "query": "서울역 근처 쉬기 좋은 공원", "ranking_mode": "RERANKED", "limit": 5,
+            "filters": {"region": "서울", "city": None, "category": None, "exclude_place_ids": [3, 4],
+                        "area": {"type": "CIRCLE", "center": {"lat": 37.5547, "lon": 126.9707}, "radius_meters": 1500}},
+            "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", "tracestate": None,
+        })
+        item = response.items[0]
+        self.assertEqual((response.candidate_count, response.rerank_status), (12, "APPLIED"))
+        self.assertEqual((item.place_id, item.rank, item.name, item.tour_content_id), (7, 1, "서울로7017", "12345"))
+        self.assertFalse(item.HasField("description"))
+        self.assertFalse(item.HasField("rerank_score"))
+        self.assertAlmostEqual(item.latitude, 37.556)
+        self.assertEqual(json.loads(item.evidence_chunks_json), EVIDENCE)
+
+    async def test_invalid_request_is_invalid_argument_and_other_failures_hide_their_detail(self) -> None:
+        request = pb.RecommendRequest(request_id="req-2", query="공원", ranking_mode=pb.SEMANTIC_ONLY, limit=5)
+        cases = [
+            (ValueError("Recommendation limit is outside the supported range"), grpc.StatusCode.INVALID_ARGUMENT,
+             "Recommendation limit is outside the supported range"),
+            (RuntimeError("password=secret in connection string"), grpc.StatusCode.INTERNAL, "Recommendation failed"),
+        ]
+        for failure, status, detail in cases:
+            with self.subTest(status=status), self.assertLogs("app.grpc_server", "ERROR") if status == grpc.StatusCode.INTERNAL else nullcontext():
+                with self.assertRaises(grpc.aio.AioRpcError) as raised:
+                    await self.call(FakeSearch(failure), request)
+                self.assertEqual((raised.exception.code(), raised.exception.details()), (status, detail))
+
+    def test_generated_code_matches_the_shared_proto(self) -> None:
+        try:
+            sys.path.insert(0, str(ROOT / "scripts"))
+            from generate_search_grpc import generate
+        except ImportError:
+            self.skipTest("grpcio-tools가 없어 생성 코드를 비교하지 못했다")
+        with tempfile.TemporaryDirectory() as output:
+            generate(Path(output))
+            for name in ("recommendation_pb2.py", "recommendation_pb2_grpc.py"):
+                fresh = (Path(output) / "app/search_grpc" / name).read_text(encoding="utf-8")
+                committed = (ROOT / "app/search_grpc" / name).read_text(encoding="utf-8")
+                self.assertEqual(committed, fresh, f"{name}이 proto와 다르다. scripts/generate_search_grpc.py를 다시 실행할 것")
+
+
+if __name__ == "__main__":
+    unittest.main()

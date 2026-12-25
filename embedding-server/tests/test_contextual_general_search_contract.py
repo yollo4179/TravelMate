@@ -35,14 +35,20 @@ def runtime_for(
     *,
     count: EvidenceCount = EvidenceCount.ONE,
 ) -> tuple[Any, MagicMock]:
-    syntax = ast.parse((ROOT / "app/kafka_runtime.py").read_text(encoding="utf-8"))
-    runtime_class = next(node for node in syntax.body if isinstance(node, ast.ClassDef) and node.name == "KafkaRuntime")
-    methods = [deepcopy(node) for node in runtime_class.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-               and node.name in ("_complete_recommendation", "_to_result_item")]
+    # Kafka 작업자의 큐 처리와 전달 방식과 무관한 검색 본체를 함께 실행한다.
+    worker = ast.parse((ROOT / "app/kafka_runtime.py").read_text(encoding="utf-8"))
+    search = ast.parse((ROOT / "app/recommendation_search.py").read_text(encoding="utf-8"))
+    wanted = {"KafkaRuntime": ("_complete_recommendation",), "RecommendationSearch": ("recommend", "_to_result_item")}
+    methods = [deepcopy(node) for syntax in (worker, search) for runtime_class in syntax.body
+               if isinstance(runtime_class, ast.ClassDef) and runtime_class.name in wanted
+               for node in runtime_class.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+               and node.name in wanted[runtime_class.name]]
     for method in methods:
         method.decorator_list = []
-    enums = [deepcopy(node) for node in syntax.body if isinstance(node, ast.ClassDef)
-             and node.name in ("RankingMode", "EvidenceAssessmentStatus")]
+    enums = [deepcopy(node) for node in search.body
+             if (isinstance(node, ast.ClassDef) and node.name == "RankingMode")
+             or (isinstance(node, ast.FunctionDef) and node.name == "trace_parent")
+             or (isinstance(node, ast.Assign) and node.targets[0].id == "MAX_RECOMMENDATION_LIMIT")]
     model = MagicMock(device="mock-only", model_name="mock-only", batch_size=8, execution_mode="mock-only")
     model.rerank.return_value = scores
     model.input_token_lengths.side_effect = lambda query, texts: [10] * len(texts)
@@ -76,6 +82,7 @@ def runtime_for(
         _to_result_item=namespace["_to_result_item"],
     )
     runtime._complete_recommendation = MethodType(namespace["_complete_recommendation"], runtime)
+    runtime.recommend = MethodType(namespace["recommend"], runtime)
     return runtime, model
 
 

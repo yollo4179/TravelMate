@@ -9,6 +9,8 @@ python-dotenv
 opentelemetry-api
 opentelemetry-sdk
 opentelemetry-exporter-otlp-proto-http
+grpcio
+protobuf
 
 # 실행
 # uvicorn app.main:app --host 0.0.0.0 --port 8000

@@ -14,7 +14,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     pip install -r /tmp/embedding-requirements.txt && pip check && \
     mkdir /models && chown 10001:10001 /models
 USER 10001:10001
-EXPOSE 8000
+EXPOSE 8000 50051
 HEALTHCHECK --interval=20s --timeout=5s --start-period=600s --retries=5 \
   CMD python -c "import json,urllib.request; r=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=4)); assert r['status']=='ok' and r['dim']==1024"
 ENTRYPOINT ["python", "/app/embedding-entrypoint.py"]

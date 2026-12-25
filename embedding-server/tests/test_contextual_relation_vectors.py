@@ -99,8 +99,8 @@ class RelationVectorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(connection.execute.await_args.args[5])["quote"], QUOTE)
 
     async def test_default_and_observation_only_paths_do_not_query_relation_vectors(self) -> None:
-        module = ast.parse((ROOT / "app/kafka_runtime.py").read_text(encoding="utf-8"))
-        runtime = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "KafkaRuntime")
+        module = ast.parse((ROOT / "app/recommendation_search.py").read_text(encoding="utf-8"))
+        runtime = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "RecommendationSearch")
         methods = [node for node in runtime.body if isinstance(node, ast.AsyncFunctionDef) and node.name in ("_retrieve_candidates", "_retrieve_evidence")]
         trace = MagicMock()
         namespace = {"PlaceMetadataFilter": __import__("app.contextual.metadata_filter", fromlist=["PlaceMetadataFilter"]).PlaceMetadataFilter, "Any": Any, "ObservationFilter": ObservationFilter, "EvidenceCount": EvidenceCount,

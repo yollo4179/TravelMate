@@ -1,0 +1,84 @@
+// Spring(클라이언트)과 FastAPI 검색 서버(서버)가 함께 쓰는 장소 추천 검색 계약.
+// 필드 번호는 한 번 정하면 바꾸지 않는다. 없앨 필드는 reserved로 남긴다.
+syntax = "proto3";
+
+package travelmate.search.v1;
+
+option java_multiple_files = true;
+option java_package = "com.yollo.TravelMate.grpc.search.v1";
+
+// 질의 하나를 받아 순위가 매겨진 장소 목록을 돌려준다.
+service RecommendationSearch {
+  rpc Recommend(RecommendRequest) returns (RecommendResponse);
+}
+
+enum RankingMode {
+  RANKING_MODE_UNSPECIFIED = 0;
+  RERANKED = 1;
+  SEMANTIC_ONLY = 2;
+}
+
+enum AreaType {
+  AREA_TYPE_UNSPECIFIED = 0;
+  CIRCLE = 1;
+  REGION = 2;
+}
+
+message Coordinate {
+  double lat = 1;
+  double lon = 2;
+}
+
+message Area {
+  AreaType type = 1;
+  optional Coordinate center = 2;
+  optional int32 radius_meters = 3;
+}
+
+message Filters {
+  optional string region = 1;
+  optional string city = 2;
+  optional string category = 3;
+  optional Area area = 4;
+  repeated int64 exclude_place_ids = 5;
+}
+
+message RecommendRequest {
+  // 호출 하나를 로그·트레이스에서 찾기 위한 ID. 서버는 저장하지 않는다.
+  string request_id = 1;
+  string query = 2;
+  Filters filters = 3;
+  RankingMode ranking_mode = 4;
+  int32 limit = 5;
+  // W3C trace context. 검색 서버의 span을 Spring 요청 아래에 잇는다.
+  optional string traceparent = 6;
+  optional string tracestate = 7;
+}
+
+message PlaceItem {
+  int64 place_id = 1;
+  int32 rank = 2;
+  optional string name = 3;
+  optional string description = 4;
+  optional string region = 5;
+  optional string city = 6;
+  optional string category = 7;
+  optional string source_category = 8;
+  optional double latitude = 9;
+  optional double longitude = 10;
+  optional string tour_content_id = 11;
+  optional string image_url = 12;
+  optional string homepage_url = 13;
+  double semantic_score = 14;
+  optional double rerank_score = 15;
+  // 근거 청크는 버전이 붙은 깊은 문서이고 Spring의 SearchEvidenceChunk가 직접 검증한다.
+  // proto로 다시 정의하면 같은 계약을 두 곳에서 고쳐야 하므로 JSON 배열 문자열로 그대로 넘긴다.
+  string evidence_chunks_json = 16;
+}
+
+message RecommendResponse {
+  repeated PlaceItem items = 1;
+  int32 candidate_count = 2;
+  // APPLIED, SKIPPED, EMPTY
+  string rerank_status = 3;
+}

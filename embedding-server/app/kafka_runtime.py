@@ -3,7 +3,6 @@ import json
 import logging
 import os
 from pathlib import Path
-import time
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -12,29 +11,22 @@ from typing import Any
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 from anyio import to_thread
-from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 from app.embedder import embedder
 from app.observability import tracer
-from app.reranker import reranker
+# RankingMode·RETRIEVE_TOP_K는 평가 도구가 이 모듈에서 가져가므로 계속 노출한다.
+from app.recommendation_search import RETRIEVE_TOP_K, RankingMode, RecommendationSearch, trace_parent  # noqa: F401
 from app.enrichment.contracts import ExistingPlace
 from app.enrichment.evidence import search_description
 from app.enrichment.repository import latest_snapshot
-from app.contextual.metadata_filter import PlaceMetadataFilter
 from app.contextual.pipeline import tourapi_chunks, legacy_evidence_chunks, select_active, index_embedding_inputs
-from app.contextual.observation_search import ObservationFilter
 from app.contextual.repository import desired_chunks, activate_chunks, preserve_chunks, store_relation_embeddings, reviewed_excerpt_chunks
 from app.contextual.selection import ActiveSelectionVersion, DEFAULT_ACTIVE_SELECTION
 from app.contextual.contracts import MIN_TARGET_ACTIVE_CHUNKS
-from app.contextual.relation_vectors import RelationRetrievalMode, relation_embedding_inputs
-from app.contextual.retrieval import resolve_retrieval_strategy
+from app.contextual.relation_vectors import relation_embedding_inputs
 from app.contextual.artifacts import archive_index_input
-from app.contextual.original_fields import OriginalEvidenceMode, attach_original_fields
-from app.contextual.result_mapping import EvidenceAssessmentStatus, result_item
-from app.contextual.ranking import EvidenceCount, build_pairs, rank_places, validate_token_budget
 
 LOGGER = logging.getLogger(__name__)
-RETRIEVE_TOP_K = 30
 
 
 class PlaceEventType(StrEnum):
@@ -42,20 +34,13 @@ class PlaceEventType(StrEnum):
     DELETED = "PLACE_DELETED"
 
 
-class RankingMode(StrEnum):
-    RERANKED = "RERANKED"
-    SEMANTIC_ONLY = "SEMANTIC_ONLY"
-
-
-class KafkaRuntime:
+class KafkaRuntime(RecommendationSearch):
+    """Kafka로 장소 변경과 추천 요청을 받아 처리하는 작업자. 추천 검색 자체는 RecommendationSearch가 한다."""
     # Class default so runtimes built without __init__ (index-path tests) keep the existing selection.
     active_selection: ActiveSelectionVersion = DEFAULT_ACTIVE_SELECTION
 
     def __init__(self, database_pool: Any) -> None:
-        self.database_pool = database_pool
-        self.evidence_count = EvidenceCount(int(os.environ.get("CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE", "1")))
-        self.use_relation_vectors = RelationRetrievalMode(os.environ.get("CONTEXTUAL_RELATION_RETRIEVAL", RelationRetrievalMode.CHUNK_ONLY.value)) == RelationRetrievalMode.CHUNK_AND_RELATION
-        self.original_evidence_mode = OriginalEvidenceMode(os.environ.get("PRESERVED_ORIGINAL_EVIDENCE", OriginalEvidenceMode.DISABLED))
+        super().__init__(database_pool)
         self.active_selection = ActiveSelectionVersion(os.environ.get("CONTEXTUAL_ACTIVE_SELECTION", DEFAULT_ACTIVE_SELECTION.value))
         self.bootstrap_servers = os.environ["KAFKA_BOOTSTRAP_SERVERS"]
         self.place_changes_topic = os.environ.get(
@@ -347,17 +332,6 @@ class KafkaRuntime:
 
     async def _complete_recommendation(self, request: Any) -> None:
         payload = json.loads(request["payload"])
-        if not 1 <= int(payload["limit"]) <= 20:
-            raise ValueError("Recommendation limit is outside the supported range")
-        trace_headers = {
-            header_name: payload[header_name]
-            for header_name in ("traceparent", "tracestate")
-            if payload.get(header_name)
-        }
-        parent_context = TraceContextTextMapPropagator().extract(trace_headers)
-        pipeline_started_at = time.perf_counter()
-        query = payload["query"]
-        ranking_mode = RankingMode(payload["ranking_mode"])
         request_created_at = request["created_at"]
         requested_at = datetime.fromisoformat(payload["requested_at"].replace("Z", "+00:00"))
         queue_elapsed_ms = max(0.0, (datetime.now(UTC) - request_created_at).total_seconds() * 1000)
@@ -365,257 +339,16 @@ class KafkaRuntime:
 
         with tracer().start_as_current_span(
             "recommendation.worker_queue",
-            context=parent_context,
+            context=trace_parent(payload),
             start_time=int(request_created_at.timestamp() * 1_000_000_000),
         ) as queue_span:
-            queue_span.set_attribute("search.query", query)
-            queue_span.set_attribute("search.ranking_mode", ranking_mode.value)
+            queue_span.set_attribute("search.query", payload["query"])
+            queue_span.set_attribute("search.ranking_mode", payload["ranking_mode"])
             queue_span.set_attribute("recommendation.worker_queue.elapsed_ms", queue_elapsed_ms)
             queue_span.set_attribute("recommendation.kafka_to_database_ms", kafka_to_database_ms)
 
-        with tracer().start_as_current_span(
-            "recommendation.pipeline",
-            context=parent_context,
-        ) as pipeline_span:
-            pipeline_span.set_attribute("search.query", query)
-            pipeline_span.set_attribute("search.ranking_mode", ranking_mode.value)
-            pipeline_span.set_attribute("search.limit", int(payload["limit"]))
-            pipeline_span.set_attribute("search.top_k", RETRIEVE_TOP_K)
-            pipeline_span.set_attribute("search.filters", json.dumps(payload.get("filters", {}), ensure_ascii=False))
-
-            with tracer().start_as_current_span("database.metadata_filter") as metadata_span:
-                eligible_ids = await self._eligible_place_ids(payload)
-                metadata_span.set_attribute("search.eligible_place_count", len(eligible_ids))
-            # Freeze eligibility for this request; filters are also rechecked during vector lookup.
-            payload = {**payload, "eligible_place_ids": eligible_ids}
-            embedding_started_at = time.perf_counter()
-            with tracer().start_as_current_span("embedding.model_inference") as embedding_span:
-                embedding_span.set_attribute("embedding.device", embedder.device)
-                embedding_span.set_attribute("embedding.text_count", 1 if eligible_ids else 0)
-                embedding_span.set_attribute("embedding.skipped", not eligible_ids)
-                embedding_span.set_attribute("embedding.query", query)
-                query_embedding = (await to_thread.run_sync(lambda: embedder.embed([query])))[0] if eligible_ids else []
-                embedding_span.set_attribute("embedding.dimension", embedder.getDimension())
-                embedding_span.set_attribute(
-                    "embedding.elapsed_ms",
-                    (time.perf_counter() - embedding_started_at) * 1000,
-                )
-
-            vector = "[" + ",".join(map(str, query_embedding)) + "]"
-            candidates = await self._retrieve_candidates(payload, vector) if eligible_ids else []
-            pipeline_span.set_attribute("search.candidate_count", len(candidates))
-
-            if candidates and ranking_mode == RankingMode.RERANKED:
-                evidence_count = getattr(self, "evidence_count", EvidenceCount.ONE)
-                observation = ObservationFilter.from_mapping(payload.get("filters", {}).get("observation"))
-                if evidence_count != EvidenceCount.ONE and observation is not None:
-                    expanded = await self._retrieve_evidence(candidates, vector, evidence_count, observation=observation)
-                else:
-                    expanded = await self._retrieve_evidence(candidates, vector, evidence_count) if evidence_count != EvidenceCount.ONE else []
-                pairs = build_pairs(candidates, expanded, evidence_count)
-                texts = [pair.text for pair in pairs]
-                if evidence_count != EvidenceCount.ONE:
-                    lengths = await to_thread.run_sync(lambda: reranker.input_token_lengths(query, texts))
-                    validate_token_budget(pairs, lengths)
-                    pipeline_span.set_attribute("reranking.input_tokens", sum(lengths))
-                reranking_started_at = time.perf_counter()
-                with tracer().start_as_current_span("reranking.model_inference") as reranking_span:
-                    reranking_span.set_attribute("reranking.device", reranker.device)
-                    reranking_span.set_attribute("reranking.model", reranker.model_name)
-                    reranking_span.set_attribute("reranking.query", query)
-                    reranking_span.set_attribute("reranking.candidate_count", len(texts))
-                    reranking_span.set_attribute("reranking.evidence_per_place", int(evidence_count))
-                    reranking_span.set_attribute("reranking.place_count", len(candidates))
-                    worker_dispatch_at = time.perf_counter()
-
-                    def run_reranker() -> list[float]:
-                        execution_wait_ms = (time.perf_counter() - worker_dispatch_at) * 1000
-                        return reranker.rerank(query, texts, execution_wait_ms)
-
-                    scores = await to_thread.run_sync(run_reranker)
-                    reranking_span.set_attribute("reranking.score_count", len(scores))
-                    reranking_span.set_attribute("reranking.elapsed_ms", (time.perf_counter() - reranking_started_at) * 1000)
-                    reranking_span.set_attribute("reranking.batch_size", reranker.batch_size)
-                    reranking_span.set_attribute("reranking.batch_count", reranker.batch_count(len(texts)))
-                    reranking_span.set_attribute("reranking.execution_mode", reranker.execution_mode)
-                    if scores:
-                        reranking_span.set_attribute("reranking.score_min", min(scores))
-                        reranking_span.set_attribute("reranking.score_max", max(scores))
-                ranked = (rank_places(candidates, pairs, scores) if evidence_count != EvidenceCount.ONE else
-                          sorted(zip(candidates, scores, strict=True), key=lambda item: item[1], reverse=True))
-                items = [self._to_result_item(row, rank, score) for rank, (row, score) in enumerate(ranked[: payload["limit"]], 1)]
-                rerank_status = "APPLIED"
-            else:
-                items = [
-                    self._to_result_item(row, rank, None)
-                    for rank, row in enumerate(candidates[: payload["limit"]], 1)
-                ]
-                rerank_status = "SKIPPED" if candidates else "EMPTY"
-
-            pipeline_span.set_attribute("search.returned_count", len(items))
-            pipeline_span.set_attribute("reranking.status", rerank_status)
-            pipeline_span.set_attribute(
-                "search.total_elapsed_ms",
-                (time.perf_counter() - pipeline_started_at) * 1000,
-            )
-            result = {
-                "schema_version": 1,
-                "event_id": str(uuid.uuid4()),
-                "event_type": "RECOMMENDATION_COMPLETED",
-                "request_id": str(request["request_id"]),
-                "context_version": request["context_version"],
-                "status": "COMPLETED",
-                "query": query,
-                "completed_at": datetime.now(UTC).isoformat(),
-                "ranking_mode_requested": ranking_mode.value,
-                "ranking_mode_applied": ranking_mode.value,
-                "rerank_status": rerank_status,
-                "fallback_reason": None,
-                "applied_filters": payload.get("filters", {}),
-                "candidate_count": len(candidates),
-                "returned_count": len(items),
-                "items": items,
-                "warnings": [],
-            }
-            output_preview = [
-                {
-                    "rank": item["rank"],
-                    "place_id": item["place_id"],
-                    "name": item["name"],
-                    "semantic_score": item["semantic_score"],
-                    "rerank_score": item["rerank_score"],
-                }
-                for item in items
-            ]
-            pipeline_span.set_attribute("search.results_preview", json.dumps(output_preview, ensure_ascii=False))
-            await self._save_recommendation_result(request, result)
-
-    async def _eligible_place_ids(self, payload: dict[str, Any]) -> list[int]:
-        return await PlaceMetadataFilter.build(payload.get("filters", {})).execute(self.database_pool)
-
-    async def _retrieve_candidates(self, payload: dict[str, Any], vector: str) -> list[dict[str, Any]]:
-        filters = payload.get("filters", {})
-        observation = ObservationFilter.from_mapping(filters.get("observation"))
-        metadata = PlaceMetadataFilter.build(filters, offset=1)
-        conditions = ["retrieval_embedding IS NOT NULL", "1 - (retrieval_embedding <=> $1::vector) >= 0"]
-        parameters: list[Any] = [vector, *metadata.parameters]
-        if "eligible_place_ids" in payload:
-            parameters.append(payload["eligible_place_ids"])
-            conditions.append(f"place_id = ANY(${len(parameters)}::bigint[])")
-
-        strategy = resolve_retrieval_strategy(observation, getattr(self, "use_relation_vectors", False) is True)
-        retrieval = strategy.build_sql(observation, parameters)
-        if observation:
-            conditions.append("evidence IS NOT NULL")
-        parameters.extend([vector, RETRIEVE_TOP_K])
-        vector_parameter, limit_parameter = len(parameters) - 1, len(parameters)
-        query = f"""
-            WITH eligible_places AS MATERIALIZED (
-                SELECT * FROM place_embeddings WHERE {' AND '.join(metadata.conditions)}
-            )
-            SELECT place_id, source_version, latest_seen_version, name,
-                   CASE WHEN evidence IS NOT NULL THEN
-                       (evidence->>'context_text') || E'\n\n' || (evidence->>'chunk_text')
-                       ELSE COALESCE(search_description, description) END AS description,
-                   enrichment_snapshot_id,
-                   index_config_version,
-                   evidence,
-                   region, city, category, source_category, latitude, longitude,
-                   tour_content_id, image_url, homepage_url,
-                   1 - (retrieval_embedding <=> $1::vector) AS semantic_score
-            FROM (
-                SELECT p.*, matched.chunk_id, matched.context_version,
-                       matched.evidence,
-                       COALESCE(matched.chunk_embedding, p.embedding) AS retrieval_embedding
-                FROM eligible_places p
-                LEFT JOIN LATERAL (
-                    SELECT a.chunk_id, a.context_version, {retrieval.embedding} AS chunk_embedding,
-                           c.document || jsonb_build_object('context_version', a.context_version,
-                               'metadata', s.document->'metadata'){retrieval.evidence_extension} AS evidence
-                    FROM place_active_chunks a
-                    JOIN retrieval_chunk_contexts c USING(chunk_id, context_version)
-                    JOIN retrieval_chunks r USING(chunk_id)
-                    JOIN retrieval_source_versions s USING(source_id, source_version)
-                    {retrieval.vector_join}
-                    WHERE a.place_id = p.place_id AND {retrieval.active_role} AND {retrieval.embedding} IS NOT NULL {retrieval.observation}
-                    ORDER BY {retrieval.embedding} <=> $1::vector, a.slot, {retrieval.relation_index} NULLS FIRST LIMIT 1
-                ) matched ON true
-            ) indexed_places
-            WHERE {' AND '.join(conditions)}
-            ORDER BY retrieval_embedding <=> ${vector_parameter}::vector, place_id
-            LIMIT ${limit_parameter}
-        """
-        retrieval_started_at = time.perf_counter()
-        with tracer().start_as_current_span("database.pgvector_search") as retrieval_span:
-            retrieval_span.set_attribute("db.system", "postgresql")
-            retrieval_span.set_attribute("db.operation.name", "SELECT")
-            retrieval_span.set_attribute("db.collection.name", "place_embeddings")
-            retrieval_span.set_attribute("search.top_k", RETRIEVE_TOP_K)
-            async with self.database_pool.acquire() as connection:
-                rows = await connection.fetch(query, *parameters)
-            retrieval_span.set_attribute("search.candidate_count", len(rows))
-            retrieval_span.set_attribute(
-                "search.retrieval_elapsed_ms",
-                (time.perf_counter() - retrieval_started_at) * 1000,
-            )
-        documents = [dict(row) for row in rows]
-        return await self._attach_original_fields(strategy.scope_rows(documents, observation), observation)
-
-    async def _retrieve_evidence(
-        self,
-        candidates: list[dict[str, Any]],
-        vector: str,
-        count: EvidenceCount,
-        *,
-        observation: ObservationFilter | None = None,
-    ) -> list[dict[str, Any]]:
-        if not candidates:
-            return []
-        # 장소 후보를 다시 뽑지 않아 근거 수 비교에서 후보 집합이 바뀌지 않게 한다.
-        parameters = [vector, [candidate["place_id"] for candidate in candidates], int(count)]
-        strategy = resolve_retrieval_strategy(observation, getattr(self, "use_relation_vectors", False) is True)
-        retrieval = strategy.build_sql(observation, parameters)
-        required_evidence_sql = "AND matched.evidence IS NOT NULL" if observation else ""
-        query = f"""
-            SELECT p.place_id, p.source_version, matched.evidence,
-                   COALESCE(matched.semantic_score, 1 - (p.embedding <=> $1::vector)) AS semantic_score
-            FROM place_embeddings p
-            LEFT JOIN LATERAL (
-                SELECT c.document || jsonb_build_object('context_version', a.context_version,
-                           'metadata', s.document->'metadata'){retrieval.evidence_extension} AS evidence,
-                       1 - ({retrieval.embedding} <=> $1::vector) AS semantic_score, a.slot,
-                       {retrieval.relation_index} AS relation_index
-                FROM place_active_chunks a
-                JOIN retrieval_chunk_contexts c USING(chunk_id, context_version)
-                JOIN retrieval_chunks r USING(chunk_id)
-                JOIN retrieval_source_versions s USING(source_id, source_version)
-                {retrieval.vector_join}
-                WHERE a.place_id=p.place_id AND {retrieval.active_role} AND {retrieval.embedding} IS NOT NULL {retrieval.observation}
-                ORDER BY {retrieval.embedding} <=> $1::vector, a.slot, {retrieval.relation_index} NULLS FIRST LIMIT $3
-            ) matched ON true
-            WHERE p.place_id=ANY($2::bigint[]) AND p.document_status='READY'
-              AND p.source_version=p.latest_seen_version
-              {required_evidence_sql}
-            ORDER BY p.place_id, matched.semantic_score DESC, matched.slot, matched.relation_index NULLS FIRST
-        """
-        with tracer().start_as_current_span("database.contextual_evidence_search"):
-            async with self.database_pool.acquire() as connection:
-                rows = await connection.fetch(query, *parameters)
-        documents = [dict(row) for row in rows]
-        return await self._attach_original_fields(strategy.scope_rows(documents, observation), observation)
-
-    async def _attach_original_fields(
-        self,
-        candidates: list[dict[str, Any]],
-        observation: ObservationFilter | None,
-    ) -> list[dict[str, Any]]:
-        if observation is not None or getattr(self, "original_evidence_mode", OriginalEvidenceMode.DISABLED) != OriginalEvidenceMode.POST_RETRIEVAL:
-            return candidates
-        return await attach_original_fields(self.database_pool, candidates)
-
-    @staticmethod
-    def _to_result_item(candidate: dict[str, Any], rank: int, rerank_score: float | None) -> dict[str, Any]:
-        return result_item(candidate, rank, rerank_score)
+        result = await self.recommend(payload, str(request["request_id"]), request["context_version"])
+        await self._save_recommendation_result(request, result)
 
     async def _save_recommendation_result(self, request: Any, result: dict[str, Any]) -> None:
         result_event_id = uuid.UUID(result["event_id"])

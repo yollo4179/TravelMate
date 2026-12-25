@@ -34,6 +34,7 @@ Git Bash에서는 Docker에 전달할 호스트 경로를 `cygpath`로 변환하
 |---|---|---|
 | Spring Boot | travelmate-server | 호스트 8080 → 컨테이너 8080, `/v3/api-docs` HTTP 2xx |
 | FastAPI | travelmate-embedding | 호스트 8000 → 컨테이너 8000, `/health`의 status=ok, dim=1024 |
+| 검색 gRPC | travelmate-embedding | 호스트 50051 → 컨테이너 50051. Spring은 `SEARCH_TRANSPORT=GRPC`일 때 `embedding:50051`의 Recommend를 호출 |
 | PostgreSQL/pgvector | travel-postgres | 기존 5432, pg_isready + SQL SELECT 1 |
 | Redis | travelmate-redis | Compose 네트워크 내부 6379, redis-cli PING |
 

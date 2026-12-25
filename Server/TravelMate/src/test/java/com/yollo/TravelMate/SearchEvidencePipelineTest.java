@@ -13,7 +13,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.yollo.TravelMate.ai.llm.base.LlmClient;
 import com.yollo.TravelMate.config.observability.SearchTracing;
-import com.yollo.TravelMate.domain.place.client.PlaceSemanticSearchClient;
+import com.yollo.TravelMate.domain.place.client.KafkaPlaceSearchTransport;
 import com.yollo.TravelMate.domain.place.data.response.PlaceSearchResponseDto;
 import com.yollo.TravelMate.domain.place.data.result.PlaceSemanticSearchResult;
 import com.yollo.TravelMate.domain.place.data.result.SearchEvidenceChunk;
@@ -50,7 +50,7 @@ class SearchEvidencePipelineTest {
             invocation.<Consumer<TransactionStatus>>getArgument(0).accept(mock(TransactionStatus.class));
             return null;
         }).when(transaction).executeWithoutResult(any());
-        var client = new PlaceSemanticSearchClient(jdbc, mapper, transaction, mock(SearchTracing.class), "mock-topic", 120);
+        var client = new KafkaPlaceSearchTransport(jdbc, mapper, transaction, mock(SearchTracing.class), "mock-topic", 120);
         var pending = (Map<UUID, CompletableFuture<List<PlaceSemanticSearchResult>>>) ReflectionTestUtils.getField(client, "pendingRequests");
         var future = new CompletableFuture<List<PlaceSemanticSearchResult>>();
         pending.put(UUID.fromString(event.get("request_id").textValue()), future);
