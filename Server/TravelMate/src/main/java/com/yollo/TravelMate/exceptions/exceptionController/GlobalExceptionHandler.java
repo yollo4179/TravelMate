@@ -140,7 +140,7 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException e) {
         Optional<ConstraintViolation<?>> violation = e.getConstraintViolations().stream().findFirst();
-        Optional<ValidationErrorMapping> mapping = violation.flatMap(validationErrorMappingRegistry::find);
+        Optional<ValidationErrorMapping> mapping = violation.flatMap(me -> validationErrorMappingRegistry.find(me));
         if (mapping.isEmpty()) {
             log.warn("ConstraintViolation ERR_BAD_REQUEST: {}", e.getMessage());
             return ResponseEntity.badRequest().body(ErrorResponse.builder()
