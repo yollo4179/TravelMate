@@ -13,7 +13,8 @@ public record GeoPoint(
         String name) {
 
     public GeoPoint {
-        if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+        // 범위 안을 묻는 형태로 써야 NaN도 걸러진다(NaN과의 비교는 모두 false). API 좌표 검증은 여기 한곳에서만 한다.
+        if (!(latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180)) {
             throw new ErrorCodeException(ErrorCode.ROUTE_INVALID_REQUEST);
         }
     }

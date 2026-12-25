@@ -242,5 +242,7 @@ class KakaoRouteClientTest {
                 .isInstanceOf(ErrorCodeException.class);
         assertThatThrownBy(() -> GeoPoint.of(127.0, 37.0))
                 .isInstanceOf(ErrorCodeException.class);
+        assertThatThrownBy(() -> GeoPoint.of(Double.NaN, 127.0))
+                .isInstanceOf(ErrorCodeException.class);
     }
 }
