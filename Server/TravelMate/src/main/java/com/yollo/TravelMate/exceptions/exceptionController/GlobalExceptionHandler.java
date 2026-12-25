@@ -9,11 +9,17 @@ import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorResponse;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import io.jsonwebtoken.ExpiredJwtException;
+import jakarta.validation.ConstraintViolationException;
 import io.jsonwebtoken.JwtException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
 	/************제공에러 핸들링***************/
 	/*액세스 토큰 만료*/
@@ -64,6 +70,8 @@ public class GlobalExceptionHandler {
 
 	@ExceptionHandler(ErrorCodeException.class)
     public ResponseEntity<ErrorResponse> handleErrorResponseException(ErrorCodeException e){
+        // 클라이언트가 받는 code와 같은 값을 남겨, 화면의 오류 문구로 서버 로그를 바로 찾게 한다.
+        log.warn("ErrorCodeException {} ({}): {}", e.getErrorCode().getCode(), e.getErrorCode().getHttpStatus().value(), e.getErrorCode().getMessage());
         return createErrorResponse(e.getErrorCode());
     }
 	/************커스텀 에러******************/
@@ -91,6 +99,23 @@ public class GlobalExceptionHandler {
                 .message(defaultMessage)
                 .build();
                 
+        return ResponseEntity.badRequest().body(response);
+    }
+
+	// @Validated 컨트롤러의 @RequestParam 검사 실패. 처리하지 않으면 500과 스택 트레이스가 응답에 실린다.
+	@ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException e) {
+        String message = e.getConstraintViolations().stream()
+                .findFirst()
+                .map(violation -> violation.getPropertyPath() + ": " + violation.getMessage())
+                .orElse("요청 값이 올바르지 않습니다.");
+
+        ErrorResponse response = ErrorResponse.builder()
+                .status(400)
+                .code("ERR_BAD_REQUEST")
+                .message(message)
+                .build();
+
         return ResponseEntity.badRequest().body(response);
     }
 }
