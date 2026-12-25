@@ -4,7 +4,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import com.yollo.TravelMate.domain.place.data.internal.Sido;
 import com.yollo.TravelMate.domain.place.data.result.PlaceCoverage;
 import com.yollo.TravelMate.domain.place.repository.PlaceCoverageRepository;
@@ -58,7 +60,11 @@ public class PlaceCoverageService {
                 log.warn("place coverage unknown: unrecognised region labels {}", stored);
                 return PlaceCoverage.UNKNOWN;
             }
-            return new PlaceCoverage(regions.stream().map(Optional::get).toList(), repository.categories());
+            Map<Sido, List<String>> cities = repository.regionCities().stream()
+                    .filter(row -> Sido.fromLabel(row.region()).isPresent())
+                    .collect(Collectors.groupingBy(row -> Sido.fromLabel(row.region()).get(),
+                            Collectors.mapping(PlaceCoverageRepository.RegionCity::city, Collectors.toList())));
+            return new PlaceCoverage(regions.stream().map(Optional::get).toList(), repository.categories(), cities);
         } catch (RuntimeException exception) {
             log.warn("place coverage unknown: {}", exception.toString());
             return PlaceCoverage.UNKNOWN;

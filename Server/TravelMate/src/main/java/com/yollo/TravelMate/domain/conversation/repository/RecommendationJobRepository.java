@@ -62,6 +62,17 @@ public class RecommendationJobRepository {
                 """, status.name(), resultJson, error, jobId);
     }
 
+    /** Stored in result_payload while RUNNING; the finished response replaces it, so no column is needed. */
+    public void preview(
+            UUID jobId,
+            String previewJson
+    ) {
+        jdbc.update("""
+                UPDATE recommendation_jobs SET result_payload = ?::jsonb, updated_at = now()
+                WHERE job_id = ? AND status = ?
+                """, previewJson, jobId, JobStatus.RUNNING.name());
+    }
+
     // A restart abandons in-memory workers, so unfinished jobs must not look as if they are still running.
     public void failInterruptedJobs() {
         jdbc.update("""
@@ -73,12 +84,16 @@ public class RecommendationJobRepository {
 
     private RecommendationJobResponse toResponse(ResultSet row) throws SQLException {
         UUID jobId = row.getObject("job_id", UUID.class);
-        String result = row.getString("result_payload");
+        var status = JobStatus.valueOf(row.getString("status"));
+        String payload = row.getString("result_payload");
+        JsonNode stored = payload == null ? null : readTree(payload);
+        // A job that failed after its preview keeps the preview row; it is not a finished response.
         return new RecommendationJobResponse(
                 jobId,
-                JobStatus.valueOf(row.getString("status")),
+                status,
                 RecommendationJobResponse.statusUrl(jobId),
-                result == null ? null : readTree(result),
+                status == JobStatus.SUCCEEDED ? stored : null,
+                status == JobStatus.RUNNING ? stored : null,
                 row.getString("error_message")
         );
     }

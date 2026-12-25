@@ -103,6 +103,20 @@ export function validateReply(reply, emotions) {
   return reply
 }
 
+// places.city stores districts short (종로, 중); a one-letter one reads as a word only with its suffix, and every
+// one-letter district is a 구. The value sent to the server stays the stored form.
+export function districtLabel(city) {
+  return typeof city === 'string' && city.length === 1 ? `${city}구` : city
+}
+
+// A running recommendation job carries the searched cards before LiLi's words; anything else is ignored.
+export function cardPreview(job) {
+  const preview = job?.preview
+  if (job?.status !== JobStatus.RUNNING || !preview) return null
+  if (typeof preview.type !== 'string' || !Array.isArray(preview.items) || !preview.items.length) return null
+  return preview
+}
+
 export const ReplyType = Object.freeze({
   PLACES: 'PLACES',
   RECOMMENDATION_JOB: 'RECOMMENDATION_JOB',

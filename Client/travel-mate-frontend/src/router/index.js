@@ -19,6 +19,11 @@ const router = createRouter({
       component: SignUpView,
     },
     {
+      path: '/oauth/kakao',
+      name: 'oauthKakao',
+      component: () => import('@/views/OAuthCallbackView.vue'),
+    },
+    {
       path: '/logout',
       name: 'logout',
       component: HomeView,

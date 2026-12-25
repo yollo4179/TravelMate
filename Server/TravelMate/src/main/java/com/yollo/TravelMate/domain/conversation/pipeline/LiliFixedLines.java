@@ -24,7 +24,13 @@ public final class LiliFixedLines {
         REPLY_UNAVAILABLE,
         PLAN_UNAVAILABLE,
         // A template: the server fills in the area the user asked for and what the place data holds.
-        OUTSIDE_COVERAGE
+        OUTSIDE_COVERAGE,
+        // Templates for a district the app's selected range leaves out: {city}, {selected}, {pinArea}, {radiusKm}.
+        OUTSIDE_SELECTED_REGION,
+        OUTSIDE_SELECTED_CITY,
+        OUTSIDE_PIN_RANGE,
+        // The pin is in or next to that district, but the radius is too small to reach any of its places.
+        OUTSIDE_PIN_RANGE_NEARBY
     }
 
     private static final Map<JobStatus, Line> STATUS_LINES = Map.of(
@@ -47,6 +53,17 @@ public final class LiliFixedLines {
         var template = line(Line.OUTSIDE_COVERAGE);
         String text = template.text().replace("{requested}", requestedRegion)
                 .replace("{regions}", coveredRegions).replace("{categories}", coveredCategories);
+        return new DialogueCut(text, template.emotion());
+    }
+
+    /** Fills {name} slots; a slot the line does not use is ignored, and a value never contains another slot. */
+    public static DialogueCut filled(
+            Line line,
+            Map<String, String> values
+    ) {
+        var template = line(line);
+        String text = values.entrySet().stream().reduce(template.text(),
+                (filledText, slot) -> filledText.replace("{" + slot.getKey() + "}", slot.getValue()), (left, right) -> right);
         return new DialogueCut(text, template.emotion());
     }
 

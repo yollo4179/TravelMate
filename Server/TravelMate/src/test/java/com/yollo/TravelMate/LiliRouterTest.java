@@ -3,6 +3,7 @@ package com.yollo.TravelMate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -18,7 +19,10 @@ import com.yollo.TravelMate.domain.conversation.data.DisplayedResult;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.place.data.internal.Sido;
 import com.yollo.TravelMate.domain.place.data.request.PlaceSearchContext;
+import com.yollo.TravelMate.domain.place.data.request.PlaceSearchRequest;
 import com.yollo.TravelMate.domain.place.data.result.PlaceCoverage;
+import com.yollo.TravelMate.domain.place.repository.PlaceScopeRepository;
+import org.springframework.dao.DataAccessResourceFailureException;
 import com.yollo.TravelMate.domain.place.service.PlaceCoverageService;
 import com.yollo.TravelMate.domain.plan.data.response.PlanningResponse.JobStatus;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
@@ -47,6 +51,8 @@ class LiliRouterTest {
     private String jobStatus = "QUEUED";
     private JsonNode storedReaction;
     private String requestedRegion;
+    private String requestedCity;
+    private final PlaceScopeRepository scope = mock(PlaceScopeRepository.class);
     private final PlaceCoverageService coverage = mock(PlaceCoverageService.class);
     private final ObjectMapper mapper = new ObjectMapper();
     private final LlmClient llm = mock(LlmClient.class);
@@ -70,8 +76,10 @@ class LiliRouterTest {
                 new LiliSearchHandler(recommendations, actions, renderer, mapper),
                 new LiliPlanHandler(actions, renderer, mapper),
                 new LiliJobHandler(actions, renderer, mapper)), renderer, mapper,
-                coverage, new PlaceCoverageGate(coverage, renderer, mapper));
-        when(coverage.current()).thenReturn(new PlaceCoverage(List.of(Sido.SEOUL), List.of("관광지")));
+                coverage, List.of(new PlaceCoverageGate(coverage, renderer, mapper),
+                        new SearchScopeGate(coverage, scope, renderer, mapper)));
+        when(coverage.current()).thenReturn(new PlaceCoverage(List.of(Sido.SEOUL), List.of("관광지"),
+                Map.of(Sido.SEOUL, List.of("종로", "송파", "강남"))));
         var queued = mapper.createObjectNode().put("jobId", UUID.randomUUID().toString()).put("status", "QUEUED");
         when(recommendations.submit(anyString(), any(), any(), anyString())).thenReturn(ConversationTool.Result.builder()
                 .type(ResultType.RECOMMENDATION_JOB).publicData(queued).modelData(queued).build());
@@ -132,6 +140,76 @@ class LiliRouterTest {
                 "her promise to look in Busan is replaced, not shown");
         assertTrue(response.message().contains("서울 관광지만"));
         assertTrue(lastUserInput(0).contains("\"searchCoverage\":{\"regions\":[\"서울\"],\"categories\":[\"관광지\"]}"));
+    }
+
+    // Dev: "종로에서 궁 구경" with the pin left in 송파 (9.4 km) returned 송파 parks and spas as if they answered it.
+    @Test
+    void aDistrictOutsideThePinRangeEndsWithLiliNamingWhereThePinIsAndNoSearch() throws Exception {
+        requestedRegion = "서울";
+        requestedCity = "종로";
+        answer(decision("SEARCH_PLACES", "RECOMMENDATION", "종로 궁궐", "EXCITED", "종로 궁궐 찾아볼게!", List.of()));
+        when(scope.countInside(eq("서울"), eq("종로"), any())).thenReturn(0L);
+        when(scope.nearestCity(any())).thenReturn(Optional.of("송파"));
+        var response = respond(withContext("종로에서 궁 구경하고 싶어.", new PlaceSearchContext("서울", null, null, List.of(),
+                pin(37.5237, 127.1085, 9400))));
+        verifyNoInteractions(recommendations);
+        assertEquals(ResultType.TEXT, response.type());
+        assertEquals(1, response.dialogue().size(), "her promise to search there is replaced, not shown");
+        assertTrue(response.message().contains("송파 쪽에 반경 9.4km"), response.message());
+        assertTrue(response.message().contains("종로 쪽은 범위 밖"), response.message());
+    }
+
+    @Test
+    void whenThePinIsInThatDistrictOnlyTheRadiusIsBlamed() throws Exception {
+        requestedCity = "종로구";
+        answer(decision("SEARCH_PLACES", "RECOMMENDATION", "종로 궁궐", "EXCITED", "종로 궁궐 찾아볼게!", List.of()));
+        when(scope.countInside(eq("서울"), eq("종로"), any())).thenReturn(0L);
+        when(scope.nearestCity(any())).thenReturn(Optional.of("종로"));
+        var response = respond(withContext("종로구 궁궐 보여 줘.", new PlaceSearchContext("서울", null, null, List.of(),
+                pin(37.58, 126.98, 500))));
+        verifyNoInteractions(recommendations);
+        assertTrue(response.message().contains("반경 0.5km 안에는 종로 쪽 장소가 하나도"), response.message());
+        assertFalse(response.message().contains("핀이 종로 쪽"));
+    }
+
+    @Test
+    void aDistrictOtherThanTheSelectedOneIsAskedAboutWithoutReadingTheMap() throws Exception {
+        requestedCity = "종로";
+        answer(decision("SEARCH_PLACES", "RECOMMENDATION", "종로 카페", "HAPPY", "종로 카페 찾아볼게!", List.of()));
+        var response = respond(withContext("종로 카페 추천해 줘.", new PlaceSearchContext("서울", "강남", null, List.of(), null)));
+        verifyNoInteractions(recommendations, scope);
+        assertTrue(response.message().contains("구·군이 강남 쪽으로 골라져 있어서 종로 쪽은"), response.message());
+    }
+
+    @Test
+    void aDistrictInsideTheRangeIsSearchedAsBefore() throws Exception {
+        requestedCity = "종로";
+        answer(decision("SEARCH_PLACES", "RECOMMENDATION", "종로 궁궐", "EXCITED", "종로 궁궐 찾아볼게!", List.of()));
+        when(scope.countInside(eq("서울"), eq("종로"), any())).thenReturn(12L);
+        var request = withContext("종로에서 궁 구경하고 싶어.", new PlaceSearchContext("서울", null, null, List.of(),
+                pin(37.5526, 126.9934, 10000)));
+        var response = respond(request);
+        verify(recommendations).submit(eq(OWNER), any(), eq(request), eq("종로 궁궐"));
+        assertEquals("종로 궁궐 찾아볼게!", response.message());
+    }
+
+    // A landmark alone names no district; a guessed district could be wrong and block a search that would have worked.
+    @Test
+    void withoutANamedDistrictTheRangeIsNotChecked() throws Exception {
+        answer(decision("SEARCH_PLACES", "RECOMMENDATION", "경복궁", "EXCITED", "경복궁 좋지!", List.of()));
+        respond(withContext("경복궁 가고 싶어.", new PlaceSearchContext("서울", null, null, List.of(), pin(37.5237, 127.1085, 9400))));
+        verify(recommendations).submit(eq(OWNER), any(), any(), eq("경복궁"));
+        verifyNoInteractions(scope);
+    }
+
+    @Test
+    void aRangeCheckThatCannotRunLetsTheSearchGoAhead() throws Exception {
+        requestedCity = "종로";
+        answer(decision("SEARCH_PLACES", "RECOMMENDATION", "종로 궁궐", "EXCITED", "종로 궁궐 찾아볼게!", List.of()));
+        when(scope.countInside(any(), any(), any())).thenThrow(new DataAccessResourceFailureException("down"));
+        respond(withContext("종로에서 궁 구경하고 싶어.", new PlaceSearchContext("서울", null, null, List.of(),
+                pin(37.5237, 127.1085, 9400))));
+        verify(recommendations).submit(eq(OWNER), any(), any(), eq("종로 궁궐"));
     }
 
     @Test
@@ -334,7 +412,8 @@ class LiliRouterTest {
     void routerSchemaDecidesBeforeItSpeaks() {
         var order = new ArrayList<String>();
         LiliTurnContract.routerSchema().path("properties").fieldNames().forEachRemaining(order::add);
-        assertEquals(List.of("branch", "intent", "search_query", "requested_region", "exclude_positions", "emotion", "message", "choices"), order);
+        assertEquals(List.of("branch", "intent", "search_query", "requested_region", "requested_city", "exclude_positions",
+                "emotion", "message", "choices"), order);
         var recommendation = new ArrayList<String>();
         LiliTurnContract.recommendationSchema().path("properties").fieldNames().forEachRemaining(recommendation::add);
         assertTrue(recommendation.indexOf("citations") < recommendation.indexOf("dialogue"));
@@ -343,6 +422,25 @@ class LiliRouterTest {
     private String lastUserInput(int call) {
         var messages = prompts.get(call);
         return messages.get(messages.size() - 1).content();
+    }
+
+    private static ConversationRequest withContext(
+            String message,
+            PlaceSearchContext context
+    ) {
+        return new ConversationRequest(message, null, List.of(), context, ConversationIntent.AUTO, null);
+    }
+
+    private static PlaceSearchRequest.SearchArea pin(
+            double latitude,
+            double longitude,
+            int radiusMeters
+    ) {
+        return new PlaceSearchRequest.SearchArea(
+                PlaceSearchRequest.AreaType.CIRCLE,
+                new PlaceSearchRequest.Coordinate(latitude, longitude),
+                radiusMeters
+        );
     }
 
     private ConversationResponse respond(ConversationRequest request) {
@@ -373,7 +471,7 @@ class LiliRouterTest {
             List<String> choices
     ) {
         var node = mapper.createObjectNode().put("branch", branch).put("intent", intent).put("search_query", query)
-                .put("requested_region", requestedRegion);
+                .put("requested_region", requestedRegion).put("requested_city", requestedCity);
         var positions = node.putArray("exclude_positions");
         excludePositions.forEach(positions::add);
         node.put("emotion", emotion).put("message", message);

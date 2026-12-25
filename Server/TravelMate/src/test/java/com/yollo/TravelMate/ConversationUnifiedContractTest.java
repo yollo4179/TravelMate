@@ -78,8 +78,21 @@ class ConversationUnifiedContractTest {
 
     @Test
     void uiCategoriesAreDerivedFromStorageEnum() {
-        var options = new ConversationOptionsController().options();
+        var coverage = org.mockito.Mockito.mock(com.yollo.TravelMate.domain.place.service.PlaceCoverageService.class);
+        org.mockito.Mockito.when(coverage.current()).thenReturn(new com.yollo.TravelMate.domain.place.data.result.PlaceCoverage(
+                List.of(com.yollo.TravelMate.domain.place.data.internal.Sido.SEOUL), List.of("관광지"),
+                java.util.Map.of(com.yollo.TravelMate.domain.place.data.internal.Sido.SEOUL, List.of("종로", "중"))));
+        var options = new ConversationOptionsController(coverage).options();
         assertEquals(com.yollo.TravelMate.domain.place.enums.PlaceSearchCategories.allowedValues(), options.get("categories"));
+        // The app's menus offer only what the place data holds.
+        var catalog = (java.util.Map<?, ?>) options.get("catalog");
+        var areas = (List<?>) catalog.get("areas");
+        assertEquals(17, areas.size(), "every province in the Sido enum");
+        assertEquals(new com.yollo.TravelMate.domain.place.data.result.PlaceCoverage.Area("서울", true, List.of("종로", "중")),
+                areas.get(0));
+        assertEquals(new com.yollo.TravelMate.domain.place.data.result.PlaceCoverage.Area("부산", false, List.of()),
+                areas.get(1), "shown, but not offered while the data has no Busan places");
+        assertEquals(List.of("관광지"), catalog.get("categories"));
         assertEquals(4, ((List<?>) options.get("intents")).size());
         assertEquals(10, ((List<?>) options.get("emotions")).size());
     }

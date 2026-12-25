@@ -27,6 +27,8 @@ public final class LiliTurnContract {
     public static final int MAX_CHOICES = 3;
     private static final int MAX_QUERY_LENGTH = 300;
     private static final int MAX_CHOICE_LENGTH = 40;
+    // Longer than any 시·군·구 name; a sentence in this field is not a district and resolves to nothing.
+    private static final int MAX_CITY_LENGTH = 20;
     private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
 
     private LiliTurnContract() {}
@@ -43,6 +45,8 @@ public final class LiliTurnContract {
         properties.put("search_query", ToolSchemas.nullable(ToolSchemas.text(MAX_QUERY_LENGTH)));
         // LiLi names the area the user asked about; whether the data holds it is the server's check, not hers.
         properties.put("requested_region", ToolSchemas.nullable(labels(Sido.labels())));
+        // The district as she heard it; the server matches it to the data and to the app's selected range.
+        properties.put("requested_city", ToolSchemas.nullable(ToolSchemas.text(MAX_CITY_LENGTH)));
         properties.put("exclude_positions", excludePositions());
         properties.putAll(reply());
         return ToolSchemas.object(properties);

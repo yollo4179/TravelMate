@@ -8,6 +8,8 @@ import {
   validateReply,
   displayedResult,
   dialogueCuts,
+  cardPreview,
+  districtLabel,
   MAX_DISPLAYED_PLACES,
   Intent,
 } from '../src/conversation/contracts.js'
@@ -117,4 +119,16 @@ test('each LiLi cut becomes its own bubble, older replies keep their single mess
   assert.deepEqual(dialogueCuts({ message: '안내', emotion: 'NEUTRAL' }), [
     { text: '안내', emotion: 'NEUTRAL' },
   ])
+})
+test('cards are drawn early only from a running job that has them', () => {
+  const preview = { type: 'PLACES', items: [{ placeId: 188 }] }
+  assert.equal(cardPreview({ status: 'RUNNING', preview }), preview)
+  assert.equal(cardPreview({ status: 'RUNNING', preview: null }), null)
+  assert.equal(cardPreview({ status: 'RUNNING', preview: { type: 'PLACES', items: [] } }), null)
+  assert.equal(cardPreview({ status: 'SUCCEEDED', preview }), null)
+})
+test('a one-letter district is shown with its suffix, longer ones as stored', () => {
+  assert.equal(districtLabel('중'), '중구')
+  assert.equal(districtLabel('종로'), '종로')
+  assert.equal(districtLabel(''), '')
 })

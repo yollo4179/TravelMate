@@ -26,7 +26,7 @@ class JobFollower:
     response_type: str
     status_path: str
     wait_seconds: int
-    poll_seconds: int
+    poll_seconds: float
     plan_creation_only: bool
     # A finished planning job names its draft; the draft itself is the completed result, not the job receipt.
     result_path: str | None = None
@@ -36,7 +36,8 @@ class JobFollower:
 
 
 JOB_FOLLOWERS = (
-    JobFollower(FollowedJobKind.RECOMMENDATION, "RECOMMENDATION_JOB", "/api/v1/recommendation-jobs/", 180, 2, False),
+    # Polled as often as the web client (RECOMMENDATION_POLL_MS) so the measured waits are the ones a user sees.
+    JobFollower(FollowedJobKind.RECOMMENDATION, "RECOMMENDATION_JOB", "/api/v1/recommendation-jobs/", 180, 0.5, False),
     # A plan job searched for 26 s and generated for 6 s in the first live run; 240 s leaves room without waiting forever.
     JobFollower(FollowedJobKind.PLANNING, "PLANNING_JOB", "/api/v1/planning-jobs/", 240, 3, True, "/api/v1/plans/"),
 )
@@ -64,8 +65,8 @@ async def follow_job(
         return record
     job_id = (native.get("data") or {}).get("jobId")
     if not job_id:
-        return {**record, "followed_job": {"kind": follower.kind.value, "job": None, "result": None,
-                                           "polls": 0, "wait_ms": 0.0, "timed_out": False}}
+        return {**record, "followed_job": {"kind": follower.kind.value, "job": None, "result": None, "polls": 0,
+                                           "wait_ms": 0.0, "first_preview_ms": None, "timed_out": False}}
     case_id = case["case_id"]
 
     async def read(path: str) -> dict[str, Any] | None:
@@ -82,15 +83,20 @@ async def follow_job(
     started = loop.time()
     polls = 0
     job = None
+    first_preview_ms = None
     while loop.time() - started < follower.wait_seconds:
         job = await read(follower.status_path + str(uuid.UUID(job_id)))
         polls += 1
         if job is not None and job.get("status") in TERMINAL_JOB_STATUSES:
             break
+        # A running job that already holds its cards is what the client draws before the explanation arrives.
+        if first_preview_ms is None and job is not None and job.get("preview"):
+            first_preview_ms = round((loop.time() - started) * 1000, 1)
         await asyncio.sleep(follower.poll_seconds)
     finished = job is not None and job.get("status") in TERMINAL_JOB_STATUSES
     result = None
     if follower.result_path and finished and job.get("status") == "SUCCEEDED" and job.get("planId") is not None:
         result = await read(follower.result_path + str(int(job["planId"])))
     return {**record, "followed_job": {"kind": follower.kind.value, "job": job, "result": result, "polls": polls,
-                                       "wait_ms": round((loop.time() - started) * 1000, 1), "timed_out": not finished}}
+                                       "wait_ms": round((loop.time() - started) * 1000, 1),
+                                       "first_preview_ms": first_preview_ms, "timed_out": not finished}}

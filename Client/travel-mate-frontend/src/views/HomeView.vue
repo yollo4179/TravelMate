@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/piniaStores/AuthStore'
 import {
@@ -13,7 +13,10 @@ import {
   displayedResult,
   dialogueCuts,
   validateReply,
+  cardPreview,
+  districtLabel,
 } from '@/conversation/contracts'
+import { TurnMilestone, startTurn, reached } from '@/conversation/turnTiming'
 import { EmotionAssets, EmotionTags } from '@/conversation/character'
 import { conversationTurn, conversationOptions, recommendationJob } from '@/conversation/service'
 import RangeMap from '@/conversation/RangeMap.vue'
@@ -36,6 +39,12 @@ const radiusBounds = reactive({ min: null, max: null })
 const radiusLoaded = computed(
   () => Number.isFinite(radiusBounds.min) && Number.isFinite(radiusBounds.max),
 )
+// How full the gauge is, so the filled part of the bar follows the chosen radius.
+const radiusFill = computed(() =>
+  radiusLoaded.value
+    ? `${((filters.radius - radiusBounds.min) / (radiusBounds.max - radiusBounds.min)) * 100}%`
+    : '0%',
+)
 const mapUnavailable = ref(KakaoMapKey ? '' : '카카오 지도 키가 없어 좌표 보기로 표시합니다.')
 const plan = reactive({ startAt: '', endAt: '', transportMode: 'WALK' })
 const intent = ref(Intent.AUTO)
@@ -43,17 +52,34 @@ const draft = ref('')
 const busy = ref(false)
 const error = ref('')
 const messages = ref([])
-const categories = ref([])
+// What the place data holds, from the server: the area menus offer only places a search can find.
+const areas = ref([])
+const cities = computed(
+  () => areas.value.find((area) => area.region === filters.region)?.cities || [],
+)
+// A district belongs to one region; keeping it after the region changes would filter on a pair the data never has.
+watch(
+  () => filters.region,
+  () => {
+    filters.city = ''
+  },
+)
 const reply = ref(null)
 // The recommendation the user is looking at; LiLi's "첫 번째" refers to this list, never to a new search.
 const shown = ref(null)
 const conversationId = crypto.randomUUID()
-const RECOMMENDATION_POLL_MS = 2000
+// The job's result is read this often; at 2 s users waited about a second longer on average after it was ready.
+const RECOMMENDATION_POLL_MS = 500
 const RECOMMENDATION_WAIT_MS = 180000
 const avatar = computed(
   () => EmotionAssets[busy.value ? 'THINKING' : reply.value?.emotion || 'HAPPY'],
 )
 const places = computed(() => (reply.value?.type === 'PLACES' ? reply.value.items : []))
+// What the next search is limited to, shown by the chat because a range set on the map was easy to miss.
+const searchScope = computed(() => {
+  const area = filters.region ? `${filters.region} ${districtLabel(filters.city) || '전체'}` : '모든 지역'
+  return filters.useArea ? `${area} · 지도 핀 반경 ${(filters.radius / 1000).toFixed(1)}km 안` : area
+})
 const plans = computed(() => (reply.value?.type === 'DRAFT' ? reply.value.items : []))
 async function send() {
   if (busy.value || !draft.value.trim()) return
@@ -63,6 +89,7 @@ async function send() {
   }
   error.value = ''
   busy.value = true
+  startTurn()
   const text = draft.value.trim()
   try {
     const bounds = radiusLoaded.value ? radiusBounds : null
@@ -82,10 +109,12 @@ async function send() {
     })
     messages.value.push({ role: 'USER', text })
     showReply(result)
+    reached(TurnMilestone.FIRST_LINE)
     draft.value = ''
     if (result.messageSource === 'SERVER_FALLBACK')
       error.value = '서버 대체 응답입니다. 모델 설명은 생성되지 않았습니다.'
     if (result.type === ReplyType.RECOMMENDATION_JOB) await followRecommendation(result.data.jobId)
+    reached(TurnMilestone.DONE)
   } catch (failure) {
     error.value =
       failure.response?.data?.message || failure.message || '요청을 완료하지 못했습니다.'
@@ -106,9 +135,16 @@ function showReply(result, resultId = null) {
   if (result.type === ReplyType.PLACES)
     shown.value = displayedResult(resultId || result.primaryResultId, result.items)
 }
-// LiLi's first line is already on screen; the grounded cards and her explanation arrive when the job ends.
+// The cards arrive while LiLi is still explaining them; her words follow when the job ends.
+function showCards(preview, resultId) {
+  reply.value = { type: preview.type, items: preview.items }
+  if (preview.type === ReplyType.PLACES) shown.value = displayedResult(resultId, preview.items)
+  reached(TurnMilestone.CARDS)
+}
+// LiLi's first line is already on screen; the cards come after the search and her explanation after that.
 async function followRecommendation(jobId) {
   const deadline = Date.now() + RECOMMENDATION_WAIT_MS
+  let cardsShown = false
   while (Date.now() < deadline) {
     const job = await recommendationJob(jobId)
     if (TerminalJobStatuses.has(job.status)) {
@@ -117,11 +153,23 @@ async function followRecommendation(jobId) {
         return
       }
       showReply(validateReply(job.result, EmotionTags), jobId)
+      if (!cardsShown && job.result.items.length) reached(TurnMilestone.CARDS)
       return
+    }
+    const preview = cardsShown ? null : cardPreview(job)
+    if (preview) {
+      showCards(preview, jobId)
+      cardsShown = true
     }
     await new Promise((resolve) => setTimeout(resolve, RECOMMENDATION_POLL_MS))
   }
   error.value = '추천 결과가 늦어지고 있어요. 잠시 후 다시 물어봐 줘.'
+}
+// Moving the pin changes only the basis; the range limit stays as the user set it. A map click used to turn it on,
+// and a search for 종로 then returned only places around a pin left in 송파.
+function movePin(position) {
+  filters.latitude = position.latitude
+  filters.longitude = position.longitude
 }
 function currentLocation() {
   navigator.geolocation?.getCurrentPosition(
@@ -142,7 +190,6 @@ function checkJob() {
   send()
 }
 async function loadOptions() {
-  if (!auth.accessToken) return
   try {
     const options = await conversationOptions()
     const known = new Set(Object.values(Intent))
@@ -151,7 +198,7 @@ async function loadOptions() {
       !options.intents.every((value) => known.has(value))
     )
       throw new Error('intent mismatch')
-    categories.value = options.categories
+    areas.value = options.catalog?.areas || []
     Object.assign(radiusBounds, options.radiusMeters)
   } catch {
     error.value = '서버의 메타데이터 계약을 불러오지 못했습니다.'
@@ -175,41 +222,39 @@ onMounted(loadOptions)
         <h2>어디로 떠나볼까요?</h2>
         <p class="muted">범위는 메타데이터로, 분위기는 의미로 찾아요.</p>
         <div class="field-row">
-          <label>지역<input v-model="filters.region" placeholder="예: 부산" /></label
-          ><label>도시·구<input v-model="filters.city" placeholder="예: 해운대" /></label>
+          <label
+            >지역<select v-model="filters.region">
+              <option value="">전체</option>
+              <option
+                v-for="area in areas"
+                :key="area.region"
+                :value="area.region"
+                :disabled="!area.available"
+              >
+                {{ area.available ? area.region : `${area.region} (자료 없음)` }}
+              </option>
+            </select></label
+          ><label
+            >구·군<select v-model="filters.city" :disabled="!cities.length">
+              <option value="">전체</option>
+              <option v-for="city in cities" :key="city" :value="city">{{ districtLabel(city) }}</option>
+            </select></label
+          >
         </div>
         <label
-          >장소 분류<select v-model="filters.category" @focus="loadOptions">
-            <option value="">전체 · 제한 없음</option>
-            <option v-for="value in categories" :key="value">{{ value }}</option>
-          </select></label
-        >
-        <label
-          >여행 테마 <small>의미 검색 · 쉼표로 구분</small
-          ><input v-model="filters.themes" placeholder="바다, 조용한 산책, 사진"
+          >찾는 장소·분위기 <small>힌트 · 쉼표로 구분</small
+          ><input v-model="filters.themes" placeholder="궁궐, 공원, 조용한 산책"
         /></label>
         <label class="toggle"
           ><input v-model="filters.useArea" type="checkbox" /> 기준 위치와 반경으로 제한</label
         >
-        <div class="field-row">
-          <label
-            >위도<input
-              v-model.number="filters.latitude"
-              type="number"
-              step="0.00001"
-              min="-90"
-              max="90" /></label
-          ><label
-            >경도<input
-              v-model.number="filters.longitude"
-              type="number"
-              step="0.00001"
-              min="-180"
-              max="180"
-          /></label>
-        </div>
+        <p class="pin-position">
+          기준 위치 {{ Number(filters.latitude).toFixed(5) }},
+          {{ Number(filters.longitude).toFixed(5) }}
+          <small>지도를 눌러 핀을 옮겨요</small>
+        </p>
         <button class="location" @click="currentLocation">⌖ 내 위치를 기준으로</button>
-        <label
+        <label class="gauge"
           >여행 범위 <b>{{ filters.radius.toLocaleString() }}m</b
           ><input
             v-model.number="filters.radius"
@@ -218,7 +263,12 @@ onMounted(loadOptions)
             :max="radiusBounds.max"
             :step="SearchDefaults.RADIUS_STEP_METERS"
             :disabled="!radiusLoaded"
-        /></label>
+            :style="{ '--fill': radiusFill }"
+          /><span v-if="radiusLoaded" class="gauge-ends"
+            ><small>{{ radiusBounds.min.toLocaleString() }}m</small
+            ><small>{{ radiusBounds.max.toLocaleString() }}m</small></span
+          ></label
+        >
         <KakaoRangeMap
           v-if="!mapUnavailable"
           :latitude="Number(filters.latitude)"
@@ -226,13 +276,7 @@ onMounted(loadOptions)
           :radius="filters.radius"
           :places="places"
           @unavailable="(reason) => (mapUnavailable = reason)"
-          @select="
-            (position) => {
-              filters.latitude = position.latitude
-              filters.longitude = position.longitude
-              filters.useArea = true
-            }
-          "
+          @select="movePin"
         />
         <small v-else class="muted">{{ mapUnavailable }}</small>
         <RangeMap
@@ -241,13 +285,7 @@ onMounted(loadOptions)
           :longitude="Number(filters.longitude)"
           :radius="filters.radius"
           :places="places"
-          @select="
-            (position) => {
-              filters.latitude = position.latitude
-              filters.longitude = position.longitude
-              filters.useArea = true
-            }
-          "
+          @select="movePin"
         />
         <details>
           <summary>일정 조건 입력</summary>
@@ -271,78 +309,87 @@ onMounted(loadOptions)
             ><span>{{ busy ? '검색 근거와 질문을 확인하고 있어요…' : avatar.usage }}</span>
           </div>
         </div>
-        <div class="chat-area" aria-live="polite">
-          <p v-if="!messages.length" class="welcome">
-            안녕! 원하는 여행지나 조건을 알려줘요.<br />추천 이유와 확인한 원문을 함께 보여드릴게요.
-          </p>
-          <article
-            v-for="(item, index) in messages"
-            :key="index"
-            :class="['bubble', item.role.toLowerCase()]"
-          >
-            <p>{{ item.text }}</p>
-            <details v-if="item.citations?.length">
-              <summary>판단 근거 {{ item.citations.length }}개</summary>
-              <blockquote
-                v-for="citation in item.citations"
-                :key="citation.evidenceId + citation.quote"
-              >
-                {{ citation.quote
-                }}<small>장소 {{ citation.placeId }} · {{ citation.sourceId }}</small>
-              </blockquote>
-            </details>
-          </article>
-        </div>
-        <div v-if="places.length" class="result-strip">
-          <article v-for="place in places" :key="place.placeId" class="place-card">
-            <img v-if="place.imageUrl" :src="place.imageUrl" :alt="place.name" /><b>{{
-              place.name
-            }}</b
-            ><span>{{ place.region }} {{ place.city }}</span>
-            <p>{{ place.description }}</p>
-          </article>
-        </div>
-        <div v-for="itinerary in plans" :key="itinerary.planId" class="itinerary">
-          <h3>{{ itinerary.title }}</h3>
-          <ol>
-            <li v-for="pin in itinerary.pins" :key="pin.placeId">
-              {{ pin.name }} · {{ pin.stayMinutes }}분
-              <p v-if="pin.explanation">{{ pin.explanation }}</p>
-            </li>
-          </ol>
-          <p v-for="warning in itinerary.warnings" :key="warning">{{ warning }}</p>
-        </div>
-        <p v-if="reply?.type === 'PLANNING_JOB'" class="job-status">
-          작업 {{ reply.data.jobId }} · {{ reply.data.status }}<br />
-          <button type="button" :disabled="busy" @click="checkJob">작업 상태 확인</button>
-        </p>
-        <p v-if="error" role="alert" class="error">{{ error }}</p>
-        <form @submit.prevent="send" class="composer">
-          <div class="intent-buttons">
-            <button
-              v-for="option in IntentOptions"
-              :key="option.value"
-              type="button"
-              :class="{ selected: intent === option.value }"
-              :aria-pressed="intent === option.value"
-              @click="intent = option.value"
+        <div class="chat-column">
+          <div class="chat-area" aria-live="polite">
+            <p v-if="!messages.length" class="welcome">
+              안녕! 원하는 여행지나 조건을 알려줘요.<br />추천 이유와 확인한 원문을 함께
+              보여드릴게요.
+            </p>
+            <article
+              v-for="(item, index) in messages"
+              :key="index"
+              :class="['bubble', item.role.toLowerCase()]"
             >
-              {{ option.icon }} {{ option.label }}
-            </button>
+              <p>{{ item.text }}</p>
+              <details v-if="item.citations?.length">
+                <summary>판단 근거 {{ item.citations.length }}개</summary>
+                <blockquote
+                  v-for="citation in item.citations"
+                  :key="citation.evidenceId + citation.quote"
+                >
+                  {{ citation.quote
+                  }}<small>장소 {{ citation.placeId }} · {{ citation.sourceId }}</small>
+                </blockquote>
+              </details>
+            </article>
           </div>
-          <div class="send-row">
-            <textarea
-              v-model="draft"
-              maxlength="4000"
-              placeholder="가고 싶은 곳, 궁금한 점을 적어주세요…"
-              rows="2"
-              :disabled="busy"
-            /><button :disabled="busy || !draft.trim()" aria-label="메시지 전송">
-              {{ busy ? '…' : '↗' }}
-            </button>
+          <div v-if="places.length" class="result-strip">
+            <article v-for="place in places" :key="place.placeId" class="place-card">
+              <img v-if="place.imageUrl" :src="place.imageUrl" :alt="place.name" /><b>{{
+                place.name
+              }}</b
+              ><span>{{ place.region }} {{ place.city }}</span>
+              <p>{{ place.description }}</p>
+            </article>
           </div>
-          <small>버튼 선택은 선택 사항이에요. 음성 대화는 후속 확장입니다.</small>
-        </form>
+          <div v-for="itinerary in plans" :key="itinerary.planId" class="itinerary">
+            <h3>{{ itinerary.title }}</h3>
+            <ol>
+              <li v-for="pin in itinerary.pins" :key="pin.placeId">
+                {{ pin.name }} · {{ pin.stayMinutes }}분
+                <p v-if="pin.explanation">{{ pin.explanation }}</p>
+              </li>
+            </ol>
+            <p v-for="warning in itinerary.warnings" :key="warning">{{ warning }}</p>
+          </div>
+          <p v-if="reply?.type === 'PLANNING_JOB'" class="job-status">
+            작업 {{ reply.data.jobId }} · {{ reply.data.status }}<br />
+            <button type="button" :disabled="busy" @click="checkJob">작업 상태 확인</button>
+          </p>
+          <p v-if="error" role="alert" class="error">{{ error }}</p>
+          <form @submit.prevent="send" class="composer">
+            <p class="search-scope" :class="{ limited: filters.useArea }">
+              <span>찾는 범위 · {{ searchScope }}</span>
+              <button v-if="filters.useArea" type="button" @click="filters.useArea = false">
+                반경 제한 끄기
+              </button>
+            </p>
+            <div class="intent-buttons">
+              <button
+                v-for="option in IntentOptions"
+                :key="option.value"
+                type="button"
+                :class="{ selected: intent === option.value }"
+                :aria-pressed="intent === option.value"
+                @click="intent = option.value"
+              >
+                {{ option.icon }} {{ option.label }}
+              </button>
+            </div>
+            <div class="send-row">
+              <textarea
+                v-model="draft"
+                maxlength="4000"
+                placeholder="가고 싶은 곳, 궁금한 점을 적어주세요…"
+                rows="2"
+                :disabled="busy"
+              /><button :disabled="busy || !draft.trim()" aria-label="메시지 전송">
+                {{ busy ? '…' : '↗' }}
+              </button>
+            </div>
+            <small>버튼 선택은 선택 사항이에요. 음성 대화는 후속 확장입니다.</small>
+          </form>
+        </div>
       </section>
     </div>
   </main>
@@ -400,6 +447,8 @@ h2 {
   display: grid;
   grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
   gap: 26px;
+  /* Each panel keeps its own height: opening the plan conditions must not stretch the chat. */
+  align-items: start;
 }
 .search-panel,
 .conversation-panel {
@@ -471,13 +520,41 @@ summary {
   cursor: pointer;
 }
 .conversation-panel {
+  display: grid;
+  grid-template-columns: minmax(240px, 38%) minmax(0, 1fr);
+  overflow: hidden;
+  height: 760px;
+}
+.chat-column {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  min-height: 760px;
+  min-height: 0;
+  min-width: 0;
+  border-left: 1px solid #edf1f2;
+}
+.pin-position {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  color: #4b6475;
+}
+.pin-position small {
+  display: block;
+  color: #7b92a2;
+}
+.gauge input[type='range'] {
+  width: 100%;
+  accent-color: #2f7fd8;
+  background: linear-gradient(to right, #2f7fd8 var(--fill), #dbe7f3 var(--fill));
+  border-radius: 999px;
+  height: 8px;
+}
+.gauge-ends {
+  display: flex;
+  justify-content: space-between;
+  color: #7b92a2;
 }
 .character-scene {
-  height: 360px;
+  height: 100%;
   position: relative;
   overflow: hidden;
   background:
@@ -495,15 +572,17 @@ summary {
   background: #5fbdc32b;
 }
 .character-scene img {
-  height: 510px;
   position: absolute;
-  right: 9%;
-  top: 15px;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 94%;
   object-fit: contain;
+  object-position: center bottom;
 }
 .sky-note {
   font:
-    italic 30px/1.4 Georgia,
+    italic 22px/1.4 Georgia,
     serif;
   transform: rotate(-6deg);
   position: absolute;
@@ -531,7 +610,8 @@ summary {
 }
 .chat-area {
   padding: 18px 22px;
-  max-height: 370px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -575,7 +655,33 @@ summary {
 .composer {
   padding: 16px 22px 20px;
   margin-top: auto;
+  flex-shrink: 0;
   border-top: 1px solid #edf1f2;
+}
+.search-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: #f3f7f9;
+  color: #537390;
+  font-size: 12px;
+}
+.search-scope.limited {
+  background: #fff4e0;
+  color: #8a5a00;
+}
+.search-scope button {
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  background: white;
+  color: inherit;
+  font-size: 11px;
+  padding: 4px 9px;
+  flex-shrink: 0;
 }
 .intent-buttons {
   display: flex;
@@ -622,6 +728,7 @@ summary {
   gap: 12px;
   padding: 10px 22px 20px;
   overflow: auto;
+  flex-shrink: 0;
 }
 .place-card {
   min-width: 170px;
@@ -678,18 +785,37 @@ summary {
   .search-panel {
     padding: 18px;
   }
+  .conversation-panel {
+    display: block;
+    position: relative;
+  }
   .character-scene {
-    height: 300px;
+    position: absolute;
+    inset: 0;
+    height: auto;
   }
   .character-scene img {
-    height: 450px;
-    right: 0;
+    top: 0;
+    bottom: auto;
+    height: 78%;
+    object-position: center top;
+  }
+  .character-caption {
+    display: none;
+  }
+  .chat-column {
+    position: relative;
+    z-index: 1;
+    height: 100%;
+    padding-top: 250px;
+    border-left: 0;
+    background: linear-gradient(to bottom, transparent 200px, #ffffffd9 320px);
   }
   h1 {
     font-size: 34px;
   }
   .conversation-panel {
-    min-height: 600px;
+    height: 680px;
   }
   .sky-note {
     font-size: 25px;

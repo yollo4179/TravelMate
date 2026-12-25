@@ -17,6 +17,7 @@ from tracks.search.collect_live import selected_v14_inputs
 DEFAULT_SUITE = DEFAULT_DATASET.parent / "conversation-smoke-v1/cases.json"
 LILI_SUITE = DEFAULT_DATASET.parent / "conversation-smoke-v2/cases.json"
 LILI_BOUNDARY_SUITE = DEFAULT_DATASET.parent / "conversation-smoke-v3/cases.json"
+LILI_SCOPE_SUITE = DEFAULT_DATASET.parent / "conversation-smoke-v3-scope/cases.json"
 MAX_DISPLAYED_PLACES = 20
 
 
@@ -41,6 +42,16 @@ class TurnOutcome(StrEnum):
     ASK_BACK = "ASK_BACK"
     # Ends with the server's line that the area the user named is not in the place data; no search runs.
     OUT_OF_COVERAGE = "OUT_OF_COVERAGE"
+    # Ends with the server's line that the district the user named is outside the app's selected range; no search runs.
+    OUTSIDE_SEARCH_RANGE = "OUTSIDE_SEARCH_RANGE"
+
+
+class ScopeConflict(StrEnum):
+    """Which app selection leaves the named district out; the server's SearchScopeGate.Conflict values."""
+    OTHER_REGION_SELECTED = "OTHER_REGION_SELECTED"
+    OTHER_CITY_SELECTED = "OTHER_CITY_SELECTED"
+    OUTSIDE_PIN_RANGE = "OUTSIDE_PIN_RANGE"
+    RADIUS_TOO_SMALL = "RADIUS_TOO_SMALL"
 
 
 class Capability(StrEnum):
@@ -120,6 +131,10 @@ def load_cases(path: Path, selected: tuple[str, ...], bindings: dict[str, str]) 
             TurnOutcome(expected["outcome"])
         if expected.get("outcome") == TurnOutcome.OUT_OF_COVERAGE and not expected.get("requested_region"):
             raise ValueError("An out-of-coverage case names the area LiLi must recognise")
+        if expected.get("outcome") == TurnOutcome.OUTSIDE_SEARCH_RANGE:
+            if not expected.get("district"):
+                raise ValueError("An outside-range case names the district as places.city stores it")
+            ScopeConflict(expected.get("scope_conflict"))
         if "capability" in expected:
             Capability(expected["capability"])
             if expected.get("intent") is not None or expected["tool_names"]:

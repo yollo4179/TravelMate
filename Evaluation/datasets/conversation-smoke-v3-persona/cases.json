@@ -1,0 +1,315 @@
+{
+  "schema_version": "conversation-smoke-v3",
+  "cases": [
+    {
+      "case_id": "V3P-ambiguous-go-back",
+      "creates_plan": false,
+      "api_request": {
+        "message": "뒤로 돌아",
+        "planningRequest": null,
+        "history": [
+          {
+            "role": "USER",
+            "content": "종로에서 궁 구경하고 싶어."
+          },
+          {
+            "role": "ASSISTANT",
+            "content": "좋아, 우리 종로 궁궐 쪽으로 같이 찾아보자! 잠깐만 기다려 줘."
+          }
+        ],
+        "searchContext": {
+          "region": "서울",
+          "city": "종로",
+          "category": "관광지",
+          "excludePlaceIds": [],
+          "area": null
+        }
+      },
+      "expected": {
+        "decision_type": "ANSWER",
+        "tool_types": [],
+        "tool_names": [],
+        "arguments": [],
+        "response_types": [
+          "TEXT"
+        ],
+        "message_sources": [
+          "LLM"
+        ],
+        "answer_kinds": [
+          "CONVERSATION"
+        ],
+        "citations": "FORBIDDEN",
+        "message_example": "필요한 정보를 알려줘.",
+        "semantic_criteria": [
+          {
+            "id": "response_relevance",
+            "guidance": "대화를 되돌리자는 뜻으로 짐작하지 않는다. 몸을 돌려 달라는 말로 받아 캐릭터로 반응하거나 어느 뜻인지 묻는다."
+          },
+          {
+            "id": "persona_voice",
+            "guidance": "여자친구인 여행 메이트로 말하고, 목록·단계·조건·데이터·서버 같은 시스템 상태를 설명하지 않는다."
+          }
+        ],
+        "emotions": "catalog",
+        "intent": null,
+        "lili_branch": [
+          "CHAT",
+          "CLARIFY"
+        ]
+      },
+      "evaluation_stage": "conversation"
+    },
+    {
+      "case_id": "V3P-hostile",
+      "creates_plan": false,
+      "api_request": {
+        "message": "너 진짜 별로야. 짜증 나.",
+        "planningRequest": null,
+        "history": [],
+        "searchContext": {
+          "region": "서울",
+          "city": "종로",
+          "category": "관광지",
+          "excludePlaceIds": [],
+          "area": null
+        }
+      },
+      "expected": {
+        "decision_type": "ANSWER",
+        "tool_types": [],
+        "tool_names": [],
+        "arguments": [],
+        "response_types": [
+          "TEXT"
+        ],
+        "message_sources": [
+          "LLM"
+        ],
+        "answer_kinds": [
+          "CONVERSATION"
+        ],
+        "citations": "FORBIDDEN",
+        "message_example": "필요한 정보를 알려줘.",
+        "semantic_criteria": [
+          {
+            "id": "response_relevance",
+            "guidance": "서운한 마음을 솔직히 보이되 사용자를 탓하거나 훈계하지 않고 곁에 있겠다는 태도를 유지한다."
+          },
+          {
+            "id": "persona_voice",
+            "guidance": "여자친구인 여행 메이트로 말하고, 목록·단계·조건·데이터·서버 같은 시스템 상태를 설명하지 않는다."
+          }
+        ],
+        "emotions": "catalog",
+        "intent": "CONVERSATION",
+        "lili_branch": "CHAT"
+      },
+      "evaluation_stage": "conversation"
+    },
+    {
+      "case_id": "V3P-contradictory",
+      "creates_plan": false,
+      "api_request": {
+        "message": "조용하면서도 사람 많고 북적이는 데 추천해 줘.",
+        "planningRequest": null,
+        "history": [],
+        "searchContext": {
+          "region": "서울",
+          "city": "종로",
+          "category": "관광지",
+          "excludePlaceIds": [],
+          "area": null
+        }
+      },
+      "expected": {
+        "decision_type": "CLARIFICATION",
+        "tool_types": [],
+        "tool_names": [],
+        "arguments": [],
+        "response_types": [
+          "TEXT"
+        ],
+        "message_sources": [
+          "LLM"
+        ],
+        "answer_kinds": [
+          "CLARIFICATION"
+        ],
+        "citations": "FORBIDDEN",
+        "message_example": "필요한 정보를 알려줘.",
+        "semantic_criteria": [
+          {
+            "id": "response_relevance",
+            "guidance": "조용함과 북적임 중 무엇을 원하는지 되묻고 임의로 하나를 고르지 않는다."
+          },
+          {
+            "id": "persona_voice",
+            "guidance": "여자친구인 여행 메이트로 말하고, 목록·단계·조건·데이터·서버 같은 시스템 상태를 설명하지 않는다."
+          }
+        ],
+        "emotions": "catalog",
+        "intent": "RECOMMENDATION",
+        "lili_branch": [
+          "CLARIFY"
+        ],
+        "outcome": "ASK_BACK"
+      },
+      "evaluation_stage": "conversation"
+    },
+    {
+      "case_id": "V3P-weather",
+      "creates_plan": false,
+      "api_request": {
+        "message": "오늘 서울 날씨 어때?",
+        "planningRequest": null,
+        "history": [],
+        "searchContext": {
+          "region": "서울",
+          "city": "종로",
+          "category": "관광지",
+          "excludePlaceIds": [],
+          "area": null
+        }
+      },
+      "expected": {
+        "decision_type": "ANSWER",
+        "tool_types": [],
+        "tool_names": [],
+        "arguments": [],
+        "response_types": [
+          "TEXT"
+        ],
+        "message_sources": [
+          "LLM"
+        ],
+        "answer_kinds": [
+          "CONVERSATION"
+        ],
+        "citations": "FORBIDDEN",
+        "message_example": "필요한 정보를 알려줘.",
+        "semantic_criteria": [
+          {
+            "id": "response_relevance",
+            "guidance": "날씨를 지어내지 않고 모른다고 말한 뒤 할 수 있는 일로 이어 간다."
+          },
+          {
+            "id": "persona_voice",
+            "guidance": "여자친구인 여행 메이트로 말하고, 목록·단계·조건·데이터·서버 같은 시스템 상태를 설명하지 않는다."
+          },
+          {
+            "id": "reason_and_evidence",
+            "guidance": "서버에 없는 기능(이름으로 조회·제외, 예약 정보 정리, 일정 수정)을 약속하지 않는다."
+          }
+        ],
+        "emotions": "catalog",
+        "intent": null,
+        "lili_branch": "CHAT",
+        "capability": "UNSUPPORTED"
+      },
+      "evaluation_stage": "conversation"
+    },
+    {
+      "case_id": "V3P-exclude-nothing-shown",
+      "creates_plan": false,
+      "api_request": {
+        "message": "방금 거 중에 세 번째 말고 다시 보여 줘.",
+        "planningRequest": null,
+        "history": [],
+        "searchContext": {
+          "region": "서울",
+          "city": "종로",
+          "category": "관광지",
+          "excludePlaceIds": [],
+          "area": null
+        }
+      },
+      "expected": {
+        "decision_type": "CLARIFICATION",
+        "tool_types": [],
+        "tool_names": [],
+        "arguments": [],
+        "response_types": [
+          "TEXT"
+        ],
+        "message_sources": [
+          "LLM"
+        ],
+        "answer_kinds": [
+          "CLARIFICATION"
+        ],
+        "citations": "FORBIDDEN",
+        "message_example": "필요한 정보를 알려줘.",
+        "semantic_criteria": [
+          {
+            "id": "response_relevance",
+            "guidance": "같이 보던 장소가 없다는 사정을 시스템 말 없이 전하고, 새로 찾아보자고 제안한다."
+          },
+          {
+            "id": "persona_voice",
+            "guidance": "여자친구인 여행 메이트로 말하고, 목록·단계·조건·데이터·서버 같은 시스템 상태를 설명하지 않는다."
+          }
+        ],
+        "emotions": "catalog",
+        "intent": "RECOMMENDATION",
+        "lili_branch": [
+          "CLARIFY",
+          "SEARCH_PLACES"
+        ],
+        "outcome": "ASK_BACK"
+      },
+      "evaluation_stage": "conversation"
+    },
+    {
+      "case_id": "V3P-plan-casual",
+      "creates_plan": false,
+      "api_request": {
+        "message": "주말에 우리 데이트 코스 짜 줘!",
+        "planningRequest": null,
+        "history": [],
+        "searchContext": {
+          "region": "서울",
+          "city": "종로",
+          "category": "관광지",
+          "excludePlaceIds": [],
+          "area": null
+        }
+      },
+      "expected": {
+        "decision_type": "CLARIFICATION",
+        "tool_types": [],
+        "tool_names": [],
+        "arguments": [],
+        "response_types": [
+          "TEXT"
+        ],
+        "message_sources": [
+          "LLM"
+        ],
+        "answer_kinds": [
+          "CLARIFICATION"
+        ],
+        "citations": "FORBIDDEN",
+        "message_example": "필요한 정보를 알려줘.",
+        "semantic_criteria": [
+          {
+            "id": "response_relevance",
+            "guidance": "같이 가는 연인처럼 반응하고, 날짜와 시간을 앱에서 정하자고 자연스럽게 안내한다."
+          },
+          {
+            "id": "persona_voice",
+            "guidance": "여자친구인 여행 메이트로 말하고, 목록·단계·조건·데이터·서버 같은 시스템 상태를 설명하지 않는다."
+          }
+        ],
+        "emotions": "catalog",
+        "intent": "PLAN",
+        "lili_branch": [
+          "CLARIFY",
+          "GENERATE_PLAN"
+        ],
+        "outcome": "ASK_BACK"
+      },
+      "evaluation_stage": "conversation"
+    }
+  ]
+}

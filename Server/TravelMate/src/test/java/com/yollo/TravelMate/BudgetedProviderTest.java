@@ -121,9 +121,12 @@ class BudgetedProviderTest {
         var builder = RestClient.builder().baseUrl("https://mock.invalid/v1");
         var server = MockRestServiceServer.bindTo(builder).build();
         var client = new OpenAiLlmClient(builder.build(), "test-key", limits(10_000, 100),
-                new LlmCallGuard(mapper, mock(ExecutionRecorder.class))).inputCountPolicy(InputCountPolicy.LOCAL_BOUND_FIRST);
+                new LlmCallGuard(mapper, mock(ExecutionRecorder.class))).inputCountPolicy(InputCountPolicy.LOCAL_BOUND_FIRST)
+                .reasoningByOutput(java.util.Map.of("lili_router_v1", com.yollo.TravelMate.ai.llm.derived.ReasoningMode.LOW));
         server.expect(requestTo("https://mock.invalid/v1/responses"))
                 .andExpect(jsonPath("$.prompt_cache_key").value("travelmate-lili_router_v1"))
+                // Only the router reasons briefly; other kinds keep the default (effort none).
+                .andExpect(jsonPath("$.reasoning.effort").value("low"))
                 .andRespond(withSuccess("""
                         {"status":"completed","id":"response-mock","usage":{"input_tokens":40,"output_tokens":5},
                          "output":[{"type":"message","content":[{"type":"output_text","text":"{}"}]}]}

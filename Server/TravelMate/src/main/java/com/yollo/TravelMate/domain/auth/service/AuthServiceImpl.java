@@ -1,5 +1,6 @@
 package com.yollo.TravelMate.domain.auth.service;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.slf4j.Logger;
@@ -12,6 +13,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import com.yollo.TravelMate.domain.auth.dto.internal.AuthLoginResultDto;
 import com.yollo.TravelMate.domain.auth.dto.internal.AuthResultDto;
 import com.yollo.TravelMate.domain.auth.dto.internal.UserInfo;
+import com.yollo.TravelMate.domain.auth.dto.internal.WebOAuthResult;
+import com.yollo.TravelMate.domain.auth.oauth.base.OAuthWebProvider;
 import com.yollo.TravelMate.domain.auth.dto.request.AuthRequestDto;
 import com.yollo.TravelMate.domain.auth.dto.response.AuthResponseDto;
 import com.yollo.TravelMate.domain.user.dto.request.UserRequestDto;
@@ -41,6 +44,8 @@ public class AuthServiceImpl implements AuthService {
 	
 	
 	private final RedisService redisService;
+
+	private final List<OAuthWebProvider> webProviders;
 	
 	
 	private static final Logger log = LoggerFactory.getLogger(AuthServiceImpl.class);
@@ -165,6 +170,46 @@ public class AuthServiceImpl implements AuthService {
         }
     }
     
+    @Override
+    public String oauthAuthorizeUrl(String provider, String redirectUri, String state) {
+        return webProvider(provider).authorizeUrl(redirectUri, state);
+    }
+
+    /**
+     * The provider issues the ID token straight to this server, so the account found here is the one Android finds for
+     * the same provider user. A known user gets the same tokens and refresh session as a local login.
+     */
+    @Override
+    @Transactional
+    public WebOAuthResult oauthWebLogin(AuthRequestDto.WebSocialLogin loginDto) {
+        String provider = loginDto.provider().toUpperCase(java.util.Locale.ROOT);
+        String idToken = webProvider(provider).execute(loginDto.code(), loginDto.redirectUri());
+        UserInfo userInfo = authManager.getUserInfo(provider, idToken);
+        return userRepository.findByProviderAndProviderId(provider, userInfo.providerId())
+                .map(user -> new WebOAuthResult(null, issueLogin(user)))
+                .orElseGet(() -> new WebOAuthResult(
+                        tokenProvider.createTempToken(userInfo.providerId(), provider, userInfo.email()), null));
+    }
+
+    private OAuthWebProvider webProvider(String provider) {
+        var matches = webProviders.stream().filter(candidate -> candidate.supports(provider)).toList();
+        if (matches.size() != 1) throw new IllegalArgumentException("웹 로그인을 지원하지 않는 소셜 플랫폼입니다: " + provider);
+        return matches.get(0);
+    }
+
+    private AuthLoginResultDto issueLogin(User user) {
+        user.setStatus("ACTIVE");
+        String accessToken = tokenProvider.createAccessToken(user.getUid(), user.getRole());
+        String refreshToken = tokenProvider.createRefreshToken(user.getUid(), user.getRole());
+        long rtTtlSeconds = tokenProvider.getRemainingTtlSeconds(refreshToken);
+        redisService.saveRefreshToken(user.getUid(), refreshToken, rtTtlSeconds);
+        return AuthLoginResultDto.builder()
+                .accessToken(accessToken)
+                .refreshToken(refreshToken)
+                .rtTtlSeconds(rtTtlSeconds)
+                .user(user).build();
+    }
+
 	private User registerNewUser(UserInfo userInfo ,String provider) { 
 	        
 	  

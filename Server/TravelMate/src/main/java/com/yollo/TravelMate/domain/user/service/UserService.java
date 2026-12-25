@@ -2,6 +2,8 @@ package com.yollo.TravelMate.domain.user.service;
 
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 
+import com.yollo.TravelMate.domain.auth.dto.internal.AuthLoginResultDto;
+import com.yollo.TravelMate.domain.auth.dto.request.AuthRequestDto;
 import com.yollo.TravelMate.domain.user.dto.request.UserRequestDto;
 import com.yollo.TravelMate.domain.user.dto.response.UserResponseDto;
 import com.yollo.TravelMate.domain.user.entity.User;
@@ -17,6 +19,7 @@ public interface UserService {
       
      
      public void signUp(UserRequestDto.Signup signupDto); 
+     public abstract AuthLoginResultDto signupOauth(String tempToken, AuthRequestDto.OAuthSignup dto);
      public abstract boolean isUserIdDuplicated(String userId);
      public abstract boolean isNicknameDuplicated(String nickname);
      

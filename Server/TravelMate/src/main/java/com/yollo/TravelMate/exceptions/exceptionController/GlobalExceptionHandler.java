@@ -51,6 +51,17 @@ public class GlobalExceptionHandler {
 	/************제공에러 핸들링***************/
 	
 	/************커스텀 에러******************/
+	// Web social login cannot run because a server key or a provider-console setting is missing; users see why.
+	@ExceptionHandler(com.yollo.TravelMate.domain.auth.oauth.base.OAuthSetupException.class)
+	public ResponseEntity<ErrorResponse> handleOAuthSetupException(com.yollo.TravelMate.domain.auth.oauth.base.OAuthSetupException e) {
+		ErrorResponse response = ErrorResponse.builder()
+				.status(503)
+				.code("ERR_OAUTH_SETUP")
+				.message(e.getMessage())
+				.build();
+		return ResponseEntity.status(503).body(response);
+	}
+
 	@ExceptionHandler(ErrorCodeException.class)
     public ResponseEntity<ErrorResponse> handleErrorResponseException(ErrorCodeException e){
         return createErrorResponse(e.getErrorCode());

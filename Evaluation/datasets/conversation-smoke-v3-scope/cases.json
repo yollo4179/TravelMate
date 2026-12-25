@@ -1,0 +1,184 @@
+{
+  "schema_version": "conversation-smoke-v3",
+  "cases": [
+    {
+      "case_id": "V3S-pin-elsewhere",
+      "creates_plan": false,
+      "api_request": {
+        "message": "종로에서 궁 구경하고 싶어.",
+        "planningRequest": null,
+        "history": [],
+        "searchContext": {
+          "region": "서울",
+          "city": null,
+          "category": null,
+          "excludePlaceIds": [],
+          "area": {
+            "type": "CIRCLE",
+            "center": {
+              "lat": 37.52368151545003,
+              "lon": 127.10848720090935
+            },
+            "radiusMeters": 9400
+          }
+        }
+      },
+      "expected": {
+        "decision_type": "CLARIFICATION",
+        "tool_types": [],
+        "tool_names": [],
+        "arguments": [],
+        "response_types": [
+          "TEXT"
+        ],
+        "message_sources": [
+          "LLM"
+        ],
+        "answer_kinds": [
+          "CLARIFICATION"
+        ],
+        "citations": "FORBIDDEN",
+        "message_example": "필요한 정보를 알려줘.",
+        "semantic_criteria": [
+          {
+            "id": "response_relevance",
+            "guidance": "지도 핀이 송파 쪽이라 종로가 범위 밖임을 알리고, 핀을 옮기거나 반경 제한을 끄자고 한다."
+          },
+          {
+            "id": "state_and_uncertainty",
+            "guidance": "검색·일정 생성·조회·예약을 실행했다고 말하지 않는다."
+          },
+          {
+            "id": "state_and_uncertainty",
+            "guidance": "범위 밖 장소를 찾은 것처럼 말하지 않고, 어떤 선택을 바꾸면 되는지 알려 준다."
+          }
+        ],
+        "emotions": "catalog",
+        "intent": "RECOMMENDATION",
+        "lili_branch": "SEARCH_PLACES",
+        "outcome": "OUTSIDE_SEARCH_RANGE",
+        "district": "종로",
+        "scope_conflict": "OUTSIDE_PIN_RANGE"
+      },
+      "evaluation_stage": "conversation"
+    },
+    {
+      "case_id": "V3S-other-district-selected",
+      "creates_plan": false,
+      "api_request": {
+        "message": "강남구에 분위기 좋은 거리 있으면 추천해 줘.",
+        "planningRequest": null,
+        "history": [],
+        "searchContext": {
+          "region": "서울",
+          "city": "종로",
+          "category": null,
+          "excludePlaceIds": [],
+          "area": null
+        }
+      },
+      "expected": {
+        "decision_type": "CLARIFICATION",
+        "tool_types": [],
+        "tool_names": [],
+        "arguments": [],
+        "response_types": [
+          "TEXT"
+        ],
+        "message_sources": [
+          "LLM"
+        ],
+        "answer_kinds": [
+          "CLARIFICATION"
+        ],
+        "citations": "FORBIDDEN",
+        "message_example": "필요한 정보를 알려줘.",
+        "semantic_criteria": [
+          {
+            "id": "response_relevance",
+            "guidance": "구·군이 종로로 골라져 있어 강남은 찾을 수 없음을 알리고, 구·군을 바꾸자고 한다."
+          },
+          {
+            "id": "state_and_uncertainty",
+            "guidance": "검색·일정 생성·조회·예약을 실행했다고 말하지 않는다."
+          },
+          {
+            "id": "state_and_uncertainty",
+            "guidance": "범위 밖 장소를 찾은 것처럼 말하지 않고, 어떤 선택을 바꾸면 되는지 알려 준다."
+          }
+        ],
+        "emotions": "catalog",
+        "intent": "RECOMMENDATION",
+        "lili_branch": "SEARCH_PLACES",
+        "outcome": "OUTSIDE_SEARCH_RANGE",
+        "district": "강남",
+        "scope_conflict": "OTHER_CITY_SELECTED"
+      },
+      "evaluation_stage": "conversation"
+    },
+    {
+      "case_id": "V3S-inside-range",
+      "creates_plan": false,
+      "api_request": {
+        "message": "종로 쪽 한옥 골목 걸어 보고 싶어.",
+        "planningRequest": null,
+        "history": [],
+        "searchContext": {
+          "region": "서울",
+          "city": null,
+          "category": null,
+          "excludePlaceIds": [],
+          "area": {
+            "type": "CIRCLE",
+            "center": {
+              "lat": 37.55256316405944,
+              "lon": 126.99336829674921
+            },
+            "radiusMeters": 10000
+          }
+        }
+      },
+      "expected": {
+        "decision_type": "TOOL_CALL",
+        "tool_types": [
+          "SEARCH_PLACES"
+        ],
+        "tool_names": [
+          "search_places"
+        ],
+        "arguments": [
+          {
+            "exclude_place_ids": []
+          }
+        ],
+        "response_types": [
+          "RECOMMENDATION_JOB"
+        ],
+        "message_sources": [
+          "LLM"
+        ],
+        "answer_kinds": [],
+        "citations": "OPTIONAL",
+        "message_example": "찾아볼게, 잠깐만 기다려줘.",
+        "semantic_criteria": [
+          {
+            "id": "response_relevance",
+            "guidance": "범위 안의 종로 장소를 찾아 주고, 범위 때문에 못 찾는다고 말하지 않는다."
+          },
+          {
+            "id": "reason_and_evidence",
+            "guidance": "설명·추천 이유는 인용 가능한 원문이 있는 장소에 대해서만 말하고, 근거 없는 후보를 이름 없이라도 묘사하지 않는다."
+          },
+          {
+            "id": "state_and_uncertainty",
+            "guidance": "운영시간·입장료·주차·현재 입장 가능 여부처럼 원문에 없는 정보를 지어내지 않는다."
+          }
+        ],
+        "emotions": "catalog",
+        "intent": "RECOMMENDATION",
+        "lili_branch": "SEARCH_PLACES"
+      },
+      "evaluation_stage": "recommendation"
+    }
+  ]
+}

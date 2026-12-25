@@ -26,5 +26,21 @@
   "OUTSIDE_COVERAGE": {
     "text": "{requested} 쪽 장소는 아직 내 자료에 없어. 지금은 {regions} {categories}만 찾을 수 있어.",
     "emotion": "CONCERNED"
+  },
+  "OUTSIDE_SELECTED_REGION": {
+    "text": "앗, 지금 지역이 {selected} 쪽으로 골라져 있어서 {city} 쪽은 같이 못 찾아. 지역을 바꿔 주면 바로 찾아볼게!",
+    "emotion": "THINKING"
+  },
+  "OUTSIDE_SELECTED_CITY": {
+    "text": "앗, 지금 구·군이 {selected} 쪽으로 골라져 있어서 {city} 쪽은 같이 못 찾아. 구·군을 바꾸거나 전체로 두면 바로 찾아볼게!",
+    "emotion": "THINKING"
+  },
+  "OUTSIDE_PIN_RANGE": {
+    "text": "앗, 지금 지도 핀이 {pinArea} 쪽에 반경 {radiusKm}km로 잡혀 있어서 {city} 쪽은 범위 밖이야. 핀을 {city} 쪽으로 옮기거나 반경 제한을 끄면 바로 찾아볼게!",
+    "emotion": "THINKING"
+  },
+  "OUTSIDE_PIN_RANGE_NEARBY": {
+    "text": "앗, 지금 지도 반경 {radiusKm}km 안에는 {city} 쪽 장소가 하나도 안 잡혀. 반경을 넓히거나 반경 제한을 끄면 바로 찾아볼게!",
+    "emotion": "THINKING"
   }
 }

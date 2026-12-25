@@ -15,6 +15,20 @@ public class PlaceCoverageRepository {
         return jdbc.queryForList("SELECT DISTINCT region FROM places WHERE region IS NOT NULL ORDER BY region", String.class);
     }
 
+    /** Districts per region as places.city stores them (short names such as 종로, 중), for the app's area menus. */
+    public List<RegionCity> regionCities() {
+        return jdbc.query("""
+                SELECT region, city FROM places
+                WHERE region IS NOT NULL AND city IS NOT NULL AND city <> ''
+                GROUP BY region, city ORDER BY region, city
+                """, (row, index) -> new RegionCity(row.getString("region"), row.getString("city")));
+    }
+
+    public record RegionCity(
+            String region,
+            String city
+    ) {}
+
     public List<String> categories() {
         return jdbc.queryForList("SELECT DISTINCT category FROM places WHERE category IS NOT NULL ORDER BY category", String.class);
     }

@@ -34,12 +34,16 @@ public record ConversationResponse(
         dialogue = List.copyOf(dialogue);
         choices = choices == null ? List.of() : List.copyOf(choices);
         // Preserve authoritative legacy data, while all candidate/plan consumers use arrays.
-        if (items == null) {
-            items = data == null || data.isNull() ? List.of()
-                    : data.isArray() ? java.util.stream.StreamSupport.stream(data.spliterator(), false).toList()
-                    : type == ResultType.DRAFT ? List.of(data) : List.of();
-        }
-        items = List.copyOf(items);
+        items = List.copyOf(items == null ? itemsOf(type, data) : items);
+    }
+
+    public static List<JsonNode> itemsOf(
+            ResultType type,
+            JsonNode data
+    ) {
+        if (data == null || data.isNull()) return List.of();
+        if (data.isArray()) return java.util.stream.StreamSupport.stream(data.spliterator(), false).toList();
+        return type == ResultType.DRAFT ? List.of(data) : List.of();
     }
 
     public enum ResultType { TEXT, PLACES, PLANNING_JOB, RECOMMENDATION_JOB, DRAFT, ERROR }

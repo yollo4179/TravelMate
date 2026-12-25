@@ -136,6 +136,7 @@ public class UserServiceImpl implements UserService{
     }
 	
     @Transactional
+    @Override
     public AuthLoginResultDto signupOauth(String tempToken, AuthRequestDto.OAuthSignup dto) {
     	
         if (!tokenProvider.validateToken(tempToken)) {

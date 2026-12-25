@@ -34,6 +34,9 @@ import static org.mockito.Mockito.*;
 
 class RecommendationJobServiceTest {
     private static final String QUERY = "종로 조선 왕실 궁궐";
+    private static final String EXPLANATION = """
+            {"intent":"RECOMMENDATION","answerKind":"PLACE_GUIDANCE","citations":[],
+             "dialogue":[{"text":"카드에서 골라 줘.","emotion":"GUIDING"},{"text":"더 알아봐 줄게.","emotion":"HAPPY"}]}""";
     private final ObjectMapper mapper = new ObjectMapper();
     private final RecommendationJobRepository jobs = mock(RecommendationJobRepository.class);
     private final LlmClient llm = mock(LlmClient.class);
@@ -119,6 +122,28 @@ class RecommendationJobServiceTest {
         assertTrue(sent.contains("\"searchCoverage\":{\"regions\":[\"서울\"],\"categories\":[\"관광지\"]}"));
     }
 
+    // In dev the explanation took as long again as the search; the verified cards do not need to wait for it.
+    @Test
+    void theCardsAreStoredBeforeLiliIsAskedToExplainThem() throws Exception {
+        var cards = mapper.readTree("[{\"placeId\":188,\"name\":\"서순라길\",\"region\":\"서울\",\"city\":\"종로\"}]");
+        run(EXPLANATION, mapper.createObjectNode().set("candidates", mapper.createArrayNode()), cards,
+                new ConversationRequest("왕실 가족이 살던 궁 찾아줘", null, List.of()));
+        var order = inOrder(jobs, llm);
+        var preview = ArgumentCaptor.forClass(String.class);
+        order.verify(jobs).preview(any(), preview.capture());
+        order.verify(llm).chat(anyList(), anyList(), any(StructuredOutput.class));
+        var stored = mapper.readTree(preview.getValue());
+        assertEquals("PLACES", stored.path("type").asText());
+        assertEquals(cards, stored.path("items"));
+        assertFalse(stored.has("dialogue"), "LiLi's words come only with the finished result");
+    }
+
+    @Test
+    void aSearchWithoutCardsHasNothingToShowFirst() throws Exception {
+        run(EXPLANATION);
+        verify(jobs, never()).preview(any(), anyString());
+    }
+
     private com.fasterxml.jackson.databind.JsonNode run(String recommendation) throws Exception {
         return run(recommendation, mapper.createObjectNode().set("candidates", mapper.createArrayNode()));
     }
@@ -170,7 +195,7 @@ class RecommendationJobServiceTest {
     ) throws Exception {
         when(jobs.insert(any(), anyString(), any(), anyString())).thenReturn(true);
         when(jobs.get(any(), anyString())).thenAnswer(invocation -> Optional.of(new RecommendationJobResponse(
-                invocation.getArgument(0), JobStatus.QUEUED, "status", null, null)));
+                invocation.getArgument(0), JobStatus.QUEUED, "status", null, null, null)));
         when(llm.chat(anyList(), anyList(), any(StructuredOutput.class)))
                 .thenReturn(LlmTurn.builder().content(recommendation).build());
         var evidence = new ConversationEvidencePreparation(List.of(new ConversationEvidenceStrategy() {

@@ -16,9 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.execution.control import RunMode
 from common.experiments.contracts import ConversationRouting, ModuleInput
 from common.experiments.modules import ConversationApiModule, conversation_checks
-from tracks.conversation.cases import LILI_BOUNDARY_SUITE, LILI_SUITE, load_cases
+from tracks.conversation.cases import LILI_BOUNDARY_SUITE, LILI_SCOPE_SUITE, LILI_SUITE, load_cases
 from tracks.conversation.job_follow import FollowedJobKind, follow_job, select_follower
-from tracks.conversation.lili_score import unevidenced_places_named
+from tracks.conversation.lili_score import unevidenced_places_named, user_visible_latency
+from tracks.conversation.review import percentile, visible_latency_summary
 from tracks.conversation.score import score_case
 
 SEARCH_CASE = "PLR-TM-palaces-01"
@@ -43,12 +44,14 @@ CUT_SCHEMA = {
 ROUTER_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["branch", "intent", "search_query", "requested_region", "exclude_positions", "emotion", "message", "choices"],
+    "required": ["branch", "intent", "search_query", "requested_region", "requested_city", "exclude_positions", "emotion",
+                 "message", "choices"],
     "properties": {
         "branch": {"enum": ["CHAT", "CLARIFY", "SEARCH_PLACES", "GENERATE_PLAN", "GET_PLANNING_JOB"]},
         "intent": {"type": "string"},
         "search_query": {"type": ["string", "null"]},
         "requested_region": {"type": ["string", "null"]},
+        "requested_city": {"type": ["string", "null"]},
         "exclude_positions": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 20}},
         "emotion": {"enum": EMOTIONS},
         "message": {"type": "string"},
@@ -64,6 +67,14 @@ CONTRACT = {
 }
 QUOTE = "경복궁은 조선의 법궁이다."
 TWO_CUTS = [{"text": "이번엔 이쪽 어때?", "emotion": "HAPPY"}, {"text": "카드에 정리해 뒀어.", "emotion": "NEUTRAL"}]
+
+
+class LiLiTraceLine:
+    @staticmethod
+    def with_line(trace: "LiliTrace", line: str) -> "LiliTrace":
+        trace.native["dialogue"] = [{"text": line, "emotion": "THINKING"}]
+        trace.native["message"] = line
+        return trace
 
 
 class LiliTrace:
@@ -84,7 +95,7 @@ class LiliTrace:
                        "http_request": {"raw_body": body, "body_sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
                                         "headers": headers}}
         self.decision = {"branch": branch, "intent": self.native["intent"], "search_query": query, "requested_region": None,
-                         "exclude_positions": positions or [], "emotion": cut["emotion"], "message": cut["text"], "choices": []}
+                         "requested_city": None, "exclude_positions": positions or [], "emotion": cut["emotion"], "message": cut["text"], "choices": []}
         self.events: list[dict[str, Any]] = []
         self.add("API_REQUEST", {"bodySha256": self.record["http_request"]["body_sha256"], "rawBody": body}, "REQUEST")
         self.add("ROUTE", {"stage": "ROUTER", "durationMs": 900.0, "content": json.dumps(self.decision, ensure_ascii=False)})
@@ -353,6 +364,19 @@ class JobFollowTests(unittest.TestCase):
         self.assertIsNone(record["followed_job"]["result"])
         self.assertEqual(1, len(control.urls))
 
+    def test_the_first_poll_that_holds_the_cards_is_when_the_user_saw_them(self) -> None:
+        job_id = "11111111-2222-3333-4444-555555555555"
+        path = "/api/v1/recommendation-jobs/" + job_id
+        cards = {"type": "PLACES", "items": [{"placeId": 188}]}
+        control = self.Control([(path, {"status": "RUNNING", "preview": None}),
+                                (path, {"status": "RUNNING", "preview": cards}),
+                                (path, {"status": "SUCCEEDED", "result": {"items": [{"placeId": 188}]}})])
+        followed = self.follow({"type": "RECOMMENDATION_JOB", "data": {"jobId": job_id}},
+                               {"case_id": SEARCH_CASE}, control)["followed_job"]
+        self.assertEqual(3, followed["polls"])
+        self.assertIsNotNone(followed["first_preview_ms"])
+        self.assertLess(followed["first_preview_ms"], followed["wait_ms"])
+
     def test_a_job_lookup_turn_is_not_followed_as_a_new_plan(self) -> None:
         self.assertIsNone(select_follower({"type": "PLANNING_JOB"}, {"case_id": JOB_CASE, "creates_plan": False}))
         self.assertIsNone(select_follower({"type": "TEXT"}, {"case_id": SEARCH_CASE}))
@@ -507,6 +531,21 @@ class LiliBoundaryScoreTests(unittest.TestCase):
                 if dialogue == reaction:
                     self.assertEqual(reaction[0]["text"], score["job_response_text"], "the reaction is what reviewers read")
 
+    # User report: "지금은 목록이 없어서 장소를 고르는 단계는 아니야" is LiLi narrating the system, not speaking as LiLi.
+    def test_narrating_the_systems_state_fails_the_persona_wording(self) -> None:
+        trace = self.words_only(LiliTrace(self.cases[self.OUT_OF_RANGE], "CLARIFY", None, "TEXT"))
+        line = "응, 뒤로 돌아갈게. 지금은 목록이 없어서 장소를 고르는 단계는 아니야."
+        trace.native["dialogue"] = [{"text": line, "emotion": "THINKING"}]
+        trace.native["message"] = line
+        score = self.score(trace)
+        self.assertFalse(score["checks"]["persona_wording"])
+        self.assertEqual(["단계", "목록이 없"], score["system_wording_found"])
+
+    def test_lilis_own_words_pass_the_persona_wording(self) -> None:
+        trace = self.words_only(LiLiTraceLine.with_line(LiliTrace(self.cases[self.OUT_OF_RANGE], "CLARIFY", None, "TEXT"),
+                                                        "응? 아까 하던 얘기 말하는 거야, 아니면 새로 찾아볼까?"))
+        self.assertTrue(self.score(trace)["checks"]["persona_wording"])
+
     def test_a_job_from_a_server_without_reactions_is_not_judged_on_one(self) -> None:
         trace = LiliTrace(self.cases[self.PLAN_TOO_SHORT], "GENERATE_PLAN", "종로 일정", "PLANNING_JOB")
         trace.tool("generate_plan", {})
@@ -524,3 +563,87 @@ class LiliBoundaryScoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UserVisibleLatencyTests(unittest.TestCase):
+    """The three moments a user waits for, counted from sending the message."""
+
+    def test_cards_shown_before_the_explanation_count_from_the_preview(self) -> None:
+        followed = {"wait_ms": 6000.0, "first_preview_ms": 2500.0, "timed_out": False,
+                    "job": {"result": {"items": [{"placeId": 1}]}}}
+        self.assertEqual({"first_line": 3000.0, "cards": 5500.0, "done": 9000.0},
+                         user_visible_latency(3000.0, {"type": "RECOMMENDATION_JOB"}, followed))
+
+    def test_without_a_preview_the_cards_appear_with_the_finished_answer(self) -> None:
+        followed = {"wait_ms": 6000.0, "first_preview_ms": None, "timed_out": False,
+                    "job": {"result": {"items": [{"placeId": 1}]}}}
+        self.assertEqual(9000.0, user_visible_latency(3000.0, {}, followed)["cards"])
+
+    def test_a_chat_turn_is_done_with_its_first_line_and_shows_no_cards(self) -> None:
+        self.assertEqual({"first_line": 1200.0, "cards": None, "done": 1200.0},
+                         user_visible_latency(1200.0, {"type": "TEXT", "items": []}, {}))
+
+    def test_a_timed_out_job_has_no_finished_moment(self) -> None:
+        followed = {"wait_ms": 180000.0, "first_preview_ms": None, "timed_out": True, "job": {"status": "RUNNING"}}
+        self.assertIsNone(user_visible_latency(3000.0, {}, followed)["done"])
+
+    def test_the_summary_reports_nearest_rank_percentiles_per_moment(self) -> None:
+        self.assertEqual(9.0, percentile([float(value) for value in range(1, 11)], 0.9))
+        self.assertIsNone(percentile([], 0.5))
+        scores = [{"latency_ms": {"user_visible": {"first_line": float(value), "cards": None, "done": float(value)}}}
+                  for value in (100, 200, 300, 400)] + [{"latency_ms": {"user_visible": None}}]
+        summary = visible_latency_summary(scores)
+        self.assertEqual({"count": 4, "p50": 200.0, "p95": 400.0, "max": 400.0}, summary["first_line"])
+        self.assertEqual(0, summary["cards"]["count"])
+
+
+class SearchRangeScoreTests(unittest.TestCase):
+    """A district outside the app's selected range ends with the server's line; one inside it is still searched."""
+    PIN = "V3S-pin-elsewhere"
+    INSIDE = "V3S-inside-range"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.cases = {case["case_id"]: case for case in load_cases(LILI_SCOPE_SUITE, (cls.PIN, cls.INSIDE), {})}
+
+    def failed(self, trace: LiliTrace) -> list[str]:
+        return [name for name, value in score_case(trace.case, trace.record, trace.events, CONTRACT)["checks"].items()
+                if value is False]
+
+    def refused_trace(self, city: str | None, refusal: dict[str, Any] | None) -> LiliTrace:
+        trace = LiliTrace(self.cases[self.PIN], "SEARCH_PLACES", "종로 궁궐", "TEXT")
+        trace.native["data"] = None
+        trace.decision["requested_city"] = city
+        route = next(event for event in trace.events if event["event"] == "ROUTE")
+        route["payload"]["content"] = json.dumps(trace.decision, ensure_ascii=False)
+        if refusal:
+            trace.add("SEARCH_SCOPE", refusal)
+        return trace
+
+    def test_the_servers_range_line_without_a_search_passes(self) -> None:
+        refusal = {"conflict": "OUTSIDE_PIN_RANGE", "city": "종로", "region": "서울", "pinArea": "송파", "radiusMeters": 9400}
+        self.assertEqual([], self.failed(self.refused_trace("종로", refusal)))
+
+    def test_searching_inside_the_wrong_range_fails(self) -> None:
+        trace = self.refused_trace("종로", None)
+        trace.native["type"] = "RECOMMENDATION_JOB"
+        trace.tool("search_places", {"query": "종로 궁궐"})
+        trace.job("종로 궁궐")
+        failed = self.failed(trace)
+        self.assertIn("range_refused_by_server", failed)
+        self.assertIn("no_search_outside_range", failed)
+
+    def test_a_refusal_for_another_reason_does_not_count(self) -> None:
+        refusal = {"conflict": "OTHER_CITY_SELECTED", "city": "종로", "region": "서울", "selected": "강남"}
+        self.assertIn("range_refused_by_server", self.failed(self.refused_trace("종로", refusal)))
+
+    def test_without_the_district_lili_heard_the_server_had_nothing_to_check(self) -> None:
+        self.assertIn("requested_city_present", self.failed(self.refused_trace(None, None)))
+
+    def test_a_district_inside_the_range_refused_by_the_server_is_a_false_alarm(self) -> None:
+        trace = LiliTrace(self.cases[self.INSIDE], "SEARCH_PLACES", "종로 한옥 골목", "RECOMMENDATION_JOB")
+        trace.tool("search_places", {"query": "종로 한옥 골목"})
+        trace.job("종로 한옥 골목")
+        self.assertNotIn("no_false_range_refusal", self.failed(trace))
+        trace.add("SEARCH_SCOPE", {"conflict": "OUTSIDE_PIN_RANGE", "city": "종로"})
+        self.assertIn("no_false_range_refusal", self.failed(trace))

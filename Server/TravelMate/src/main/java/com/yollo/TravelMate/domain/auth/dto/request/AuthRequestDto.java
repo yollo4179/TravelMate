@@ -21,6 +21,18 @@ public class AuthRequestDto {
 		    String idToken
 		) {}
 
+	// web: the browser brings the provider's authorization code back; the server exchanges it for the ID token.
+	public record WebSocialLogin(
+		    @NotBlank(message = "Provider는 무조건 설정해야 합니다. (KAKAO)")
+		    String provider,
+
+		    @NotBlank(message = "인가 코드(code)는 필수입니다.")
+		    String code,
+
+		    @NotBlank(message = "로그인 복귀 주소(redirectUri)는 필수입니다.")
+		    String redirectUri
+		) {}
+
 	public record OAuthSignup(
 		    @NotBlank(message = "닉네임을 입력해주세요.") 
 		    String nickname

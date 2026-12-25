@@ -6,6 +6,7 @@ import { STORAGE_KEYS } from '@/utils/Constants'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/piniaStores/MyStore'
 import { useAuthStore } from '@/piniaStores/AuthStore'
+import { OAuthProvider, startOAuthLogin } from '@/Services/OAuthService'
 const TAG = 'LOGIN_VIEW'
 const userId = ref('')
 const password = ref('')
@@ -14,6 +15,16 @@ const router = useRouter()
 const userStore = useUserStore()
 const authStore = useAuthStore()
 
+const oauthError = ref('')
+// Same Kakao account as the Android app; the server finds that user after Kakao sends the browser back.
+async function loginWithKakao() {
+  oauthError.value = ''
+  try {
+    await startOAuthLogin(OAuthProvider.KAKAO)
+  } catch (error) {
+    oauthError.value = error.response?.data?.message || '카카오 로그인을 시작하지 못했어요.'
+  }
+}
 const handleLogin = async () => {
   if (!userId.value || !password.value) {
     alert('아이디와 비밀번호를 모두 입력해주세요.')
@@ -84,6 +95,8 @@ const handleLogin = async () => {
       </div>
 
       <button @click="handleLogin" class="login-btn">로그인</button>
+      <button type="button" @click="loginWithKakao" class="kakao-btn">카카오로 로그인</button>
+      <p v-if="oauthError" role="alert" class="oauth-error">{{ oauthError }}</p>
     </div>
   </div>
 </template>
@@ -145,5 +158,24 @@ h2 {
 
 .login-btn:hover {
   background-color: #4338ca;
+}
+
+.kakao-btn {
+  width: 100%;
+  margin-top: 12px;
+  padding: 14px;
+  background-color: #fee500;
+  color: #191919;
+  border: none;
+  border-radius: 6px;
+  font-size: 16px;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.oauth-error {
+  margin-top: 8px;
+  color: #c62828;
+  font-size: 14px;
 }
 </style>

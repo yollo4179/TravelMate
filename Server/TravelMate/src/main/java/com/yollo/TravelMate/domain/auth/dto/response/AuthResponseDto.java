@@ -9,6 +9,13 @@ public class AuthResponseDto {
 		    String refreshToken     // 기존 유저용 (신규면 null)
 		) {}
 	
+	// web social login: a new user gets a temp token for the nickname step, a known user gets the same body as local login.
+	public record WebOAuthLogin(
+		    boolean newUser,
+		    String tempToken,
+		    TokenResponseDto login
+		) {}
+
 	public record WebLogin(
 		    boolean isNewUser,      // 신규 유저인가?
 		    String tempToken,       // 신규 유저용 5분짜리 임시 토큰 (Register Token)

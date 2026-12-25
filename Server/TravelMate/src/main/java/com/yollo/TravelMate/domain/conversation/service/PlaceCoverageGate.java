@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Termination;
+import com.yollo.TravelMate.domain.conversation.pipeline.ConversationRoutingModule;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.place.data.internal.Sido;
 import com.yollo.TravelMate.domain.place.data.result.PlaceCoverage;
@@ -20,12 +21,16 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @RequiredArgsConstructor
-public class PlaceCoverageGate {
+public class PlaceCoverageGate implements LiliDecisionGate {
     private final PlaceCoverageService coverage;
     private final ConversationAnswerRenderer renderer;
     private final ObjectMapper mapper;
 
-    public Optional<ConversationResponse> outside(LiliTurns.Decision decision) {
+    @Override
+    public Optional<ConversationResponse> stop(
+            ConversationRoutingModule.Turn turn,
+            LiliTurns.Decision decision
+    ) {
         var current = coverage.current();
         return Optional.ofNullable(decision.requestedRegion())
                 .filter(region -> decision.branch().asksForPlacesInWords())

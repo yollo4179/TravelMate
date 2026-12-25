@@ -30,6 +30,9 @@ public class OpenAiLlmClient implements LlmStrategy {
     private final ConversationResponseFormat responseFormat;
     private BatchBudgetRequirement budgetRequirement;
     private ReasoningMode reasoningMode = ReasoningMode.DISABLED;
+    // Per response kind (structured output name): reading LiLi's first turn gains from brief reasoning, while the
+    // longer recommendation and plan calls, which users already wait for, stay without it.
+    private Map<String, ReasoningMode> reasoningByOutput = Map.of();
     private InputCountPolicy inputCountPolicy = InputCountPolicy.PROVIDER_ALWAYS;
 
     @Autowired
@@ -45,6 +48,7 @@ public class OpenAiLlmClient implements LlmStrategy {
             @Value("${openai.tool-contract-mode:CANONICAL}") OpenAiToolContracts.Mode toolContractMode,
             @Value("${openai.conversation-response-format:PROMPT_ONLY}") ConversationResponseFormat responseFormat,
             @Value("${openai.reasoning-mode:DISABLED}") ReasoningMode reasoningMode,
+            @Value("${openai.reasoning-by-output:}") String reasoningByOutput,
             @Value("${openai.evaluation-budget-requirement:OPTIONAL}") BatchBudgetRequirement budgetRequirement,
             @Value("${openai.input-count-policy:PROVIDER_ALWAYS}") InputCountPolicy inputCountPolicy,
             OpenAiBatchBudget batchBudget,
@@ -54,11 +58,30 @@ public class OpenAiLlmClient implements LlmStrategy {
                 .provider(LlmProvider.OPENAI).model(model).contextTokens(contextTokens).outputReservation(maxOutputTokens)
                 .modelOutputLimit(modelOutputLimit).limitsModel(limitsModel).limitsSource(limitsSource).build(), guard, toolContractMode, batchBudget, responseFormat);
         this.reasoningMode = java.util.Objects.requireNonNull(reasoningMode);
+        this.reasoningByOutput = reasoningByOutput(reasoningByOutput);
         this.budgetRequirement = java.util.Objects.requireNonNull(budgetRequirement);
         this.inputCountPolicy = java.util.Objects.requireNonNull(inputCountPolicy);
     }
 
     /** Selects how inputs are bounded before dispatch; the default keeps the provider count on every call. */
+    /** Overrides the reasoning mode for the named structured outputs, e.g. {"lili_router_v1": LOW}. */
+    public OpenAiLlmClient reasoningByOutput(Map<String, ReasoningMode> modes) {
+        this.reasoningByOutput = Map.copyOf(modes);
+        return this;
+    }
+
+    /** "lili_router_v1=LOW,recommendation_answer_v1=DISABLED"; blank means no override. */
+    static Map<String, ReasoningMode> reasoningByOutput(String setting) {
+        if (setting == null || setting.isBlank()) return Map.of();
+        return java.util.Arrays.stream(setting.split(","))
+                .map(String::strip)
+                .filter(entry -> !entry.isEmpty())
+                .map(entry -> entry.split("=", 2))
+                .collect(java.util.stream.Collectors.toUnmodifiableMap(
+                        pair -> pair[0].strip(),
+                        pair -> ReasoningMode.valueOf(pair[1].strip())));
+    }
+
     public OpenAiLlmClient inputCountPolicy(InputCountPolicy policy) {
         this.inputCountPolicy = java.util.Objects.requireNonNull(policy);
         return this;
@@ -176,7 +199,8 @@ public class OpenAiLlmClient implements LlmStrategy {
         request.put("service_tier", "default");
         request.put("truncation", "disabled");
         request.put("max_output_tokens", maxOutputTokens);
-        if (reasoningMode == ReasoningMode.DISABLED) request.put("reasoning", Map.of("effort", "none"));
+        var mode = output == null ? reasoningMode : reasoningByOutput.getOrDefault(output.name(), reasoningMode);
+        mode.effort().ifPresent(effort -> request.put("reasoning", Map.of("effort", effort)));
         if (jsonOutput) request.put("text", Map.of("format", responseFormat == ConversationResponseFormat.JSON_SCHEMA_V1
                 ? Map.of("type", "json_schema", "name", "draft_plan_v1", "strict", true,
                     "schema", com.yollo.TravelMate.domain.plan.prompts.GeneratedPlanOutputContract.schema())

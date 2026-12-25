@@ -74,10 +74,11 @@ public class RecommendationJobService {
             return result(jobs.findByTurn(userUid, turnKey).orElseThrow());
         }
         var context = ObservationContext.child(ObservationContext.Phase.RECOMMENDATION_GENERATION, jobId.toString(), null, null);
+        long submitted = System.nanoTime();
         try {
             executor.submit(() -> {
                 try (var scope = ObservationContext.open(context)) {
-                    run(jobId, userUid, turnKey, request, query);
+                    run(jobId, userUid, turnKey, request, query, submitted);
                 }
             });
         } catch (RejectedExecutionException exception) {
@@ -95,7 +96,8 @@ public class RecommendationJobService {
             String userUid,
             UUID turnKey,
             ConversationRequest request,
-            String query
+            String query,
+            long submitted
     ) {
         try {
             jobs.update(jobId, JobStatus.RUNNING, null, null);
@@ -103,17 +105,30 @@ public class RecommendationJobService {
             var prepared = evidence.prepare(userUid, turnKey, request.withMessage(query), registry);
             var event = mapper.createObjectNode().put("state", prepared.state().name()).put("query", query)
                     .put("sourceTool", prepared.source() == null ? null : prepared.source().wireName())
-                    .put("durationMs", (System.nanoTime() - started) / 1_000_000.0);
+                    .put("queuedMs", (started - submitted) / 1_000_000.0)
+                    .put("durationMs", elapsed(started));
             if (prepared.result() != null) {
                 event.set("modelData", prepared.result().modelData());
                 event.set("publicData", prepared.result().publicData());
             }
             ObservationContext.record(ObservationContext.Event.EVIDENCE_PREPARATION, event);
+            preview(jobId, prepared.result());
             var response = answer(request, query, prepared);
             jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(response), null);
         } catch (Exception exception) {
             jobs.update(jobId, JobStatus.FAILED, null, "추천 결과를 만들지 못했습니다.");
         }
+    }
+
+    // The search is verified on its own; LiLi's explanation only adds words, so the cards need not wait for it.
+    private void preview(
+            UUID jobId,
+            ConversationTool.Result found
+    ) throws Exception {
+        if (found == null) return;
+        var cards = ConversationResponse.itemsOf(found.type(), found.publicData());
+        if (cards.isEmpty()) return;
+        jobs.preview(jobId, mapper.writeValueAsString(new RecommendationJobResponse.Preview(found.type(), cards)));
     }
 
     private ConversationResponse answer(

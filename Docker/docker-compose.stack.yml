@@ -151,7 +151,24 @@ services:
       no_proxy: localhost,127.0.0.1,postgres,redis,embedding,server,host.docker.internal
       SPRING_APPLICATION_JSON: >-
         {"logging":{"level":{"com.yollo":"INFO","com.yollo.TravelMate.jwt.JwtTokenProvider":"OFF","com.yollo.TravelMate.config.FilterChannelInterceptor":"OFF"}}}
+      # LiLi's model calls; without these the dev server cannot answer conversations.
+      LLM_PROVIDER: ${LLM_PROVIDER:-OPENAI}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      OPENAI_CONTEXT_TOKENS: ${OPENAI_CONTEXT_TOKENS:-0}
+      OPENAI_MODEL_OUTPUT_LIMIT: ${OPENAI_MODEL_OUTPUT_LIMIT:-0}
+      OPENAI_LIMITS_MODEL: ${OPENAI_LIMITS_MODEL:-}
+      OPENAI_LIMITS_SOURCE: ${OPENAI_LIMITS_SOURCE:-}
+      OPENAI_RESPONSE_FORMAT: ${OPENAI_RESPONSE_FORMAT:-JSON_SCHEMA_V1}
+      OPENAI_REASONING_MODE: ${OPENAI_REASONING_MODE:-DISABLED}
+      OPENAI_MAX_OUTPUT_TOKENS: ${OPENAI_MAX_OUTPUT_TOKENS:-1024}
+      OPENAI_REASONING_BY_OUTPUT: ${OPENAI_REASONING_BY_OUTPUT:-}
+      # The server runs as a non-root user that cannot create /app/build; execution records go to a writable path.
+      EXECUTION_OBSERVATION_DIRECTORY: ${EXECUTION_OBSERVATION_DIRECTORY:-/tmp/travelmate-observations}
       KAKAO_REST_API_KEY: ${KAKAO_REST_API_KEY:-}
+      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
+      KAKAO_WEB_REDIRECT_URIS: ${KAKAO_WEB_REDIRECT_URIS:-http://localhost:5173/oauth/kakao}
     command:
       - --ollama.base-url=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
     extra_hosts:

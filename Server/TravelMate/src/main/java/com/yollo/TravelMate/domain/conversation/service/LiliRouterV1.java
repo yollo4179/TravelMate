@@ -2,6 +2,7 @@ package com.yollo.TravelMate.domain.conversation.service;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
@@ -26,7 +27,7 @@ public class LiliRouterV1 implements ConversationRoutingModule {
     private final ConversationAnswerRenderer renderer;
     private final ObjectMapper mapper;
     private final PlaceCoverageService coverage;
-    private final PlaceCoverageGate coverageGate;
+    private final List<LiliDecisionGate> gates;
 
     @Override
     public boolean supports(Version version) {
@@ -65,7 +66,11 @@ public class LiliRouterV1 implements ConversationRoutingModule {
             return renderer.liliFallback(null, Termination.INVALID_RESPONSE, 1, List.of());
         }
         var handler = ModuleSelection.requireOne(handlers, candidate -> candidate.supports(decision.branch()), "LiLi branch");
-        return coverageGate.outside(decision).orElseGet(() -> handler.execute(new LiliBranchHandler.Input(turn, decision)));
+        var stopped = gates.stream().map(gate -> gate.stop(turn, decision)).flatMap(Optional::stream).toList();
+        // Gates check disjoint facts (a region the data lacks, a district the app's range leaves out), so two stops
+        // mean the checks overlap and the user would get an arbitrary one of two lines.
+        if (stopped.size() > 1) throw new IllegalStateException("More than one LiLi gate stopped the turn");
+        return stopped.isEmpty() ? handler.execute(new LiliBranchHandler.Input(turn, decision)) : stopped.get(0);
     }
 
     // Live core run: with no job ID in the message LiLi still picked the job lookup the prompt told her not to pick.

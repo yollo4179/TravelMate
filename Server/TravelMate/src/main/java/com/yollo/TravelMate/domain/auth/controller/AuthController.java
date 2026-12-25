@@ -2,6 +2,7 @@ package com.yollo.TravelMate.domain.auth.controller;
 
 
 
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -10,7 +11,10 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import com.yollo.TravelMate.cookies.CookieUtil;
@@ -19,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import com.yollo.TravelMate.domain.auth.dto.internal.AuthLoginResultDto;
 import com.yollo.TravelMate.domain.auth.dto.internal.AuthResultDto;
+import com.yollo.TravelMate.domain.auth.dto.internal.WebOAuthResult;
 import com.yollo.TravelMate.domain.auth.dto.request.AuthRequestDto;
 import com.yollo.TravelMate.domain.auth.dto.response.AuthResponseDto;
 import com.yollo.TravelMate.domain.auth.dto.response.TokenResponseDto;
@@ -42,6 +47,7 @@ public class AuthController {
     private final CookieUtil cookieUtil ;
     private final JwtTokenProvider tokenProvider;
     private final RedisService redisService;
+    private final UserService userService;
     
 	private static final Logger log = LoggerFactory.getLogger(AuthController.class);
     
@@ -82,21 +88,64 @@ public class AuthController {
                     result.getRefreshToken(), 
                     result.getRtTtlSeconds()
             );
-    		User user = result.getUser();
-    		TokenResponseDto bodyDto = TokenResponseDto.builder()
-                    .accessToken(result.getAccessToken())
-                    .uid(user.getUid())
-                    .nickname(user.getNickname())
-                    .profileImgUrl(user.getProfileImgUrl())
-                    .role(user.getRole())
-                    .email(user.getEmail()) // 이메일도 필요하다면 추가
-                    .build();
+    		TokenResponseDto bodyDto = loginBody(result);
             
     		/*쿠키에 리프레시랑 엑세스 박습니다.*/
     		return ResponseEntity.ok()
                     .header(HttpHeaders.SET_COOKIE, rtCookie.toString())  //헤더에슨 httpOnly옵션으로 리프레시토큰
                     .body(bodyDto);
     }
+    /** The provider's login page for the web; the browser comes back to redirectUri with a code and this state. */
+    @GetMapping("/oauth/{provider}/authorize-url")
+    public ResponseEntity<Map<String, String>> oauthAuthorizeUrl(
+            @PathVariable String provider,
+            @RequestParam String redirectUri,
+            @RequestParam String state
+    ) {
+        return ResponseEntity.ok(Map.of("url", authService.oauthAuthorizeUrl(provider, redirectUri, state)));
+    }
+
+    /** Web social login: same accounts as Android, same refresh cookie and body as a local login. */
+    @PostMapping("/login/oauth/web")
+    public ResponseEntity<AuthResponseDto.WebOAuthLogin> loginOauthWeb(
+            @RequestBody @Valid AuthRequestDto.WebSocialLogin loginDto
+    ) {
+        WebOAuthResult result = authService.oauthWebLogin(loginDto);
+        if (result.newUser()) return ResponseEntity.ok(new AuthResponseDto.WebOAuthLogin(true, result.tempToken(), null));
+        return loggedIn(result.login());
+    }
+
+    /** The nickname step for a first web social login; the temp token comes from loginOauthWeb. */
+    @PostMapping("/signup/oauth/web")
+    public ResponseEntity<AuthResponseDto.WebOAuthLogin> signupOauthWeb(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String bearerToken,
+            @RequestBody @Valid AuthRequestDto.OAuthSignup signupDto
+    ) {
+        if (bearerToken == null || !bearerToken.startsWith("Bearer ")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return loggedIn(userService.signupOauth(bearerToken.substring(7), signupDto));
+    }
+
+    private ResponseEntity<AuthResponseDto.WebOAuthLogin> loggedIn(AuthLoginResultDto result) {
+        ResponseCookie rtCookie = cookieUtil.createRefreshTokenCookie(result.getRefreshToken(), result.getRtTtlSeconds());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, rtCookie.toString())
+                .body(new AuthResponseDto.WebOAuthLogin(false, null, loginBody(result)));
+    }
+
+    private static TokenResponseDto loginBody(AuthLoginResultDto result) {
+        User user = result.getUser();
+        return TokenResponseDto.builder()
+                .accessToken(result.getAccessToken())
+                .uid(user.getUid())
+                .nickname(user.getNickname())
+                .profileImgUrl(user.getProfileImgUrl())
+                .role(user.getRole())
+                .email(user.getEmail())
+                .build();
+    }
+
     @PostMapping("/logout")
     public ResponseEntity<String> logout(
     		@RequestHeader(value = "Authorization", required = false) String bearerToken

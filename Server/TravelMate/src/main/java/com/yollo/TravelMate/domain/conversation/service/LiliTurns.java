@@ -43,6 +43,7 @@ public class LiliTurns {
             ConversationIntent intent,
             String searchQuery,
             Sido requestedRegion,
+            String requestedCity,
             List<Integer> excludePositions,
             CharacterEmotion emotion,
             String message,
@@ -115,6 +116,8 @@ public class LiliTurns {
                 ConversationIntent.valueOf(node.get("intent").asText()),
                 branch.requiresSearchQuery() ? query : null,
                 node.get("requested_region").isNull() ? null : Sido.fromLabel(node.get("requested_region").asText()).orElse(null),
+                node.get("requested_city").isNull() || node.get("requested_city").asText().isBlank() ? null
+                        : node.get("requested_city").asText().strip(),
                 // Positions only mean something for a search over the list the user is looking at.
                 branch == LiliBranch.SEARCH_PLACES ? positions(node.get("exclude_positions")) : List.of(),
                 CharacterEmotion.valueOf(node.get("emotion").asText()),

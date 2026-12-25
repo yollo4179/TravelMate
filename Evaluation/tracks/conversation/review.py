@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import csv
+from enum import StrEnum
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +35,32 @@ def export_review(path: Path, scores: list[dict[str, Any]]) -> None:
                                  "citations": _json(score["citations"]), "supplied_evidence": _json(score["supplied_evidence"]),
                                  "review_candidates": _json(score.get("review_candidates")),
                                  "verdict": "", "reviewer": "", "rationale": ""})
+
+
+class VisibleMoment(StrEnum):
+    FIRST_LINE = "first_line"
+    CARDS = "cards"
+    DONE = "done"
+
+
+def percentile(values: list[float], share: float) -> float | None:
+    """Nearest-rank percentile, the same rule the contextual track reports, so small runs are not interpolated."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(len(ordered) * share) - 1)]
+
+
+def visible_latency_summary(scores: list[dict[str, Any]]) -> dict[str, dict[str, float | int | None]]:
+    """p50/p95 of what users wait for; a case without that moment (no cards, timed out) is left out of it."""
+    summary = {}
+    for moment in VisibleMoment:
+        values = [visible[moment.value] for score in scores
+                  if isinstance(visible := (score.get("latency_ms") or {}).get("user_visible"), dict)
+                  and visible.get(moment.value) is not None]
+        summary[moment.value] = {"count": len(values), "p50": percentile(values, 0.5), "p95": percentile(values, 0.95),
+                                 "max": max(values) if values else None}
+    return summary
 
 
 def summarize(scores: list[dict[str, Any]], *, expected_count: int, review_path: Path | None = None) -> dict[str, Any]:
@@ -71,4 +99,5 @@ def summarize(scores: list[dict[str, Any]], *, expected_count: int, review_path:
             "automated_fail_count": sum(score["automated_status"] == "failed" for score in scores),
             "semantic_fail_count": reviewed_fail, "quality_pass_count": reviewed_pass,
             "all_quality_passed": expected_count > 0 and len(scores) == expected_count and reviewed_pass == expected_count,
+            "user_visible_latency_ms": visible_latency_summary(scores),
             "note": "MOCK, missing observations and unreviewed reasons are never quality passes"}

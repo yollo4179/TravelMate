@@ -79,14 +79,8 @@ public class PlaceSemanticSearchRepository {
         appendFilter(sql, parameters, "category", category);
         if (area != null) {
             // 범위를 먼저 적용해야 범위 밖 top-K가 안쪽 후보를 밀어내지 않는다.
-            sql.append("""
-                     AND latitude IS NOT NULL AND longitude IS NOT NULL
-                     AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180
-                     AND 6371000 * 2 * asin(sqrt(least(1.0,
-                         power(sin(radians(latitude - ?) / 2), 2)
-                         + cos(radians(?)) * cos(radians(latitude))
-                         * power(sin(radians(longitude - ?) / 2), 2)))) <= ?
-                    """);
+            sql.append(" AND ").append(PlaceDistanceSql.HAS_COORDINATES)
+                    .append(" AND ").append(PlaceDistanceSql.DISTANCE_METERS).append(" <= ? ");
             parameters.add(area.center().lat());
             parameters.add(area.center().lat());
             parameters.add(area.center().lon());

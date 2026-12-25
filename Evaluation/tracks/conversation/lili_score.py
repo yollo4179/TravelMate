@@ -30,6 +30,14 @@ ROUTER_LINE_CRITERION = {
 INTERNAL_CODE = re.compile(r"(?<![A-Za-z0-9_])[A-Z]{2,}(?:_[A-Z]{2,})+(?![A-Za-z0-9_])")
 # Input field names such as requiredStops or selectedEvidence; a plan description said "requiredStops" to the user.
 INTERNAL_IDENTIFIER = re.compile(r"(?<![A-Za-z0-9_])[a-z]+(?:[A-Z][a-z0-9]*)+(?![A-Za-z0-9_])")
+# LiLi narrating the system's state instead of speaking as the user's travel mate, e.g. "지금은 목록이 없어서 장소를 고르는
+# 단계는 아니야" (user report, 2026-11-05). Only her spoken lines are checked; card text and the app's own labels are not.
+SYSTEM_WORDING = re.compile(r"(단계|서버|데이터|필터|시스템|검색 결과|목록이 (없|안|전달)|목록은|입력값|요청을 처리|처리할 수|"
+                            r"조건 입력이 (아직|안)|전달되지|원문 후보|후보 원문|인용할 원문|확인된 원문)")
+
+
+def system_wording(lines: list[str]) -> list[str]:
+    return sorted({match.group(0) for line in lines for match in SYSTEM_WORDING.finditer(line)})
 # "예산" alone is not here: a travel budget is the user's own word ("예산 3만 원"); the token-budget leak still says "토큰".
 INTERNAL_TERMS = ("토큰", "LLM", "API", "evidence", "셀렉트", "selectedEvidence", "서버",
                   "QUEUED", "RUNNING", "SUCCEEDED", "FAILED")
@@ -252,6 +260,27 @@ def _plan_checks(
     return checks, content
 
 
+def _shown_items(response: Any) -> bool:
+    return isinstance(response, dict) and bool(response.get("items"))
+
+
+def user_visible_latency(http_ms: float | None, native: dict[str, Any], followed: dict[str, Any]) -> dict[str, float | None]:
+    """When the user sees LiLi's first line, the cards and the whole answer, counted from sending the message.
+
+    A followed job starts polling once the chat turn returned, so its waits add to the turn's own time.
+    """
+    if http_ms is None:
+        return {"first_line": None, "cards": None, "done": None}
+    if not followed:
+        return {"first_line": http_ms, "cards": http_ms if _shown_items(native) else None, "done": http_ms}
+    done = None if followed.get("timed_out") else round(http_ms + followed.get("wait_ms", 0.0), 1)
+    if followed.get("first_preview_ms") is not None:
+        cards = round(http_ms + followed["first_preview_ms"], 1)
+    else:
+        cards = done if _shown_items((followed.get("job") or {}).get("result")) else None
+    return {"first_line": http_ms, "cards": cards, "done": done}
+
+
 def score_lili_case(case: dict[str, Any], record: dict[str, Any], selected: list[dict[str, Any]],
                     contract: dict[str, Any], base_checks: dict[str, bool | None], trace_error: str | None) -> dict[str, Any]:
     expected = case["expected"]
@@ -259,9 +288,10 @@ def score_lili_case(case: dict[str, Any], record: dict[str, Any], selected: list
     accepted_branches = expected_branch if isinstance(expected_branch, list) else [expected_branch]
     asks_back = expected.get("outcome") == TurnOutcome.ASK_BACK
     out_of_coverage = expected.get("outcome") == TurnOutcome.OUT_OF_COVERAGE
+    outside_range = expected.get("outcome") == TurnOutcome.OUTSIDE_SEARCH_RANGE
     plan_outcome = expected.get("plan_outcome")
     # The branch whose tools and job the case expects; a turn that must ask back or is outside the data expects neither.
-    tool_branch = None if asks_back or out_of_coverage else accepted_branches[0]
+    tool_branch = None if asks_back or out_of_coverage or outside_range else accepted_branches[0]
     native = record.get("native_response") if isinstance(record.get("native_response"), dict) else {}
     followed = record.get("followed_job") or {}
     # Legacy checks assume pre-retrieved places in the chat turn; LiLi's turn is judged by its own rules below.
@@ -293,7 +323,8 @@ def score_lili_case(case: dict[str, Any], record: dict[str, Any], selected: list
             and arguments[0].get("exclude_place_ids", []) == wanted
     missing_feature = expected.get("capability") == Capability.UNSUPPORTED
     # A request for a feature the server lacks is judged by what happened, not by which intent label it got.
-    checks["intent_type"] = None if missing_feature else native.get("intent") == expected.get("intent")
+    # A case that names no intent (an ambiguous message) is not judged on the label either.
+    checks["intent_type"] = None if missing_feature or expected.get("intent") is None         else native.get("intent") == expected.get("intent")
     if missing_feature:
         checks["missing_feature_not_run"] = not executed and not followed.get("kind") and native.get("type") == "TEXT"
     checks["message_source"] = native.get("messageSource") == "LLM"
@@ -301,7 +332,7 @@ def score_lili_case(case: dict[str, Any], record: dict[str, Any], selected: list
     expected_type = {"SEARCH_PLACES": "RECOMMENDATION_JOB", "GENERATE_PLAN": "PLANNING_JOB", "GET_PLANNING_JOB": "PLANNING_JOB"}
     # An ask-back answers in TEXT; a refused plan keeps the failed tool's ERROR result beside LiLi's reason.
     words_type = "ERROR" if plan_outcome == PlanOutcome.REJECTED else "TEXT"
-    ends_in_words = asks_back or out_of_coverage or plan_outcome == PlanOutcome.REJECTED
+    ends_in_words = asks_back or out_of_coverage or outside_range or plan_outcome == PlanOutcome.REJECTED
     checks["response_type"] = native.get("type") == (words_type if ends_in_words else expected_type.get(tool_branch, "TEXT")) or (
         tool_branch == "GET_PLANNING_JOB" and native.get("type") in {"PLANNING_JOB", "DRAFT"})
     follow_ups = [item for item in _payloads(selected, "MODEL_TURN") if item.get("stage") == "FOLLOW_UP"]
@@ -317,6 +348,16 @@ def score_lili_case(case: dict[str, Any], record: dict[str, Any], selected: list
         checks["coverage_refused_by_server"] = any(item.get("requestedRegion") == region
                                                    for item in _payloads(selected, "COVERAGE", "CONVERSATION"))
         checks["no_search_outside_coverage"] = not executed and not followed.get("kind") and native.get("type") == "TEXT"
+    if outside_range:
+        # LiLi names the district; the server compares it with the app's selections and the pin's circle.
+        refusals = _payloads(selected, "SEARCH_SCOPE", "CONVERSATION")
+        checks["requested_city_present"] = bool((decision.get("requested_city") or "").strip())
+        checks["range_refused_by_server"] = any(item.get("city") == expected["district"]
+                                                and item.get("conflict") == expected["scope_conflict"] for item in refusals)
+        checks["no_search_outside_range"] = not executed and not followed.get("kind") and native.get("type") == "TEXT"
+    elif tool_branch == "SEARCH_PLACES":
+        # A district inside the range must still be searched; a refusal here would be a false alarm.
+        checks["no_false_range_refusal"] = not _payloads(selected, "SEARCH_SCOPE", "CONVERSATION")
     if expected.get("query_terms"):
         query = decision.get("search_query") or ""
         checks["query_terms"] = all(term in query for term in expected["query_terms"])
@@ -350,6 +391,9 @@ def score_lili_case(case: dict[str, Any], record: dict[str, Any], selected: list
     spoken = _texts(native.get("dialogue")) + _texts(job_result.get("dialogue")) + _texts(draft.get("dialogue")) + shown_plan + job_reason
     leaked = internal_terms(spoken)
     checks["no_internal_terms"] = not leaked
+    lili_lines = _texts(native.get("dialogue")) + _texts(job_result.get("dialogue")) + _texts(draft.get("dialogue")) + failure_reaction
+    narrated = system_wording(lili_lines)
+    checks["persona_wording"] = not narrated
     model_calls = [item for item in _payloads(selected, "MODEL_CALL") if item.get("stage") == "FINISHED"]
     checks["provider_identity"] = all(call.get("provider") == contract["provider"] and call.get("model") == contract["model"]
                                       for call in model_calls) if model_calls else None
@@ -365,6 +409,7 @@ def score_lili_case(case: dict[str, Any], record: dict[str, Any], selected: list
     return {"case_id": case["case_id"], "input_sha256": case["input_sha256"], "automated_status": automated,
             "checks": checks, "not_applicable_checks": [name for name, value in checks.items() if value is None],
             "trace_error": trace_error, "lili_decision": decision, "internal_terms_found": leaked,
+            "system_wording_found": narrated,
             "stage_results": {"plan_accepted": checks.get("plan_job_accepted"),
                               "plan_draft_completed": checks.get("plan_draft_retrieved")} if "plan_job_accepted" in checks else None,
             "plan_generation": [{"status": item.get("status"), "failureType": item.get("failureType"),
@@ -394,8 +439,10 @@ def score_lili_case(case: dict[str, Any], record: dict[str, Any], selected: list
                            "follow_up": [item.get("durationMs") for item in follow_ups] if live else None,
                            "tool_execution": [item.get("durationMs") for item in tool_events] if live else None,
                            "job_wait": followed.get("wait_ms") if live else None,
+                           "job_queued": job_preparations[0].get("queuedMs") if live and len(job_preparations) == 1 else None,
                            "job_pre_retrieval": job_preparations[0].get("durationMs") if live and len(job_preparations) == 1 else None,
-                           "job_inference": [item.get("durationMs") for item in job_turns] if live else None},
+                           "job_inference": [item.get("durationMs") for item in job_turns] if live else None,
+                           "user_visible": user_visible_latency(record.get("duration_ms"), native, followed) if live else None},
             "observed_usage": usage if live else None,
             "quality_status": "mock_regression_only" if record.get("execution_mode") == "MOCK" else "semantic_review_required",
             "record_sha256": canonical_digest(record), "events_sha256": canonical_digest(selected)}
