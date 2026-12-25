@@ -12,11 +12,9 @@ import com.yollo.TravelMate.exceptions.cumtom.MapException;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorResponse;
 
-import jakarta.validation.ConstraintViolationException;
-
 /**
- * 지도 API(domain.route) 전용 예외 처리. GlobalExceptionHandler보다 먼저 적용되어
- * 컨트롤러의 좌표 검사 실패도 서비스 안의 검사와 같은 ROUTE_INVALID_REQUEST로 응답한다.
+ * 지도 API(domain.route) 전용 예외 처리. GlobalExceptionHandler보다 먼저 적용된다.
+ * 지도 오류에만 필요한 처리(외부 지도 API 장애 알림 등)는 respond()에 붙인다.
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(basePackages = "com.yollo.TravelMate.domain.route")
@@ -27,11 +25,6 @@ public class MapExceptionHandler {
 	@ExceptionHandler(MapException.class)
 	public ResponseEntity<ErrorResponse> handleMapException(MapException e) {
 		return respond(e.getErrorCode(), e.getMessage());
-	}
-
-	@ExceptionHandler(ConstraintViolationException.class)
-	public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException e) {
-		return respond(ErrorCode.ROUTE_INVALID_REQUEST, e.getMessage());
 	}
 
 	private ResponseEntity<ErrorResponse> respond(

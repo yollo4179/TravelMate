@@ -12,9 +12,9 @@ import com.yollo.TravelMate.domain.route.data.internal.GeoPoint;
 import com.yollo.TravelMate.domain.route.data.request.RouteRequestDto;
 import com.yollo.TravelMate.domain.route.data.response.KakaoTransportRouteResponseDto;
 import com.yollo.TravelMate.domain.route.data.response.KakaoWalkwayRouteResponseDto;
+import com.yollo.TravelMate.domain.route.validation.Latitude;
+import com.yollo.TravelMate.domain.route.validation.Longitude;
 
-import jakarta.validation.constraints.DecimalMax;
-import jakarta.validation.constraints.DecimalMin;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -31,10 +31,10 @@ public class RouteController {
 
     @GetMapping("/walkway")
     public KakaoWalkwayRouteResponseDto walkway(
-            @DecimalMin("-90") @DecimalMax("90") @RequestParam("originLatitude") double originLatitude,
-            @DecimalMin("-180") @DecimalMax("180") @RequestParam("originLongitude") double originLongitude,
-            @DecimalMin("-90") @DecimalMax("90") @RequestParam("destinationLatitude") double destinationLatitude,
-            @DecimalMin("-180") @DecimalMax("180") @RequestParam("destinationLongitude") double destinationLongitude,
+            @Latitude @RequestParam("originLatitude") double originLatitude,
+            @Longitude @RequestParam("originLongitude") double originLongitude,
+            @Latitude @RequestParam("destinationLatitude") double destinationLatitude,
+            @Longitude @RequestParam("destinationLongitude") double destinationLongitude,
             @RequestParam(name = "preference", defaultValue = "BROAD_FIRST") WalkwayRoutePreference preference) {
         return kakaoRouteClient.fetchWalkwayRoute(RouteRequestDto.builder()
                 .origin(GeoPoint.of(originLatitude, originLongitude))
@@ -45,10 +45,10 @@ public class RouteController {
 
     @GetMapping("/transport")
     public KakaoTransportRouteResponseDto transport(
-            @DecimalMin("-90") @DecimalMax("90") @RequestParam("originLatitude") double originLatitude,
-            @DecimalMin("-180") @DecimalMax("180") @RequestParam("originLongitude") double originLongitude,
-            @DecimalMin("-90") @DecimalMax("90") @RequestParam("destinationLatitude") double destinationLatitude,
-            @DecimalMin("-180") @DecimalMax("180") @RequestParam("destinationLongitude") double destinationLongitude) {
+            @Latitude @RequestParam("originLatitude") double originLatitude,
+            @Longitude @RequestParam("originLongitude") double originLongitude,
+            @Latitude @RequestParam("destinationLatitude") double destinationLatitude,
+            @Longitude @RequestParam("destinationLongitude") double destinationLongitude) {
         return kakaoRouteClient.fetchTransportRoute(RouteRequestDto.builder()
                 .origin(GeoPoint.of(originLatitude, originLongitude))
                 .destination(GeoPoint.of(destinationLatitude, destinationLongitude))

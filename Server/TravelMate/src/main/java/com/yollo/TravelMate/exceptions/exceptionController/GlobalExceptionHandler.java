@@ -1,5 +1,7 @@
 package com.yollo.TravelMate.exceptions.exceptionController;
 
+import java.util.Optional;
+
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -13,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.jsonwebtoken.ExpiredJwtException;
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import io.jsonwebtoken.JwtException;
 
@@ -103,19 +106,22 @@ public class GlobalExceptionHandler {
     }
 
 	// @Validated 컨트롤러의 @RequestParam 검사 실패. 처리하지 않으면 500과 스택 트레이스가 응답에 실린다.
+	// 분야별 검사 애너테이션(@Latitude 등)은 message에 ErrorCode 이름을 담아, 핸들러를 늘리지 않고 그 분야의 코드로 응답한다.
 	@ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException e) {
-        String message = e.getConstraintViolations().stream()
-                .findFirst()
-                .map(violation -> violation.getPropertyPath() + ": " + violation.getMessage())
-                .orElse("요청 값이 올바르지 않습니다.");
+        Optional<ConstraintViolation<?>> violation = e.getConstraintViolations().stream().findFirst();
+        Optional<ErrorCode> errorCode = violation.flatMap(found -> ErrorCode.fromName(found.getMessage()));
+        log.warn("ConstraintViolation {}: {}", errorCode.map(ErrorCode::getCode).orElse("ERR_BAD_REQUEST"), e.getMessage());
+        if (errorCode.isPresent()) {
+            return createErrorResponse(errorCode.get());
+        }
 
         ErrorResponse response = ErrorResponse.builder()
                 .status(400)
                 .code("ERR_BAD_REQUEST")
-                .message(message)
+                .message(violation.map(found -> found.getPropertyPath() + ": " + found.getMessage())
+                        .orElse("요청 값이 올바르지 않습니다."))
                 .build();
-
         return ResponseEntity.badRequest().body(response);
     }
 }
