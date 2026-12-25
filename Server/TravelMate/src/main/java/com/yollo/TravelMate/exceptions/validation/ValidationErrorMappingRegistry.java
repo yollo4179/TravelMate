@@ -12,11 +12,11 @@ import jakarta.validation.ConstraintViolation;
 
 /** 검사 애너테이션 타입으로 매핑을 찾는 조회표. */
 @Component
-public class ValidationErrorMappings {
+public class ValidationErrorMappingRegistry {
 
     private final Map<Class<? extends Annotation>, ValidationErrorMapping> byAnnotationType;
 
-    public ValidationErrorMappings(List<ValidationErrorMapping> mappings) {
+    public ValidationErrorMappingRegistry(List<ValidationErrorMapping> mappings) {
         // 한 애너테이션을 두 매핑이 맡으면 응답 코드가 등록 순서에 따라 달라지므로 시작 시점에 막는다.
         this.byAnnotationType = mappings.stream()
                 .flatMap(mapping -> mapping.annotationTypes().stream()

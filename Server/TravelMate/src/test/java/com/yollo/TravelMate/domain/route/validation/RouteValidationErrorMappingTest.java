@@ -9,7 +9,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import com.yollo.TravelMate.domain.route.exception.RouteErrorCode;
-import com.yollo.TravelMate.exceptions.validation.ValidationErrorMappings;
+import com.yollo.TravelMate.exceptions.validation.ValidationErrorMappingRegistry;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
@@ -30,7 +30,7 @@ class RouteValidationErrorMappingTest {
 
     @Test
     void out_of_range_coordinate_maps_to_route_code_with_reason() {
-        ValidationErrorMappings mappings = new ValidationErrorMappings(List.of(new RouteValidationErrorMapping()));
+        ValidationErrorMappingRegistry mappings = new ValidationErrorMappingRegistry(List.of(new RouteValidationErrorMapping()));
 
         ConstraintViolation<Coordinate> latitude = onlyViolation(new Coordinate(95, 127));
         assertThat(mappings.find(latitude)).get()
@@ -47,7 +47,7 @@ class RouteValidationErrorMappingTest {
 
     @Test
     void same_annotation_in_two_mappings_fails_at_startup() {
-        assertThatThrownBy(() -> new ValidationErrorMappings(
+        assertThatThrownBy(() -> new ValidationErrorMappingRegistry(
                 List.of(new RouteValidationErrorMapping(), new RouteValidationErrorMapping())))
                 .isInstanceOf(IllegalStateException.class);
     }

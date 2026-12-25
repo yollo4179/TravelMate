@@ -16,12 +16,12 @@
 
 ```
 throw new ErrorCodeException(XxxErrorCode.Y)
-  → GlobalExceptionHandler → ErrorCodeHandlers(코드 → 핸들러 Map)
+  → GlobalExceptionHandler → ErrorCodeHandlerRegistry(코드 → 핸들러 Map)
       핸들러 있음: handler.handle(e)
       핸들러 없음: 기본 응답 + warn 로그
 
 @Latitude 등 검사 애너테이션 위반 (ConstraintViolationException)
-  → GlobalExceptionHandler → ValidationErrorMappings(애너테이션 → 매핑 Map)
+  → GlobalExceptionHandler → ValidationErrorMappingRegistry(애너테이션 → 매핑 Map)
       매핑 있음: 매핑의 코드 + detail
       매핑 없음: ERR_BAD_REQUEST
 ```
