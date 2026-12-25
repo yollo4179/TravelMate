@@ -24,17 +24,30 @@ import jakarta.validation.ConstraintViolationException;
 import lombok.RequiredArgsConstructor;
 import io.jsonwebtoken.JwtException;
 
+/**
+ * 컨트롤러 밖으로 나온 예외를 모두 받아 ErrorResponse로 바꾸는 입구.
+ * 토큰·인자·소셜 로그인 설정·DTO 검증 예외는 여기서 직접 응답하고,
+ * ErrorCodeException은 ErrorCodeHandlerRegistry에서, 검사 애너테이션 위반은 ValidationErrorMappingRegistry에서
+ * 분야별 처리를 찾아 맡긴다. 찾지 못하면 기본 응답을 보낸다. 오류 코드 목록은 MDs/error_codes.md.
+ */
 @RestControllerAdvice
 @RequiredArgsConstructor
 public class GlobalExceptionHandler {
 
+	/** 기본 처리 경로의 경고 로그. 코드별 핸들러가 있는 코드는 그 핸들러가 직접 로그를 남긴다. */
 	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+	/** 검사 애너테이션 위반을 분야 오류 코드와 자세한 이유로 바꿀 때 찾는 조회표. */
 	private final ValidationErrorMappingRegistry validationErrorMappingRegistry;
+	/** ErrorCodeException의 코드에 특별 처리 핸들러가 있는지 찾는 조회표. */
 	private final ErrorCodeHandlerRegistry errorCodeHandlerRegistry;
 
 	/************제공에러 핸들링***************/
-	/*액세스 토큰 만료*/
+	/**
+	 * 만료된 JWT → 401. 클라이언트가 토큰 종류별로 다르게 대응하므로 셋으로 나눈다:
+	 * 가입용 임시 토큰은 ERR_TEMP_TOKEN_EXPIRED(가입 재시작), 리프레시 토큰은 ERR_REFRESH_TOKEN_EXPIRED(재로그인),
+	 * 그 밖의 액세스 토큰은 ERR_ACCESS_TOKEN_EXPIRED(토큰 갱신).
+	 */
 	@ExceptionHandler(ExpiredJwtException.class)
     public ResponseEntity<ErrorResponse> handleExpiredJwtException(ExpiredJwtException e) {
         String subject = e.getClaims().getSubject();
@@ -49,13 +62,13 @@ public class GlobalExceptionHandler {
     }
 	
 	
-	/*jwt 위조 */
+	/** 위조·손상되어 검증할 수 없는 JWT → 401 ERR_TOKEN_INVALID. 만료는 위 핸들러가 먼저 받는다. */
 	@ExceptionHandler(JwtException.class)
     public ResponseEntity<ErrorResponse> handleJwtException(JwtException e) {
         return createErrorResponse(AuthErrorCode.TOKEN_INVALID);
     }
 
-	/* 이상한 인자 전달 시 호출 */
+	/** 잘못된 인자(IllegalArgumentException) → 400 ERR_BAD_REQUEST. 예외 메시지를 그대로 문구로 보낸다. */
 	@ExceptionHandler(IllegalArgumentException.class)
 	public ResponseEntity<ErrorResponse> handleIllegalArgumentException(IllegalArgumentException e) {
 		ErrorResponse response = ErrorResponse.builder()
@@ -68,7 +81,10 @@ public class GlobalExceptionHandler {
 	/************제공에러 핸들링***************/
 	
 	/************커스텀 에러******************/
-	// Web social login cannot run because a server key or a provider-console setting is missing; users see why.
+	/**
+	 * 소셜 로그인 서버 설정 누락(OAuthSetupException) → 503 ERR_OAUTH_SETUP.
+	 * 서버 키나 제공자 콘솔 설정이 빠져 웹 소셜 로그인을 할 수 없을 때, 사용자에게 이유를 보여 준다.
+	 */
 	@ExceptionHandler(com.yollo.TravelMate.domain.auth.oauth.base.OAuthSetupException.class)
 	public ResponseEntity<ErrorResponse> handleOAuthSetupException(com.yollo.TravelMate.domain.auth.oauth.base.OAuthSetupException e) {
 		ErrorResponse response = ErrorResponse.builder()
@@ -79,6 +95,7 @@ public class GlobalExceptionHandler {
 		return ResponseEntity.status(503).body(response);
 	}
 
+	/** 서비스가 던진 ErrorCodeException → 그 코드의 상태·code·문구. 코드별 핸들러가 있으면 그 핸들러가 응답한다. */
 	@ExceptionHandler(ErrorCodeException.class)
     public ResponseEntity<ErrorResponse> handleErrorResponseException(ErrorCodeException e){
         // 코드별 핸들러가 있으면 응답과 로그를 맡긴다. 없으면 기본 응답과 경고 로그.
@@ -93,6 +110,7 @@ public class GlobalExceptionHandler {
 	/************커스텀 에러******************/
 	
 	
+	/** 오류 코드에 정해진 상태·code·문구로 기본 응답을 만든다. */
 	private static ResponseEntity<ErrorResponse> createErrorResponse(ErrorType errorType) {
         return new ResponseEntity<>(ErrorResponse.of(errorType), errorType.getHttpStatus());
     }
@@ -100,6 +118,7 @@ public class GlobalExceptionHandler {
 	
 	
 	
+	/** @Valid 요청 DTO 검증 실패 → 400 ERR_BAD_REQUEST. 처음 틀린 필드의 검사 문구를 보낸다. */
 	@ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidationException(MethodArgumentNotValidException e) {
         String defaultMessage = e.getBindingResult().getFieldError().getDefaultMessage();
@@ -113,8 +132,11 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(response);
     }
 
-	// @Validated 컨트롤러의 @RequestParam 검사 실패. 처리하지 않으면 500과 스택 트레이스가 응답에 실린다.
-	// 분야별 검사 애너테이션은 ValidationErrorMapping 구현이 코드와 이유를 정한다. 매핑이 없으면 ERR_BAD_REQUEST.
+	/**
+	 * @Validated 컨트롤러의 @RequestParam 검사 실패 → 분야 오류 코드 + detail, 매핑이 없으면 400 ERR_BAD_REQUEST.
+	 * 처리하지 않으면 500과 스택 트레이스가 응답에 실린다.
+	 * 분야별 검사 애너테이션(@Latitude 등)은 ValidationErrorMapping 구현이 코드와 이유를 정한다.
+	 */
 	@ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException e) {
         Optional<ConstraintViolation<?>> violation = e.getConstraintViolations().stream().findFirst();
