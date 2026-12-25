@@ -15,9 +15,12 @@ import org.springframework.http.HttpStatus;
  */
 public interface ErrorType {
 
+    /** 응답할 HTTP 상태. */
     HttpStatus getHttpStatus();
 
+    /** 응답 code(ERR_*). 분야 사이에 겹치면 안 된다(ErrorCodeCatalogTest가 검사). */
     String getCode();
 
+    /** 사용자에게 보일 기본 문구. */
     String getMessage();
 }

@@ -16,6 +16,7 @@ public interface ValidationErrorMapping {
     /** 이 매핑이 맡는 검사 애너테이션. 다른 매핑과 겹치면 서버가 뜨지 않는다. */
     Set<Class<? extends Annotation>> annotationTypes();
 
+    /** 맡은 애너테이션이 위반됐을 때 응답할 오류 코드. */
     ErrorType errorCode();
 
     /** 어느 값이 왜 틀렸는지. 응답 detail과 서버 로그에 쓴다. */
