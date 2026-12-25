@@ -11,9 +11,9 @@ import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
 import com.yollo.TravelMate.domain.auth.exception.AuthErrorCode;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorResponse;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorType;
-import com.yollo.TravelMate.exceptions.handler.ErrorCodeHandlers;
+import com.yollo.TravelMate.exceptions.handler.ErrorCodeHandlerRegistry;
 import com.yollo.TravelMate.exceptions.validation.ValidationErrorMapping;
-import com.yollo.TravelMate.exceptions.validation.ValidationErrorMappings;
+import com.yollo.TravelMate.exceptions.validation.ValidationErrorMappingRegistry;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,8 +30,8 @@ public class GlobalExceptionHandler {
 
 	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-	private final ValidationErrorMappings validationErrorMappings;
-	private final ErrorCodeHandlers errorCodeHandlers;
+	private final ValidationErrorMappingRegistry validationErrorMappingRegistry;
+	private final ErrorCodeHandlerRegistry errorCodeHandlerRegistry;
 
 	/************제공에러 핸들링***************/
 	/*액세스 토큰 만료*/
@@ -83,7 +83,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleErrorResponseException(ErrorCodeException e){
         // 코드별 핸들러가 있으면 응답과 로그를 맡긴다. 없으면 기본 응답과 경고 로그.
         // 로그에 클라이언트가 받는 code를 남겨, 화면의 오류 문구로 서버 로그를 바로 찾게 한다.
-        return errorCodeHandlers.find(e.getErrorCode())
+        return errorCodeHandlerRegistry.find(e.getErrorCode())
                 .map(handler -> handler.handle(e))
                 .orElseGet(() -> {
                     log.warn("ErrorCodeException {} ({}): {}", e.getErrorCode().getCode(), e.getErrorCode().getHttpStatus().value(), e.getErrorCode().getMessage());
@@ -118,7 +118,7 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException e) {
         Optional<ConstraintViolation<?>> violation = e.getConstraintViolations().stream().findFirst();
-        Optional<ValidationErrorMapping> mapping = violation.flatMap(validationErrorMappings::find);
+        Optional<ValidationErrorMapping> mapping = violation.flatMap(validationErrorMappingRegistry::find);
         if (mapping.isEmpty()) {
             log.warn("ConstraintViolation ERR_BAD_REQUEST: {}", e.getMessage());
             return ResponseEntity.badRequest().body(ErrorResponse.builder()

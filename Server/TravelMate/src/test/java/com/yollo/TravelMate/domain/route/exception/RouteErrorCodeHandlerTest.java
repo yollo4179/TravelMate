@@ -13,11 +13,11 @@ import org.springframework.http.ResponseEntity;
 
 import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorResponse;
-import com.yollo.TravelMate.exceptions.handler.ErrorCodeHandlers;
+import com.yollo.TravelMate.exceptions.handler.ErrorCodeHandlerRegistry;
 
 class RouteErrorCodeHandlerTest {
 
-    private final ErrorCodeHandlers handlers = new ErrorCodeHandlers(List.of(
+    private final ErrorCodeHandlerRegistry handlers = new ErrorCodeHandlerRegistry(List.of(
             new RouteQuotaExceededHandler(),
             new RouteServerUnavailableHandler()));
 
@@ -53,7 +53,7 @@ class RouteErrorCodeHandlerTest {
 
     @Test
     void same_code_in_two_handlers_fails_at_startup() {
-        assertThatThrownBy(() -> new ErrorCodeHandlers(List.of(
+        assertThatThrownBy(() -> new ErrorCodeHandlerRegistry(List.of(
                 new RouteQuotaExceededHandler(),
                 new RouteQuotaExceededHandler())))
                 .isInstanceOf(IllegalStateException.class);
