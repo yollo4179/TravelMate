@@ -1,8 +1,5 @@
 package com.yollo.TravelMate.exceptions.errorCodes;
 
-import java.util.Arrays;
-import java.util.Optional;
-
 import org.springframework.http.HttpStatus;
 
 import lombok.Getter;
@@ -62,13 +59,6 @@ public enum ErrorCode {
         this.httpStatus = httpStatus;
         this.code = code;
         this.message = message;
-    }
-
-    /** 검사 애너테이션의 message에 적힌 이름으로 찾는다. 사람이 읽을 문장이면 비어 있다. */
-    public static Optional<ErrorCode> fromName(String name) {
-        return Arrays.stream(values())
-                .filter(errorCode -> errorCode.name().equals(name))
-                .findFirst();
     }
 	
 }

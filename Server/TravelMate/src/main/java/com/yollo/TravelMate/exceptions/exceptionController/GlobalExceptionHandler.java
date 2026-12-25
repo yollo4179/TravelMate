@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorResponse;
+import com.yollo.TravelMate.exceptions.validation.ValidationErrorMapping;
+import com.yollo.TravelMate.exceptions.validation.ValidationErrorMappings;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,12 +19,16 @@ import org.slf4j.LoggerFactory;
 import io.jsonwebtoken.ExpiredJwtException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
+import lombok.RequiredArgsConstructor;
 import io.jsonwebtoken.JwtException;
 
 @RestControllerAdvice
+@RequiredArgsConstructor
 public class GlobalExceptionHandler {
 
 	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+	private final ValidationErrorMappings validationErrorMappings;
 
 	/************제공에러 핸들링***************/
 	/*액세스 토큰 만료*/
@@ -106,22 +112,28 @@ public class GlobalExceptionHandler {
     }
 
 	// @Validated 컨트롤러의 @RequestParam 검사 실패. 처리하지 않으면 500과 스택 트레이스가 응답에 실린다.
-	// 분야별 검사 애너테이션(@Latitude 등)은 message에 ErrorCode 이름을 담아, 핸들러를 늘리지 않고 그 분야의 코드로 응답한다.
+	// 분야별 검사 애너테이션은 ValidationErrorMapping 구현이 코드와 이유를 정한다. 매핑이 없으면 ERR_BAD_REQUEST.
 	@ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException e) {
         Optional<ConstraintViolation<?>> violation = e.getConstraintViolations().stream().findFirst();
-        Optional<ErrorCode> errorCode = violation.flatMap(found -> ErrorCode.fromName(found.getMessage()));
-        log.warn("ConstraintViolation {}: {}", errorCode.map(ErrorCode::getCode).orElse("ERR_BAD_REQUEST"), e.getMessage());
-        if (errorCode.isPresent()) {
-            return createErrorResponse(errorCode.get());
+        Optional<ValidationErrorMapping> mapping = violation.flatMap(validationErrorMappings::find);
+        if (mapping.isEmpty()) {
+            log.warn("ConstraintViolation ERR_BAD_REQUEST: {}", e.getMessage());
+            return ResponseEntity.badRequest().body(ErrorResponse.builder()
+                    .status(400)
+                    .code("ERR_BAD_REQUEST")
+                    .message(violation.map(ConstraintViolation::getMessage).orElse("요청 값이 올바르지 않습니다."))
+                    .build());
         }
 
-        ErrorResponse response = ErrorResponse.builder()
-                .status(400)
-                .code("ERR_BAD_REQUEST")
-                .message(violation.map(found -> found.getPropertyPath() + ": " + found.getMessage())
-                        .orElse("요청 값이 올바르지 않습니다."))
-                .build();
-        return ResponseEntity.badRequest().body(response);
+        ErrorCode errorCode = mapping.get().errorCode();
+        String detail = mapping.get().detail(violation.get());
+        log.warn("ConstraintViolation {}: {}", errorCode.getCode(), detail);
+        return ResponseEntity.status(errorCode.getHttpStatus()).body(ErrorResponse.builder()
+                .status(errorCode.getHttpStatus().value())
+                .code(errorCode.getCode())
+                .message(errorCode.getMessage())
+                .detail(detail)
+                .build());
     }
 }

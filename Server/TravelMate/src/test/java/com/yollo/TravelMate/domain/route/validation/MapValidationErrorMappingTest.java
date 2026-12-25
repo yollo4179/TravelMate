@@ -1,0 +1,54 @@
+package com.yollo.TravelMate.domain.route.validation;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.List;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+
+import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
+import com.yollo.TravelMate.exceptions.validation.ValidationErrorMappings;
+
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+
+class MapValidationErrorMappingTest {
+
+    private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();
+
+    private record Coordinate(@Latitude double latitude, @Longitude double longitude) {
+    }
+
+    private static ConstraintViolation<Coordinate> onlyViolation(Coordinate coordinate) {
+        Set<ConstraintViolation<Coordinate>> violations = VALIDATOR.validate(coordinate);
+        assertThat(violations).hasSize(1);
+        return violations.iterator().next();
+    }
+
+    @Test
+    void out_of_range_coordinate_maps_to_route_code_with_reason() {
+        ValidationErrorMappings mappings = new ValidationErrorMappings(List.of(new MapValidationErrorMapping()));
+
+        ConstraintViolation<Coordinate> latitude = onlyViolation(new Coordinate(95, 127));
+        assertThat(mappings.find(latitude)).get()
+                .satisfies(mapping -> {
+                    assertThat(mapping.errorCode()).isEqualTo(ErrorCode.ROUTE_INVALID_REQUEST);
+                    assertThat(mapping.detail(latitude)).isEqualTo("latitude=95.0 (허용 -90~90)");
+                });
+
+        ConstraintViolation<Coordinate> longitude = onlyViolation(new Coordinate(37.5, -180.5));
+        assertThat(mappings.find(longitude).map(mapping -> mapping.detail(longitude)))
+                .contains("longitude=-180.5 (허용 -180~180)");
+        assertThat(VALIDATOR.validate(new Coordinate(90, -180))).isEmpty();
+    }
+
+    @Test
+    void same_annotation_in_two_mappings_fails_at_startup() {
+        assertThatThrownBy(() -> new ValidationErrorMappings(
+                List.of(new MapValidationErrorMapping(), new MapValidationErrorMapping())))
+                .isInstanceOf(IllegalStateException.class);
+    }
+}

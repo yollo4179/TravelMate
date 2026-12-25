@@ -11,7 +11,7 @@ import jakarta.validation.ReportAsSingleViolation;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 
-/** 경도(-180~180) 검사. message는 ErrorCode 이름이라 GlobalExceptionHandler가 그 코드로 응답한다. */
+/** 경도(-180~180) 검사. 응답 코드는 MapValidationErrorMapping이 정한다. */
 @DecimalMin("-180")
 @DecimalMax("180")
 @ReportAsSingleViolation
@@ -20,7 +20,7 @@ import jakarta.validation.constraints.DecimalMin;
 @Retention(RetentionPolicy.RUNTIME)
 public @interface Longitude {
 
-    String message() default "ROUTE_INVALID_REQUEST";
+    String message() default "경도 범위를 벗어났습니다.";
 
     Class<?>[] groups() default {};
 
