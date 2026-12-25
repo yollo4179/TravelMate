@@ -6,12 +6,15 @@ const props = defineProps({
   longitude: Number,
   radius: Number,
   places: { type: Array, default: () => [] },
+  // 기준 핀에서 고른 장소까지의 도보 경로. 각 원소는 { latitude, longitude }.
+  routePath: { type: Array, default: () => [] },
 })
-const emit = defineEmits(['select', 'unavailable'])
+const emit = defineEmits(['select', 'unavailable', 'place-click'])
 const container = ref(null)
 // Kakao objects are not reactive data; shallowRef avoids deep proxies over SDK instances.
 const kakao = shallowRef(null)
 let placeMarkers = []
+let routeLine = null
 
 function select(position) {
   emit('select', { latitude: position.getLat(), longitude: position.getLng() })
@@ -29,14 +32,34 @@ function drawPlaces() {
   placeMarkers.forEach((marker) => marker.setMap(null))
   placeMarkers = props.places
     .filter((place) => Number.isFinite(place.latitude) && Number.isFinite(place.longitude))
-    .map(
-      (place) =>
-        new maps.Marker({
-          map,
-          position: new maps.LatLng(place.latitude, place.longitude),
-          title: place.name,
-        }),
-    )
+    .map((place) => {
+      const marker = new maps.Marker({
+        map,
+        position: new maps.LatLng(place.latitude, place.longitude),
+        title: place.name,
+        clickable: true,
+      })
+      maps.event.addListener(marker, 'click', () => emit('place-click', place))
+      return marker
+    })
+}
+function drawRoute() {
+  const { maps, map } = kakao.value
+  routeLine?.setMap(null)
+  routeLine = null
+  if (props.routePath.length < 2) return
+  const path = props.routePath.map((point) => new maps.LatLng(point.latitude, point.longitude))
+  routeLine = new maps.Polyline({
+    map,
+    path,
+    strokeWeight: 5,
+    strokeColor: '#3478f6',
+    strokeOpacity: 0.85,
+    strokeStyle: 'solid',
+  })
+  const bounds = new maps.LatLngBounds()
+  path.forEach((position) => bounds.extend(position))
+  map.setBounds(bounds)
 }
 onMounted(async () => {
   try {
@@ -60,6 +83,7 @@ onMounted(async () => {
     kakao.value = { maps, map, circle, center }
     drawRange()
     drawPlaces()
+    drawRoute()
   } catch (failure) {
     emit('unavailable', failure.message)
   }
@@ -72,7 +96,14 @@ watch(
   () => props.places,
   () => kakao.value && drawPlaces(),
 )
-onBeforeUnmount(() => placeMarkers.forEach((marker) => marker.setMap(null)))
+watch(
+  () => props.routePath,
+  () => kakao.value && drawRoute(),
+)
+onBeforeUnmount(() => {
+  placeMarkers.forEach((marker) => marker.setMap(null))
+  routeLine?.setMap(null)
+})
 </script>
 <template>
   <section class="range-map" aria-label="카카오 지도 검색 범위">
@@ -82,7 +113,10 @@ onBeforeUnmount(() => placeMarkers.forEach((marker) => marker.setMap(null)))
       핀 중심 {{ latitude.toFixed(5) }}, {{ longitude.toFixed(5) }} · 반경
       {{ radius.toLocaleString() }}m
     </p>
-    <small>원은 검색 반경이며 도로·도보 경로·이동시간을 나타내지 않습니다.</small>
+    <small
+      >원은 검색 반경이며 도로·이동시간을 나타내지 않습니다. 장소 마커를 누르면 핀에서 그 장소까지
+      도보 경로를 그립니다.</small
+    >
   </section>
 </template>
 <style scoped>

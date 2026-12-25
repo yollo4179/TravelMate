@@ -21,6 +21,13 @@ import { EmotionAssets, EmotionTags } from '@/conversation/character'
 import { conversationTurn, conversationOptions, recommendationJob } from '@/conversation/service'
 import RangeMap from '@/conversation/RangeMap.vue'
 import KakaoRangeMap from '@/conversation/KakaoRangeMap.vue'
+import {
+  fetchWalkwayRoute,
+  fetchTransportRoute,
+  walkwayPath,
+  fastestTransportMinutes,
+  routeFailureText,
+} from '@/Services/RouteService'
 import { KakaoMapKey } from '@/conversation/kakaoMap'
 import { SearchDefaults } from '@/conversation/searchDefaults'
 const auth = useAuthStore()
@@ -170,7 +177,48 @@ async function followRecommendation(jobId) {
 function movePin(position) {
   filters.latitude = position.latitude
   filters.longitude = position.longitude
+  clearRoute()
 }
+// 핀에서 고른 장소까지의 경로. 시간은 카카오가 계산한 값이고 LiLi가 추정하지 않는다.
+const routePath = ref([])
+const routeSummary = ref('')
+let routeRequest = 0
+function clearRoute() {
+  routeRequest += 1
+  routePath.value = []
+  routeSummary.value = ''
+}
+async function showRoute(place) {
+  const requestId = ++routeRequest
+  const origin = { latitude: Number(filters.latitude), longitude: Number(filters.longitude) }
+  const destination = { latitude: place.latitude, longitude: place.longitude }
+  routeSummary.value = `${place.name}까지 경로를 찾는 중…`
+  const [walkway, transport] = await Promise.allSettled([
+    fetchWalkwayRoute(origin, destination),
+    fetchTransportRoute(origin, destination),
+  ])
+  // 다른 마커를 이미 눌렀다면 늦게 온 응답으로 지도를 덮어쓰지 않는다.
+  if (requestId !== routeRequest) return
+  ;[walkway, transport]
+    .filter((result) => result.status === 'rejected')
+    .forEach((result) => console.warn('[route]', routeFailureText(result.reason), result.reason))
+  const walk = walkway.status === 'fulfilled' ? walkway.value : null
+  routePath.value = walk?.status === 'OK' ? walkwayPath(walk) : []
+  routeSummary.value = `${place.name}까지 ${walkwaySummary(walkway)} · ${transportSummary(transport)}`
+}
+// 조회 실패와 "카카오가 경로를 못 찾음"을 다른 문구로 보인다. 실패를 경로 없음으로 보이면 장애를 놓친다.
+function walkwaySummary(result) {
+  if (result.status === 'rejected') return `도보 조회 실패: ${routeFailureText(result.reason)}`
+  const walk = result.value
+  if (walk.status !== 'OK') return `도보 경로 없음 (${walk.status})`
+  return `도보 ${walk.durationMinutes}분 · ${(walk.distanceMeters / 1000).toFixed(1)}km`
+}
+function transportSummary(result) {
+  if (result.status === 'rejected') return `대중교통 조회 실패: ${routeFailureText(result.reason)}`
+  const minutes = fastestTransportMinutes(result.value)
+  return minutes === null ? `대중교통 경로 없음 (${result.value.status})` : `대중교통 ${minutes}분`
+}
+watch(places, clearRoute)
 function currentLocation() {
   navigator.geolocation?.getCurrentPosition(
     (position) => {
@@ -275,9 +323,12 @@ onMounted(loadOptions)
           :longitude="Number(filters.longitude)"
           :radius="filters.radius"
           :places="places"
+          :route-path="routePath"
           @unavailable="(reason) => (mapUnavailable = reason)"
           @select="movePin"
+          @place-click="showRoute"
         />
+        <small v-if="!mapUnavailable && routeSummary" class="route-summary">{{ routeSummary }}</small>
         <small v-else class="muted">{{ mapUnavailable }}</small>
         <RangeMap
           v-if="mapUnavailable"
@@ -429,6 +480,12 @@ h1 span {
 h2 {
   font-size: 21px;
   font-weight: 750;
+}
+.route-summary {
+  display: block;
+  margin-top: 6px;
+  color: #24465d;
+  font-weight: 600;
 }
 .trip-header p,
 .muted {
