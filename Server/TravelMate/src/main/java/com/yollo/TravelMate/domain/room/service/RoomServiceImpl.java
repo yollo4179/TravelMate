@@ -13,7 +13,8 @@ import com.yollo.TravelMate.domain.room.repository.RoomUserRepository;
 import com.yollo.TravelMate.domain.user.entity.User;
 import com.yollo.TravelMate.domain.user.repository.UserRepository;
 import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
+import com.yollo.TravelMate.domain.room.exception.RoomErrorCode;
+import com.yollo.TravelMate.domain.user.exception.UserErrorCode;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -28,7 +29,7 @@ public class RoomServiceImpl implements RoomService {
     @Override
     public RoomResponseDto.Detail createRoom(String hostUid, RoomRequestDto.Create createDto) {
         User host = userRepository.findByUid(hostUid)
-                .orElseThrow(() -> new ErrorCodeException(ErrorCode.USER_NOT_FOUND));
+                .orElseThrow(() -> new ErrorCodeException(UserErrorCode.NOT_FOUND));
 
         /* 방을 만들고 호스트 id + 방정보 세팅 */
         Room room = Room.builder()
@@ -59,14 +60,14 @@ public class RoomServiceImpl implements RoomService {
     @Override
     public void joinRoom(Long roomId, String userUid, RoomRequestDto.Join joinDto) {
         Room room = roomRepository.findById(roomId)
-                .orElseThrow(() -> new ErrorCodeException(ErrorCode.ROOM_NOT_FOUND)); /*룸을 찾는다.*/
+                .orElseThrow(() -> new ErrorCodeException(RoomErrorCode.NOT_FOUND)); /*룸을 찾는다.*/
         
         User user = userRepository.findByUid(userUid)
-                .orElseThrow(() -> new ErrorCodeException(ErrorCode.USER_NOT_FOUND)); /*user를 찾는다*/
+                .orElseThrow(() -> new ErrorCodeException(UserErrorCode.NOT_FOUND)); /*user를 찾는다*/
         
         if (room.getIsPrivate() == Boolean.TRUE ) {
             if (room.getPass() != null && !room.getPass().equals(joinDto.pass())) {
-                throw new ErrorCodeException(ErrorCode.INVALID_ROOM_PASSWORD);
+                throw new ErrorCodeException(RoomErrorCode.INVALID_PASSWORD);
                 /*프라이 빗 룸인 경우 비밀 번호가 일치하는 지 확인한다. 아니면 알러트 날림*/
             }
         }
@@ -91,7 +92,7 @@ public class RoomServiceImpl implements RoomService {
     @Override
     public void leaveRoom(Long roomId, String userUid) {
         RoomUser roomUser = roomUserRepository.findByRoomRoomIdAndUserUid(roomId, userUid)
-                .orElseThrow(() -> new ErrorCodeException(ErrorCode.ROOM_MEMBER_NOT_FOUND));
+                .orElseThrow(() -> new ErrorCodeException(RoomErrorCode.MEMBER_NOT_FOUND));
         /*Participants 그룸에서 제외합니다.-> 룸 삭제하면 영속성때문에 에러 날 것.. 
          * 룸 삭제시 RoomId에 있는 것들 다 지우고 수행*/
         roomUserRepository.delete(roomUser);

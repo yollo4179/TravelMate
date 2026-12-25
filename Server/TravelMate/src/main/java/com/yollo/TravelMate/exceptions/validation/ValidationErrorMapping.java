@@ -8,7 +8,7 @@ import com.yollo.TravelMate.exceptions.errorCodes.ErrorType;
 import jakarta.validation.ConstraintViolation;
 
 /**
- * 분야별 검사 애너테이션 → ErrorCode와 자세한 이유. 분야마다 구현을 하나 두면
+ * 분야별 검사 애너테이션 → 오류 코드(ErrorType)와 자세한 이유. 분야마다 구현을 하나 두면
  * GlobalExceptionHandler를 고치지 않고 그 분야의 코드로 응답한다.
  */
 public interface ValidationErrorMapping {

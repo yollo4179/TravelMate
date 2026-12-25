@@ -12,7 +12,6 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.domain.user.service.UserService;
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorResponse;
 import com.yollo.TravelMate.jwt.JwtTokenProvider;
 

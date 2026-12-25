@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
+import com.yollo.TravelMate.domain.auth.exception.AuthErrorCode;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorResponse;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorType;
 import com.yollo.TravelMate.exceptions.handler.ErrorCodeHandlers;
@@ -39,21 +39,20 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleExpiredJwtException(ExpiredJwtException e) {
         String subject = e.getClaims().getSubject();
         if ("TEMP_REGISTER_TOKEN".equals(subject)) {
-            return createErrorResponse(ErrorCode.ERR_TEMP_TOKEN_EXPIRED);
+            return createErrorResponse(AuthErrorCode.TEMP_TOKEN_EXPIRED);
         }
         String tokenType = e.getClaims().get("token_type", String.class);
         if ("refresh".equals(tokenType)) {
-            return createErrorResponse(ErrorCode.ERR_REFRESH_TOKEN_EXPIRED);
+            return createErrorResponse(AuthErrorCode.REFRESH_TOKEN_EXPIRED);
         }
-        return createErrorResponse(ErrorCode.ERR_ACCESS_TOKEN_EXPIRED);
+        return createErrorResponse(AuthErrorCode.ACCESS_TOKEN_EXPIRED);
     }
 	
 	
 	/*jwt 위조 */
 	@ExceptionHandler(JwtException.class)
     public ResponseEntity<ErrorResponse> handleJwtException(JwtException e) {
-        ErrorCode errorCode = ErrorCode.ERR_TOKEN_INVALID;
-        return createErrorResponse(errorCode);
+        return createErrorResponse(AuthErrorCode.TOKEN_INVALID);
     }
 
 	/* 이상한 인자 전달 시 호출 */

@@ -22,7 +22,7 @@ import com.yollo.TravelMate.domain.user.dto.response.UserResponseDto;
 import com.yollo.TravelMate.domain.user.entity.User;
 import com.yollo.TravelMate.domain.user.repository.UserRepository;
 import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
+import com.yollo.TravelMate.domain.auth.exception.AuthErrorCode;
 import com.yollo.TravelMate.jwt.JwtTokenProvider;
 import com.yollo.TravelMate.redis.RedisService;
 import com.yollo.TravelMate.util.managers.OauthManager;
@@ -74,7 +74,7 @@ public class AuthServiceImpl implements AuthService {
         /*Redis에 새로 만든 토큰으로 갈아치우고 BlackList Token에 이전 토큰을 저장*/
         String cachedToken = redisService.getRefreshToken(userUid);
         if (cachedToken == null || !cachedToken.equals(refreshToken)) {
-        	throw new  ErrorCodeException(ErrorCode.USER_INVALID); //에러 메시지 -> 클라에서 처리
+        	throw new  ErrorCodeException(AuthErrorCode.REFRESH_TOKEN_MISMATCH); //에러 메시지 -> 클라에서 처리
         } 
         
         String newAccessToken = tokenProvider.createAccessToken(user.getUid(), user.getRole());
