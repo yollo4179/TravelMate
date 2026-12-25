@@ -83,12 +83,28 @@ public class LiliTurns {
             String outputName,
             JsonNode outputSchema
     ) {
+        return call(prompt, request, userInput, outputName, outputSchema, null);
+    }
+
+    /** LiLi 호출을 하되, onTextDelta가 있으면 응답 JSON 조각을 만들어지는 대로 넘긴다(null이면 한 번에 받음). */
+    public LlmTurn call(
+            LiliPrompts.Prompt prompt,
+            ConversationRequest request,
+            JsonNode userInput,
+            String outputName,
+            JsonNode outputSchema,
+            java.util.function.Consumer<String> onTextDelta
+    ) {
         List<LlmMessage> messages = new ArrayList<>();
         messages.add(LlmMessage.text(LlmMessage.Role.SYSTEM, LiliPrompts.text(prompt)));
         request.history().forEach(message -> messages.add(LlmMessage.text(
                 LlmMessage.Role.valueOf(message.role().name()), message.content())));
         messages.add(LlmMessage.text(LlmMessage.Role.USER, userInput.toString()));
-        return generation.execute(new ModelModule.Input(messages, List.of(), new StructuredOutput(outputName, outputSchema)));
+        return generation.execute(new ModelModule.Input(
+                messages,
+                List.of(),
+                new StructuredOutput(outputName, outputSchema),
+                onTextDelta));
     }
 
     /** ROUTE for LiLi's first decision, MODEL_TURN for later calls, so evaluators can tell them apart. */

@@ -1,5 +1,6 @@
 package com.yollo.TravelMate.domain.conversation.service;
 
+import com.yollo.TravelMate.domain.conversation.data.ConversationStreamEvent;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -52,8 +53,11 @@ public class LiliRouterV1 implements ConversationRoutingModule {
         long started = System.nanoTime();
         final LlmTurn completion;
         try {
+            // 스트리밍 턴이면 LiLi의 첫 대사(JSON의 message)를 만들어지는 대로 화면에 보낸다. 최종 대사는 COMPLETE가 정한다.
             completion = lili.call(LiliPrompts.Prompt.ROUTER, request, input,
-                    LiliTurnContract.ROUTER_NAME, LiliTurnContract.routerSchema(offered(jobIdProvided)));
+                    LiliTurnContract.ROUTER_NAME, LiliTurnContract.routerSchema(offered(jobIdProvided)),
+                    turn.progress() == null ? null : delta -> turn.progress().accept(new ConversationStreamEvent(
+                            ConversationStreamEvent.Type.ANSWER_DELTA, mapper.getNodeFactory().textNode(delta))));
         } catch (RuntimeException exception) {
             lili.record(LiliTurns.Stage.ROUTER, LiliPrompts.Prompt.ROUTER, null, elapsed(started));
             return renderer.liliFallback(null, RecommendationJobService.termination(exception), 1, List.of());
