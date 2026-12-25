@@ -8,7 +8,7 @@ import com.yollo.TravelMate.domain.route.client.KakaoRoutingGateway;
 import com.yollo.TravelMate.domain.route.data.external.KakaoTransportRouteExternalDto;
 import com.yollo.TravelMate.domain.route.data.request.RouteRequestDto;
 import com.yollo.TravelMate.domain.route.data.response.KakaoTransportRouteResponseDto;
-import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
+import com.yollo.TravelMate.exceptions.cumtom.MapException;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
 
 import lombok.RequiredArgsConstructor;
@@ -33,7 +33,7 @@ public class KakaoTransportService {
     public KakaoTransportRouteResponseDto fetchRoute(RouteRequestDto request) {
         // 대중교통 API에는 경유지 파라미터가 없다. 조용히 버리면 경유지를 거친 시간이라고 오해하게 된다.
         if (request.hasWaypoints()) {
-            throw new ErrorCodeException(ErrorCode.ROUTE_INVALID_REQUEST);
+            throw new MapException(ErrorCode.ROUTE_INVALID_REQUEST);
         }
         KakaoTransportRouteExternalDto external = gateway.get(
                 TRANSPORT_PATH,

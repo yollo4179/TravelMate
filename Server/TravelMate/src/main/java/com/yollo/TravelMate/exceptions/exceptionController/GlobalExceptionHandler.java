@@ -77,7 +77,7 @@ public class GlobalExceptionHandler {
 	/************커스텀 에러******************/
 	
 	
-	private ResponseEntity<ErrorResponse> createErrorResponse(ErrorCode errorCode) {
+	static ResponseEntity<ErrorResponse> createErrorResponse(ErrorCode errorCode) {
         ErrorResponse response = ErrorResponse.builder()
                 .status(errorCode.getHttpStatus().value())
                 .code(errorCode.getCode())
