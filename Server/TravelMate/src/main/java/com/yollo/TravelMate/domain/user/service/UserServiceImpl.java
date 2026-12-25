@@ -18,7 +18,7 @@ import com.yollo.TravelMate.domain.user.dto.response.UserResponseDto;
 import com.yollo.TravelMate.domain.user.entity.User;
 import com.yollo.TravelMate.domain.user.repository.UserRepository;
 import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
+import com.yollo.TravelMate.domain.user.exception.UserErrorCode;
 import com.yollo.TravelMate.jwt.JwtTokenProvider;
 import com.yollo.TravelMate.redis.RedisService;
 
@@ -89,7 +89,7 @@ public class UserServiceImpl implements UserService{
 	public boolean isUserIdDuplicated(String userId) {
 		boolean exists = userRepository.existsByUserId(userId);
 		if(exists) {
-			throw new ErrorCodeException(ErrorCode.DUPLICATED_USER_ID);
+			throw new ErrorCodeException(UserErrorCode.DUPLICATED_USER_ID);
 		}
 		
 		return exists;
@@ -98,7 +98,7 @@ public class UserServiceImpl implements UserService{
 	public boolean isNicknameDuplicated(String nickname) {
 		boolean exists = userRepository.existsByNickname(nickname);
 		if(exists) {
-			throw new ErrorCodeException(ErrorCode.DUPLICATED_NICKNAME);
+			throw new ErrorCodeException(UserErrorCode.DUPLICATED_NICKNAME);
 		}
 		return exists;
 	}

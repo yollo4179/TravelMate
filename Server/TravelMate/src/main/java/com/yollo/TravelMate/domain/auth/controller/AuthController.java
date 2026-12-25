@@ -32,7 +32,6 @@ import com.yollo.TravelMate.domain.user.entity.User;
 import com.yollo.TravelMate.domain.user.service.UserService;
 import com.yollo.TravelMate.domain.user.service.UserServiceImpl;
 import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
 import com.yollo.TravelMate.jwt.JwtTokenProvider;
 import com.yollo.TravelMate.redis.RedisService;
 

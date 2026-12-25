@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.domain.pin.data.internal.GeneratedPinActivities;
 import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
+import com.yollo.TravelMate.domain.pin.exception.PinActivityErrorCode;
  
 @Component
 public class PinActivityValidator {
@@ -38,24 +38,24 @@ public class PinActivityValidator {
             result = objectMapper.readValue(cleaned, GeneratedPinActivities.class);
         } catch (Exception e) {
             log.error("JSON 파싱 실패. 원본: {}", rawOutput);
-            throw new ErrorCodeException(ErrorCode.PIN_ACTIVITY_LLM_PARSE_FAILED);
+            throw new ErrorCodeException(PinActivityErrorCode.LLM_PARSE_FAILED);
         }
  
         // 1) pinId 불일치 방어
         if (result.pinId() == null || !result.pinId().equals(expectedPinId)) {
             log.warn("LLM 응답 pinId 불일치: expected={}, actual={}", expectedPinId, result.pinId());
-            throw new ErrorCodeException(ErrorCode.PIN_ACTIVITY_PIN_MISMATCH);
+            throw new ErrorCodeException(PinActivityErrorCode.PIN_MISMATCH);
         }
  
         // 2) 비어있음 방어
         if (result.activities() == null || result.activities().isEmpty()) {
-            throw new ErrorCodeException(ErrorCode.PIN_ACTIVITY_EMPTY);
+            throw new ErrorCodeException(PinActivityErrorCode.EMPTY);
         }
  
         // 3) 모드 교차검증 — programs 없는데 GROUNDED = 없는 근거를 지어냈다는 강한 신호 → 거부
         if (!hadPrograms && "GROUNDED".equals(result.mode())) {
             log.warn("programs 없으나 GROUNDED 응답(창작 의심), 거부합니다: pinId={}", expectedPinId);
-            throw new ErrorCodeException(ErrorCode.PIN_ACTIVITY_HALLUCINATION_SUSPECTED);
+            throw new ErrorCodeException(PinActivityErrorCode.HALLUCINATION_SUSPECTED);
         }
         // programs 있는데 GENERIC = 자료를 무시함. 거부까진 아니고 경고만 (내용 창작 위험은 낮음)
         if (hadPrograms && "GENERIC".equals(result.mode())) {
@@ -74,7 +74,7 @@ public class PinActivityValidator {
                 .collect(Collectors.toList());
  
         if (validActivities.isEmpty()) {
-            throw new ErrorCodeException(ErrorCode.PIN_ACTIVITY_EMPTY);
+            throw new ErrorCodeException(PinActivityErrorCode.EMPTY);
         }
  
         // 5) GENERIC 모드 활동 개수 하드 캡 — 정보 없는데 많이 쪼개면 창작 확률↑
@@ -90,14 +90,14 @@ public class PinActivityValidator {
  
     /** 코드블록 마커·앞뒤 텍스트를 걷어내고 JSON 본문만 추출 (PlanValidator와 동일 로직) */
     private String extractJson(String raw) {
-        if (raw == null) throw new ErrorCodeException(ErrorCode.PIN_ACTIVITY_LLM_PARSE_FAILED);
+        if (raw == null) throw new ErrorCodeException(PinActivityErrorCode.LLM_PARSE_FAILED);
         String s = raw.trim();
         s = s.replaceAll("(?s)```(?:json)?", "").trim();
  
         int start = s.indexOf('{');
         int end = s.lastIndexOf('}');
         if (start == -1 || end == -1 || start > end) {
-            throw new ErrorCodeException(ErrorCode.PIN_ACTIVITY_LLM_PARSE_FAILED);
+            throw new ErrorCodeException(PinActivityErrorCode.LLM_PARSE_FAILED);
         }
         return s.substring(start, end + 1);
     }

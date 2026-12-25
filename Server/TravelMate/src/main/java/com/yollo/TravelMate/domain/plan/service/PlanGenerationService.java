@@ -18,7 +18,7 @@ import com.yollo.TravelMate.domain.plan.prompts.PlanPrompts;
 import com.yollo.TravelMate.domain.plan.repository.PlanRepository;
 import com.yollo.TravelMate.domain.plan.validator.PlanValidator;
 import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
+import com.yollo.TravelMate.domain.plan.exception.PlanErrorCode;
 
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
@@ -77,7 +77,7 @@ public class PlanGenerationService {
         List<PlaceResult> candidates =
                 placeSearchRepository.searchSimilar(queryVec, region, null, null, 0.3, 10);
         if (candidates.isEmpty()) {
-            throw new ErrorCodeException(ErrorCode.PLAN_NO_CANDIDATES);
+            throw new ErrorCodeException(PlanErrorCode.NO_CANDIDATES);
         }
 
         String candidatesText = CandidateFormatter.format(candidates);

@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.domain.plan.data.internal.GeneratedPlan;
 import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
+import com.yollo.TravelMate.domain.plan.exception.PlanErrorCode;
 
 @Component 
 public class PlanValidator {
@@ -35,12 +35,12 @@ public class PlanValidator {
             plan = objectMapper.readValue(cleaned, GeneratedPlan.class); //tojson
         } catch (Exception e) {
             log.error("JSON 파싱 실패. 원본: {}", rawOutput);
-            throw new ErrorCodeException(ErrorCode.PLAN_LLM_PARSE_FAILED);
+            throw new ErrorCodeException(PlanErrorCode.LLM_PARSE_FAILED);
         }
 
         // 3) 검증
         if (plan.pins() == null || plan.pins().isEmpty()) {
-        	 throw new ErrorCodeException(ErrorCode.PLAN_EMPTY_PINS);
+        	 throw new ErrorCodeException(PlanErrorCode.EMPTY_PINS);
         }
 
         // 3-1) 환각 최종 차단 — 후보에 없는 placeId 제거
@@ -55,7 +55,7 @@ public class PlanValidator {
                 .collect(Collectors.toList());
 
         if (validPins.isEmpty()) {
-        	 throw new ErrorCodeException(ErrorCode.PLAN_ALL_HALLUCINATED);
+        	 throw new ErrorCodeException(PlanErrorCode.ALL_HALLUCINATED);
         }
 
         return new GeneratedPlan(
@@ -68,7 +68,7 @@ public class PlanValidator {
 
     /** 코드블록 마커·앞뒤 텍스트를 걷어내고 JSON 본문만 추출 */
     private String extractJson(String raw) {
-    	 if (raw == null) throw new ErrorCodeException(ErrorCode.PLAN_LLM_PARSE_FAILED);
+    	 if (raw == null) throw new ErrorCodeException(PlanErrorCode.LLM_PARSE_FAILED);
         String s = raw.trim();
 
         // 제이슨 백틱 래핑 좌우 제거 : ```json ... ``` 또는 ``` ... ``` 제거
@@ -80,7 +80,7 @@ public class PlanValidator {
         int start = s.indexOf('{');
         int end = s.lastIndexOf('}');
         if (start == -1 || end == -1 || start > end) {
-        	 throw new ErrorCodeException(ErrorCode.PLAN_LLM_PARSE_FAILED);
+        	 throw new ErrorCodeException(PlanErrorCode.LLM_PARSE_FAILED);
         }
         return s.substring(start, end + 1);
     }
