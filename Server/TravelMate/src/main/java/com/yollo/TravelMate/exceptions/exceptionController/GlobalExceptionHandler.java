@@ -1,5 +1,7 @@
 package com.yollo.TravelMate.exceptions.exceptionController;
 
+import java.util.Optional;
+
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -8,12 +10,28 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorResponse;
+import com.yollo.TravelMate.exceptions.errorCodes.ErrorType;
+import com.yollo.TravelMate.exceptions.handler.ErrorCodeHandlers;
+import com.yollo.TravelMate.exceptions.validation.ValidationErrorMapping;
+import com.yollo.TravelMate.exceptions.validation.ValidationErrorMappings;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import io.jsonwebtoken.ExpiredJwtException;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import lombok.RequiredArgsConstructor;
 import io.jsonwebtoken.JwtException;
 
 @RestControllerAdvice
+@RequiredArgsConstructor
 public class GlobalExceptionHandler {
+
+	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+	private final ValidationErrorMappings validationErrorMappings;
+	private final ErrorCodeHandlers errorCodeHandlers;
 
 	/************제공에러 핸들링***************/
 	/*액세스 토큰 만료*/
@@ -64,18 +82,20 @@ public class GlobalExceptionHandler {
 
 	@ExceptionHandler(ErrorCodeException.class)
     public ResponseEntity<ErrorResponse> handleErrorResponseException(ErrorCodeException e){
-        return createErrorResponse(e.getErrorCode());
+        // 코드별 핸들러가 있으면 응답과 로그를 맡긴다. 없으면 기본 응답과 경고 로그.
+        // 로그에 클라이언트가 받는 code를 남겨, 화면의 오류 문구로 서버 로그를 바로 찾게 한다.
+        return errorCodeHandlers.find(e.getErrorCode())
+                .map(handler -> handler.handle(e))
+                .orElseGet(() -> {
+                    log.warn("ErrorCodeException {} ({}): {}", e.getErrorCode().getCode(), e.getErrorCode().getHttpStatus().value(), e.getErrorCode().getMessage());
+                    return createErrorResponse(e.getErrorCode());
+                });
     }
 	/************커스텀 에러******************/
 	
 	
-	private ResponseEntity<ErrorResponse> createErrorResponse(ErrorCode errorCode) {
-        ErrorResponse response = ErrorResponse.builder()
-                .status(errorCode.getHttpStatus().value())
-                .code(errorCode.getCode())
-                .message(errorCode.getMessage())
-                .build();
-        return new ResponseEntity<>(response, errorCode.getHttpStatus());
+	private static ResponseEntity<ErrorResponse> createErrorResponse(ErrorType errorType) {
+        return new ResponseEntity<>(ErrorResponse.of(errorType), errorType.getHttpStatus());
     }
 	
 	
@@ -92,5 +112,31 @@ public class GlobalExceptionHandler {
                 .build();
                 
         return ResponseEntity.badRequest().body(response);
+    }
+
+	// @Validated 컨트롤러의 @RequestParam 검사 실패. 처리하지 않으면 500과 스택 트레이스가 응답에 실린다.
+	// 분야별 검사 애너테이션은 ValidationErrorMapping 구현이 코드와 이유를 정한다. 매핑이 없으면 ERR_BAD_REQUEST.
+	@ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException e) {
+        Optional<ConstraintViolation<?>> violation = e.getConstraintViolations().stream().findFirst();
+        Optional<ValidationErrorMapping> mapping = violation.flatMap(validationErrorMappings::find);
+        if (mapping.isEmpty()) {
+            log.warn("ConstraintViolation ERR_BAD_REQUEST: {}", e.getMessage());
+            return ResponseEntity.badRequest().body(ErrorResponse.builder()
+                    .status(400)
+                    .code("ERR_BAD_REQUEST")
+                    .message(violation.map(ConstraintViolation::getMessage).orElse("요청 값이 올바르지 않습니다."))
+                    .build());
+        }
+
+        ErrorType errorCode = mapping.get().errorCode();
+        String detail = mapping.get().detail(violation.get());
+        log.warn("ConstraintViolation {}: {}", errorCode.getCode(), detail);
+        return ResponseEntity.status(errorCode.getHttpStatus()).body(ErrorResponse.builder()
+                .status(errorCode.getHttpStatus().value())
+                .code(errorCode.getCode())
+                .message(errorCode.getMessage())
+                .detail(detail)
+                .build());
     }
 }

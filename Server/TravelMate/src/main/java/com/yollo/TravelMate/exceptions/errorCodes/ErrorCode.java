@@ -4,8 +4,20 @@ import org.springframework.http.HttpStatus;
 
 import lombok.Getter;
 
+/**
+ * 아직 분야별로 나누지 않은 오류 코드. 이름과 달리 전체 코드 목록이 아니다.
+ *
+ * <p>규칙
+ * <ul>
+ *   <li>새 오류 코드는 여기에 넣지 않는다. 그 분야의 {@code XxxErrorCode}(ErrorType 구현 enum,
+ *       예: domain/route/exception/RouteErrorCode)에 넣는다. 분야 enum이 없으면 새로 만든다.</li>
+ *   <li>기존 코드는 그 분야를 고칠 때 분야 enum으로 옮긴다. 응답 code 값(ERR_*)은 클라이언트와의 약속이라 그대로 둔다.</li>
+ *   <li>모두 옮기면 이 enum을 지운다.</li>
+ *   <li>특별 처리가 필요한 코드는 enum이 아니라 ErrorCodeHandler 구현(@Component)으로 붙인다.</li>
+ * </ul>
+ */
 @Getter
-public enum ErrorCode {
+public enum ErrorCode implements ErrorType {
 
 	/**********ENUM CODE*************/
 	ERR_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "ERR_TOKEN_EXPIRED", "Access token has expired. Please refresh."),
