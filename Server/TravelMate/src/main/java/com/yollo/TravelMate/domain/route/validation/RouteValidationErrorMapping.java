@@ -6,7 +6,8 @@ import java.util.stream.StreamSupport;
 
 import org.springframework.stereotype.Component;
 
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
+import com.yollo.TravelMate.domain.route.exception.RouteErrorCode;
+import com.yollo.TravelMate.exceptions.errorCodes.ErrorType;
 import com.yollo.TravelMate.exceptions.validation.ValidationErrorMapping;
 
 import jakarta.validation.ConstraintViolation;
@@ -15,9 +16,9 @@ import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.metadata.ConstraintDescriptor;
 
-/** 지도 좌표 검사(@Latitude, @Longitude) → ROUTE_INVALID_REQUEST. */
+/** 길찾기 좌표 검사(@Latitude, @Longitude) → RouteErrorCode.INVALID_REQUEST. */
 @Component
-public class MapValidationErrorMapping implements ValidationErrorMapping {
+public class RouteValidationErrorMapping implements ValidationErrorMapping {
 
     @Override
     public Set<Class<? extends Annotation>> annotationTypes() {
@@ -25,8 +26,8 @@ public class MapValidationErrorMapping implements ValidationErrorMapping {
     }
 
     @Override
-    public ErrorCode errorCode() {
-        return ErrorCode.ROUTE_INVALID_REQUEST;
+    public ErrorType errorCode() {
+        return RouteErrorCode.INVALID_REQUEST;
     }
 
     /** 예: "originLatitude=95.0 (허용 -90~90)". 범위는 애너테이션 안의 @DecimalMin/@DecimalMax에서 읽어 한곳에서만 정한다. */

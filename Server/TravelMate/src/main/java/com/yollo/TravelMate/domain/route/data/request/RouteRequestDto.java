@@ -4,8 +4,8 @@ import java.util.List;
 
 import com.yollo.TravelMate.domain.route.data.enums.WalkwayRoutePreference;
 import com.yollo.TravelMate.domain.route.data.internal.GeoPoint;
-import com.yollo.TravelMate.exceptions.cumtom.MapException;
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
+import com.yollo.TravelMate.domain.route.exception.RouteErrorCode;
+import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
 
 import lombok.Builder;
 
@@ -25,11 +25,11 @@ public record RouteRequestDto(
 
     public RouteRequestDto {
         if (origin == null || destination == null) {
-            throw new MapException(ErrorCode.ROUTE_INVALID_REQUEST);
+            throw new ErrorCodeException(RouteErrorCode.INVALID_REQUEST);
         }
         waypoints = waypoints == null ? List.of() : List.copyOf(waypoints);
         if (waypoints.size() > MAX_WAYPOINTS) {
-            throw new MapException(ErrorCode.ROUTE_INVALID_REQUEST);
+            throw new ErrorCodeException(RouteErrorCode.INVALID_REQUEST);
         }
         walkwayPreference = walkwayPreference == null ? WalkwayRoutePreference.BROAD_FIRST : walkwayPreference;
     }

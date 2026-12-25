@@ -11,7 +11,7 @@ import jakarta.validation.ReportAsSingleViolation;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 
-/** 위도(-90~90) 검사. 응답 코드는 MapValidationErrorMapping이 정한다. */
+/** 위도(-90~90) 검사. 응답 코드는 RouteValidationErrorMapping이 정한다. */
 @DecimalMin("-90")
 @DecimalMax("90")
 @ReportAsSingleViolation

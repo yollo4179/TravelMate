@@ -23,5 +23,13 @@ public class ErrorResponse {
 		this.message= message;
 		this.detail = detail;
 	}
+
+	public static ErrorResponse of(ErrorType errorType) {
+		return ErrorResponse.builder()
+				.status(errorType.getHttpStatus().value())
+				.code(errorType.getCode())
+				.message(errorType.getMessage())
+				.build();
+	}
 	
 }

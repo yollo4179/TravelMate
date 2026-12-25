@@ -1,6 +1,6 @@
 package com.yollo.TravelMate.exceptions.cumtom;
 
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
+import com.yollo.TravelMate.exceptions.errorCodes.ErrorType;
 
 import lombok.Getter;
 
@@ -8,9 +8,9 @@ import lombok.Getter;
 public class ErrorCodeException extends RuntimeException{
 
 	
-	private final ErrorCode errorCode ; 
+	private final ErrorType errorCode ; 
 	
-	public ErrorCodeException(ErrorCode errorCode) {
+	public ErrorCodeException(ErrorType errorCode) {
 		super(errorCode.getMessage());
 		this.errorCode = errorCode;
 	}

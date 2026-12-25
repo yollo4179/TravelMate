@@ -33,7 +33,7 @@ import com.yollo.TravelMate.domain.route.data.response.KakaoWalkwayRouteResponse
 import com.yollo.TravelMate.domain.route.service.KakaoTransportService;
 import com.yollo.TravelMate.domain.route.service.KakaoWalkwayService;
 import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
+import com.yollo.TravelMate.domain.route.exception.RouteErrorCode;
 
 class KakaoRouteClientTest {
 
@@ -213,7 +213,7 @@ class KakaoRouteClientTest {
                 .waypoints(List.of(GeoPoint.of(37.1, 127.1)))
                 .build()))
                 .isInstanceOfSatisfying(ErrorCodeException.class,
-                        exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.ROUTE_INVALID_REQUEST));
+                        exception -> assertThat(exception.getErrorCode()).isEqualTo(RouteErrorCode.INVALID_REQUEST));
         server.verify();
     }
 
@@ -227,7 +227,7 @@ class KakaoRouteClientTest {
 
         assertThatThrownBy(() -> client.fetchWalkwayRoute(request()))
                 .isInstanceOfSatisfying(ErrorCodeException.class,
-                        exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.ROUTE_QUOTA_EXCEEDED));
+                        exception -> assertThat(exception.getErrorCode()).isEqualTo(RouteErrorCode.QUOTA_EXCEEDED));
     }
 
     @Test

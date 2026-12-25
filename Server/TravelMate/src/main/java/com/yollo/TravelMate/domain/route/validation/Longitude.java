@@ -11,7 +11,7 @@ import jakarta.validation.ReportAsSingleViolation;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 
-/** 경도(-180~180) 검사. 응답 코드는 MapValidationErrorMapping이 정한다. */
+/** 경도(-180~180) 검사. 응답 코드는 RouteValidationErrorMapping이 정한다. */
 @DecimalMin("-180")
 @DecimalMax("180")
 @ReportAsSingleViolation

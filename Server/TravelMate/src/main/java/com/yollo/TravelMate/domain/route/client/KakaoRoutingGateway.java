@@ -13,8 +13,8 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.UriBuilder;
 
 import com.yollo.TravelMate.domain.route.data.request.RouteRequestDto;
-import com.yollo.TravelMate.exceptions.cumtom.MapException;
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
+import com.yollo.TravelMate.domain.route.exception.RouteErrorCode;
+import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
 
 /**
  * 카카오맵 경로 조회 API(dapi.kakao.com/v2/routing/*) 공통 호출부.
@@ -67,7 +67,7 @@ public class KakaoRoutingGateway {
             Class<T> responseType) {
         if (restApiKey == null || restApiKey.isBlank()) {
             log.error("kakao.rest-api-key가 비어 있어 카카오 길찾기를 호출할 수 없습니다.");
-            throw new MapException(ErrorCode.ROUTE_SERVER_UNAVAILABLE);
+            throw new ErrorCodeException(RouteErrorCode.SERVER_UNAVAILABLE);
         }
 
         try {
@@ -78,7 +78,7 @@ public class KakaoRoutingGateway {
                     .body(responseType);
             if (response == null) {
                 log.error("카카오 길찾기 응답 본문이 비어 있습니다: {}", path);
-                throw new MapException(ErrorCode.ROUTE_SERVER_UNAVAILABLE);
+                throw new ErrorCodeException(RouteErrorCode.SERVER_UNAVAILABLE);
             }
             return response;
 
@@ -86,24 +86,24 @@ public class KakaoRoutingGateway {
             throw translate(path, exception);
         } catch (RestClientException exception) {
             log.error("카카오 길찾기 호출 실패 {}: {}", path, exception.getMessage());
-            throw new MapException(ErrorCode.ROUTE_SERVER_UNAVAILABLE);
+            throw new ErrorCodeException(RouteErrorCode.SERVER_UNAVAILABLE);
         }
     }
 
     // 카카오는 쿼터 초과를 HTTP 400 + 에러 코드 -10으로 알린다. 일반 400과 구분해야 호출자가 재시도를 멈출 수 있다.
-    private static MapException translate(
+    private static ErrorCodeException translate(
             String path,
             HttpClientErrorException exception) {
         String body = exception.getResponseBodyAsString();
         if (body.contains(QUOTA_EXCEEDED_CODE) || body.contains(QUOTA_EXCEEDED_MESSAGE)) {
             log.warn("카카오 길찾기 쿼터 초과: {}", path);
-            return new MapException(ErrorCode.ROUTE_QUOTA_EXCEEDED);
+            return new ErrorCodeException(RouteErrorCode.QUOTA_EXCEEDED);
         }
         if (exception.getStatusCode().value() == 400) {
             log.warn("카카오 길찾기 잘못된 요청 {}: {}", path, body);
-            return new MapException(ErrorCode.ROUTE_INVALID_REQUEST);
+            return new ErrorCodeException(RouteErrorCode.INVALID_REQUEST);
         }
         log.error("카카오 길찾기 HTTP {} {}: {}", exception.getStatusCode().value(), path, body);
-        return new MapException(ErrorCode.ROUTE_SERVER_UNAVAILABLE);
+        return new ErrorCodeException(RouteErrorCode.SERVER_UNAVAILABLE);
     }
 }

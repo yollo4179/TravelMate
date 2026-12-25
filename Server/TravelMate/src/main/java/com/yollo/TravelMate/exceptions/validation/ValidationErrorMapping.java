@@ -3,7 +3,7 @@ package com.yollo.TravelMate.exceptions.validation;
 import java.lang.annotation.Annotation;
 import java.util.Set;
 
-import com.yollo.TravelMate.exceptions.errorCodes.ErrorCode;
+import com.yollo.TravelMate.exceptions.errorCodes.ErrorType;
 
 import jakarta.validation.ConstraintViolation;
 
@@ -16,7 +16,7 @@ public interface ValidationErrorMapping {
     /** 이 매핑이 맡는 검사 애너테이션. 다른 매핑과 겹치면 서버가 뜨지 않는다. */
     Set<Class<? extends Annotation>> annotationTypes();
 
-    ErrorCode errorCode();
+    ErrorType errorCode();
 
     /** 어느 값이 왜 틀렸는지. 응답 detail과 서버 로그에 쓴다. */
     String detail(ConstraintViolation<?> violation);

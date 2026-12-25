@@ -5,7 +5,7 @@ import org.springframework.http.HttpStatus;
 import lombok.Getter;
 
 @Getter
-public enum ErrorCode {
+public enum ErrorCode implements ErrorType {
 
 	/**********ENUM CODE*************/
 	ERR_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "ERR_TOKEN_EXPIRED", "Access token has expired. Please refresh."),
@@ -37,13 +37,9 @@ public enum ErrorCode {
 	PIN_ACTIVITY_LLM_PARSE_FAILED(HttpStatus.UNPROCESSABLE_ENTITY, "ERR_PIN_ACT_001", "AI 응답을 해석할 수 없습니다. 다시 시도해주세요."),
 	PIN_ACTIVITY_EMPTY(HttpStatus.UNPROCESSABLE_ENTITY, "ERR_PIN_ACT_002", "생성된 세부 활동이 없습니다."),
 	PIN_ACTIVITY_PIN_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY, "ERR_PIN_ACT_003", "요청한 핀과 다른 응답이 생성되었습니다. 다시 시도해주세요."),
-	PIN_ACTIVITY_HALLUCINATION_SUSPECTED(HttpStatus.UNPROCESSABLE_ENTITY, "ERR_PIN_ACT_004", "장소 정보가 부족하여 신뢰할 수 있는 세부 활동을 생성하지 못했습니다."),
+	PIN_ACTIVITY_HALLUCINATION_SUSPECTED(HttpStatus.UNPROCESSABLE_ENTITY, "ERR_PIN_ACT_004", "장소 정보가 부족하여 신뢰할 수 있는 세부 활동을 생성하지 못했습니다.");
 	/**********PIN ACTIVITY (극소 계획)*************/
-	/**********ROUTE (길찾기)*************/
-	ROUTE_INVALID_REQUEST(HttpStatus.BAD_REQUEST, "ERR_ROUTE_001", "길찾기 요청 좌표가 올바르지 않습니다."),
-	ROUTE_QUOTA_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "ERR_ROUTE_002", "길찾기 API 사용량을 초과했습니다."),
-	ROUTE_SERVER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "ERR_ROUTE_003", "길찾기 서버에 연결할 수 없습니다.");
-	/**********ROUTE (길찾기)*************/
+	// 길찾기 코드는 domain/route/exception/RouteErrorCode. 분야가 커지면 같은 방식으로 ErrorType 구현 enum을 따로 둔다.
 	
 	
 	
