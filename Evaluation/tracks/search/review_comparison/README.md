@@ -17,5 +17,7 @@ DB_PASSWORD=... bash Evaluation/tracks/search/review_comparison/run.sh <developm
 | `check_final.py` | 위치 해석, 범위 위반, 상위 3곳과 후보의 후기 있는 장소 수, 빠진 적용 전 후보, 1위가 바뀐 기존 질의, 리랭킹 시간을 `checks.json`에 쓴다 |
 | `LocationParseRunTest.java` | **유료.** 위치 질문을 앱과 같은 코드로 나눈다. 결과 파일을 `REVIEW_COMPARISON_PARSES`로 주면 그 답으로 검색한다 |
 | `judge.py`, `summarize_scores.py` | **유료(judge만).** `SCORING.md`의 규칙으로 채점하고 센다. 출력에는 후기 인용이 있어 git이 무시하는 `LocationReview/` 아래에 둔다 |
+| `run.sh reasons`, `RecommendationReasonRunTest.java` | **키를 주면 유료.** 채택한 방식의 상위 3곳으로 앱의 추천 이유 40개를 만든다. 키가 없으면 입력만 만든다. 출력은 `LocationReview/` 아래에 둔다 |
+| `faithfulness.py` | **유료.** `FAITHFULNESS.md`의 규칙으로 추천 이유를 채점한다. `Evaluation/requirements/ragas.txt`가 필요하다 |
 
 위치 질문은 기본으로 LLM 대신 `location-v1.0.0/hand-written-parses.jsonl`(사람이 쓴 정답 형태의 답)을 쓴다. 그래서 여기서 나온 위치 해석 점수에는 **LLM이 말을 나누는 정확도가 들어 있지 않다.**
