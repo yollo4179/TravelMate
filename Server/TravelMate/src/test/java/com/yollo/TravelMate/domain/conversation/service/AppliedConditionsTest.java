@@ -76,6 +76,6 @@ class AppliedConditionsTest {
             Integer radiusMeters,
             Integer walkMinutes
     ) {
-        return new LocationGuide(LocationSearchStatus.OK, new AppliedLocation(type, label, radiusMeters, walkMinutes), List.of(), null);
+        return new LocationGuide(LocationSearchStatus.OK, new AppliedLocation(type, label, radiusMeters, walkMinutes), List.of(), null, null);
     }
 }

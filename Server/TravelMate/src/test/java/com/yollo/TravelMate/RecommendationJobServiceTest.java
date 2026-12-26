@@ -11,6 +11,7 @@ import com.yollo.TravelMate.ai.llm.base.LlmMessage;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
 import com.yollo.TravelMate.ai.llm.base.StructuredOutput;
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationSearchPipeline;
+import com.yollo.TravelMate.domain.conversation.service.KakaoAnchorDetails;
 import com.yollo.TravelMate.domain.place.location.LocationQuery;
 import com.yollo.TravelMate.domain.place.location.LocationQueryParser;
 import com.yollo.TravelMate.domain.place.location.LocationSearchService;
@@ -28,6 +29,7 @@ import com.yollo.TravelMate.domain.conversation.tool.ConversationTool;
 import com.yollo.TravelMate.domain.conversation.tool.ConversationToolRegistry;
 import com.yollo.TravelMate.domain.place.data.internal.Sido;
 import com.yollo.TravelMate.domain.place.data.result.PlaceCoverage;
+import com.yollo.TravelMate.domain.place.repository.PlaceCardRepository;
 import com.yollo.TravelMate.domain.place.service.PlaceCoverageService;
 import com.yollo.TravelMate.domain.plan.data.response.PlanningResponse.JobStatus;
 import org.junit.jupiter.api.BeforeEach;
@@ -172,10 +174,12 @@ class RecommendationJobServiceTest {
         when(parser.execute(any())).thenReturn(new LocationQuery("왕실 가족이 살던 궁",
                 new LocationQuery.Location(LocationType.NONE, null, null), new LocationQuery.Range(null, null, null, null), List.of()));
         var searches = new RecommendationSearch(parser, mock(LocationSearchService.class), evidence,
-                mock(PlaceConversationEvidence.class), mock(ConversationSearchPipeline.class), new ConversationToolRegistry(List.of()));
+                mock(PlaceConversationEvidence.class), mock(ConversationSearchPipeline.class), new ConversationToolRegistry(List.of()),
+                mock(PlaceCardRepository.class), mapper);
         var service = new RecommendationJobService(jobs, searches,
                 new RecommendationAnswer(new RecommendationJudge(lili, mapper), new RecommendationExplainer(lili, mapper),
-                        new ConversationAnswerRenderer(mapper), coverage, mapper), mapper);
+                        new ConversationAnswerRenderer(mapper), coverage, mapper),
+                mock(KakaoAnchorDetails.class), mapper);
         var queued = service.submit("owner", UUID.randomUUID(), request, QUERY);
         assertEquals(ResultType.RECOMMENDATION_JOB, queued.type());
         var result = ArgumentCaptor.forClass(String.class);

@@ -2,6 +2,7 @@ package com.yollo.TravelMate.domain.conversation.pipeline;
 
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -18,6 +19,8 @@ public final class LiliFixedLines {
     public static final String RESOURCE = "classpath:conversation/persona/lili-fixed-lines-v1.json";
 
     public enum Line {
+        // 장소를 찾기 시작할 때. 위치를 아직 적용하지 않아 어디를 찾는지는 말하지 않는다.
+        SEARCH_STARTED,
         JOB_QUEUED,
         JOB_RUNNING,
         JOB_SUCCEEDED,
@@ -30,7 +33,7 @@ public final class LiliFixedLines {
         NO_PLACE_MEETS_CONDITIONS,
         REPLY_UNAVAILABLE,
         PLAN_UNAVAILABLE,
-        // A template: the server fills in the area the user asked for and what the place data holds.
+        // A template: the server fills in the regions the place data holds.
         OUTSIDE_COVERAGE,
         // Templates for a district the app's selected range leaves out: {city}, {selected}, {pinArea}, {radiusKm}.
         OUTSIDE_SELECTED_REGION,
@@ -42,6 +45,7 @@ public final class LiliFixedLines {
         NEED_LOCATION,
         AMBIGUOUS_PLACE,
         PLACE_NOT_FOUND,
+        LOCATION_LOOKUP_FAILED,
         NO_RESULTS,
         UNSUPPORTED_TRAVEL_MODE,
         INVALID_RANGE,
@@ -60,6 +64,7 @@ public final class LiliFixedLines {
             LocationSearchStatus.NEED_LOCATION, Line.NEED_LOCATION,
             LocationSearchStatus.AMBIGUOUS_PLACE, Line.AMBIGUOUS_PLACE,
             LocationSearchStatus.PLACE_NOT_FOUND, Line.PLACE_NOT_FOUND,
+            LocationSearchStatus.LOCATION_LOOKUP_FAILED, Line.LOCATION_LOOKUP_FAILED,
             LocationSearchStatus.NO_RESULTS, Line.NO_RESULTS,
             LocationSearchStatus.UNSUPPORTED_TRAVEL_MODE, Line.UNSUPPORTED_TRAVEL_MODE,
             LocationSearchStatus.INVALID_RANGE, Line.INVALID_RANGE
@@ -71,15 +76,8 @@ public final class LiliFixedLines {
         return Holder.LINES.get(line);
     }
 
-    public static DialogueCut outsideCoverage(
-            String requestedRegion,
-            String coveredRegions,
-            String coveredCategories
-    ) {
-        var template = line(Line.OUTSIDE_COVERAGE);
-        String text = template.text().replace("{requested}", requestedRegion)
-                .replace("{regions}", coveredRegions).replace("{categories}", coveredCategories);
-        return new DialogueCut(text, template.emotion());
+    public static DialogueCut outsideCoverage(List<String> coveredRegions) {
+        return filled(Line.OUTSIDE_COVERAGE, Map.of("regions", String.join("·", coveredRegions)));
     }
 
     /** Fills {name} slots; a slot the line does not use is ignored, and a value never contains another slot. */

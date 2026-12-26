@@ -15,10 +15,11 @@ import lombok.Builder;
  * @param excludePlaceIds 이미 빼기로 한 장소
  * @param currentLocation 앱이 보낸 현재 좌표, 없으면 null
  * @param selectedPlaceId 앱에서 고른 장소, 없으면 null
+ * @param kakaoPlaceId 카카오 후보에서 고른 장소, 없으면 null
  * @param radiusMeters 사용자가 넓히기로 고른 반경, 없으면 null. 말한 범위 대신 쓴다
  * @param resultCount 받을 장소 수
  */
-@Builder
+@Builder(toBuilder = true)
 public record LocationSearchRequest(
         String message,
         String region,
@@ -27,6 +28,7 @@ public record LocationSearchRequest(
         List<Long> excludePlaceIds,
         GeoPoint currentLocation,
         Long selectedPlaceId,
+        String kakaoPlaceId,
         Integer radiusMeters,
         int resultCount
 ) {
@@ -45,7 +47,7 @@ public record LocationSearchRequest(
             GeoPoint currentLocation,
             Long selectedPlaceId
     ) {
-        this(message, region, null, null, List.of(), currentLocation, selectedPlaceId, null, ENOUGH_RESULTS);
+        this(message, region, null, null, List.of(), currentLocation, selectedPlaceId, null, null, ENOUGH_RESULTS);
     }
 
     /** 현재 좌표가 로그에 남지 않게 있는지 여부만 적는다. */

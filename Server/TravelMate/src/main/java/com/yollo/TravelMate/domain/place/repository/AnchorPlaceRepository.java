@@ -92,7 +92,7 @@ public class AnchorPlaceRepository {
     }
 
     /** 띄어쓰기, 대소문자, 전각·반각 차이만 무시한다. place_alias.normalized_alias도 같은 모양으로 저장한다. */
-    private static String normalize(String name) {
+    public static String normalize(String name) {
         return Normalizer.normalize(name, Normalizer.Form.NFKC).replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
     }
 

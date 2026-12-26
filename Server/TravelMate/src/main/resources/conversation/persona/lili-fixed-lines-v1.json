@@ -1,4 +1,8 @@
 {
+  "SEARCH_STARTED": {
+    "text": "잠깐만, 맞는 곳을 찾아볼게!",
+    "emotion": "GUIDING"
+  },
   "JOB_QUEUED": {
     "text": "요청은 잘 들어가 있어. 아직 차례를 기다리는 중이라 조금 있다가 다시 물어봐 줘.",
     "emotion": "GUIDING"
@@ -36,7 +40,7 @@
     "emotion": "CONCERNED"
   },
   "OUTSIDE_COVERAGE": {
-    "text": "{requested} 쪽 장소는 아직 내 자료에 없어. 지금은 {regions} {categories}만 찾을 수 있어.",
+    "text": "아직 {regions}만 추천할 수 있어.",
     "emotion": "CONCERNED"
   },
   "OUTSIDE_SELECTED_REGION": {
@@ -60,11 +64,15 @@
     "emotion": "GUIDING"
   },
   "AMBIGUOUS_PLACE": {
-    "text": "같은 이름이 여러 곳이야. 어디를 말한 거야?",
+    "text": "이 중에 어디를 말한 거야? 하나 골라 줘.",
     "emotion": "THINKING"
   },
   "PLACE_NOT_FOUND": {
     "text": "그 장소는 내 자료에서 못 찾았어. 정확한 이름이나 가까운 구 이름으로 다시 말해 줄래?",
+    "emotion": "CONCERNED"
+  },
+  "LOCATION_LOOKUP_FAILED": {
+    "text": "지금은 그 위치를 확인하지 못했어. 잠시 뒤에 다시 말해 주거나, 가까운 구 이름으로 말해 줄래?",
     "emotion": "CONCERNED"
   },
   "NO_RESULTS": {

@@ -57,7 +57,12 @@ flowchart TD
   - 추천한 장소 가운데 확인하지 못한 조건이 하나라도 있으면 대화 문장은 고정 대사(`PARTLY_CONFIRMED`)를 쓴다. 지역이나 장소 이름이 든 대화 문장도 고정 대사로 바꾼다.
   - 거리와 지역은 LLM이 판정하지 않는다(`AppliedConditions`). 판정에는 사용자의 원래 말을 넣고, 코드가 확인한 내용을 `appliedByServer`로 표시한다. LLM이 그래도 조건으로 적으면 서버가 그 판정을 버린다.
   - 판정을 받지 못하면 검색 결과 상위 3곳을 고정 대사와 함께 보여 주고, 맞다는 말은 하지 않는다.
-- 말로 한 위치는 `RecommendationSearch`가 처리한다. 앱은 `location {current, selectedPlaceId, radiusMeters}`를 이번 요청 본문에만 담고, 응답의 `location {status, applied, choices, widerRadiusMeters}`를 보고 이어서 묻는다.
+- 말로 한 위치는 `RecommendationSearch`가 처리한다. 앱은 `location {current, selectedPlaceId, kakaoPlaceId, radiusMeters}`를 이번 요청 본문에만 담고, 응답의 `location {status, applied, choices, widerRadiusMeters, kakaoAnchor}`를 보고 이어서 묻는다.
+  - 기준 위치의 이름은 장소 DB의 이름과 별칭에서 먼저 찾고, 없으면 카카오 키워드 검색을 그때 부른다(`KakaoAnchorFinder`). 비슷한 이름은 후보로만 보이고 사용자가 골라야 쓴다. 카카오가 실패하거나 서울 밖이면 검색하지 않고 멈춘다.
+  - 카카오에서 온 값은 말한 이름과 장소 ID만 저장한다. 거리와 후보 이름은 앱이 작업 결과를 읽을 때 카카오를 다시 불러 응답에만 채운다(`KakaoAnchorDetails`). Kafka 방식은 요청을 저장하므로 카카오 기준 위치를 쓰지 않는다.
+  - "서울역"처럼 위치만 답하면 위치 분석이 앞 대화를 몰라 놓친다. 그때만 라우터의 검색어로 한 번 더 분석하고, 그래도 놓친 역 이름은 위치로 본다. 전체 지역을 찾는 것은 위치를 말하지 않았거나 "서울에서"처럼 시·도를 말했을 때뿐이다.
+  - 장소를 찾는 갈래의 첫 대사는 `SEARCH_STARTED` 고정 문구다. LiLi의 대사는 위치를 확인하기 전에 쓰여 "서울역 쪽"처럼 틀린 말을 할 수 있어 스트리밍에서도 보내지 않는다(`SearchLineFilter`).
+  - 카드의 소개와 방문 조건은 장소 DB에서 읽어 붙인다(`PlaceCardRepository`). 방문 조건은 공식 자료에 적힌 곳만 `place_visit_conditions`에 출처와 함께 넣는다. LLM 입력에는 들어가지 않는다.
   - 서버는 범위를 스스로 넓히지 않는다. 넓히면 장소가 늘 때만 `widerRadiusMeters`를 주고, 사용자가 고르면 앱이 `radiusMeters`로 다시 보낸다.
   - 현재 좌표는 검색 서버(gRPC)까지만 간다. 로그, 실행 기록, DB, LLM 입력, 외부 URL에는 넣지 않는다(`CurrentLocationPrivacyTest`). 그래서 현재 위치에서 잰 거리는 저장하지 않고 앱이 계산하며, Kafka 전송 방식에서는 현재 위치 검색을 거절한다.
 - 일정 초안 대사는 `dialogue: [{text, emotion}]` 컷 2~4개, 컷당 1~2문장이다. 장소·일정 정보는 카드(`items`/`data`)에 두고 대사에 나열하지 않는다.
@@ -69,7 +74,7 @@ flowchart TD
   설정 키: `travelmate.conversation.modules.routing` (`CONVERSATION_ROUTING_MODULE`, 평가 `EVAL_CONVERSATION_ROUTING_MODULE`).
 - 분기 처리는 `LiliBranchHandler` 구현(`LiliReplyHandler`, `LiliSearchHandler`, `LiliPlanHandler`, `LiliJobHandler`) 중 `supports(branch)`가 맞는 하나다.
 - 추천 작업은 `POST` 대화 턴 안에서 접수되고 `GET /api/v1/recommendation-jobs/{jobId}`로 결과를 받는다. 같은 사용자·멱등 키는 한 작업으로 합쳐진다.
-- 예산 원장은 대화 턴과 같은 case·input hash·request를 이어받고, 배경 작업은 단계별 상한(`maxPlanGenerationCalls`, `maxRecommendationGenerationCalls`)을 따로 둔다. 추천 한 번은 위치 분석 1회, 판정과 설명 2회를 쓴다.
+- 예산 원장은 대화 턴과 같은 case·input hash·request를 이어받고, 배경 작업은 단계별 상한(`maxPlanGenerationCalls`, `maxRecommendationGenerationCalls`)을 따로 둔다. 추천 한 번은 위치 분석 1회(위치만 답했으면 2회), 판정과 설명 2회를 쓴다.
 
 ## 평가
 

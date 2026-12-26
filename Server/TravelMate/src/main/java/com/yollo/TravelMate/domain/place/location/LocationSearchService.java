@@ -3,6 +3,7 @@ package com.yollo.TravelMate.domain.place.location;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.slf4j.Logger;
@@ -36,6 +37,7 @@ public class LocationSearchService {
     /** 도보 시간을 넘긴 장소 대신 다음 순위를 봐야 하므로 검색 서버의 후보를 모두 받는다. */
     private static final int WALK_CANDIDATE_COUNT = 30;
     private static final int MAX_ROUTE_CALLS = 5;
+    private static final Pattern REGION_ENDING = Pattern.compile("(특별시|광역시|시)?\\s*(전체|시내|안)?(에서는|에서|에|의)?$");
 
     private final LocationQueryParser parser;
     private final List<AnchorResolver> anchors;
@@ -60,6 +62,11 @@ public class LocationSearchService {
             log.info("위치 검색 중단: type={}, status={}", query.location().type(), stop.status());
             return LocationSearchResponse.stopped(stop);
         }
+    }
+
+    /** "서울", "서울에서"처럼 추천하는 시·도 전체를 말했는지. "서울역"은 아니다. */
+    public boolean isWholeRegion(String spoken) {
+        return spoken != null && !legalDistricts.findCodes(REGION_ENDING.matcher(spoken.strip()).replaceFirst(""), null).isEmpty();
     }
 
     private LocationSearchResponse find(
@@ -93,7 +100,8 @@ public class LocationSearchService {
                 candidateCount,
                 results,
                 List.of(),
-                range == null || results.size() >= LocationSearchRequest.ENOUGH_RESULTS ? null : expansion(anchor, range, districtCodes, excluded)
+                range == null || results.size() >= LocationSearchRequest.ENOUGH_RESULTS ? null : expansion(anchor, range, districtCodes, excluded),
+                anchor.kakaoAnchor()
         );
     }
 

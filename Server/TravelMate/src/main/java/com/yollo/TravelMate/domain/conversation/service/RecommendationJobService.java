@@ -11,6 +11,7 @@ import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ResultType;
+import com.yollo.TravelMate.domain.conversation.data.LocationGuide;
 import com.yollo.TravelMate.domain.conversation.data.RecommendationJobResponse;
 import com.yollo.TravelMate.domain.conversation.repository.RecommendationJobRepository;
 import com.yollo.TravelMate.domain.conversation.tool.ConversationTool;
@@ -31,6 +32,7 @@ public class RecommendationJobService {
     private final RecommendationJobRepository jobs;
     private final RecommendationSearch searches;
     private final RecommendationAnswer answers;
+    private final KakaoAnchorDetails kakaoDetails;
     private final ObjectMapper mapper;
     private final ExecutorService executor = new ThreadPoolExecutor(
             WORKERS,
@@ -77,7 +79,8 @@ public class RecommendationJobService {
     }
 
     public RecommendationJobResponse get(UUID jobId, String userUid) {
-        return jobs.get(jobId, userUid).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var job = jobs.get(jobId, userUid).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return job.withResult(kakaoDetails.fill(job.result()));
     }
 
     private void run(
@@ -126,7 +129,7 @@ public class RecommendationJobService {
                 query,
                 found.prepared(),
                 AppliedConditions.of(request.searchContext(), found.location()),
-                selected -> preview(jobId, selected)
+                selected -> preview(jobId, selected, found.location())
         );
         return found.location() == null ? response : answers.located(response, found.location());
     }
@@ -134,12 +137,13 @@ public class RecommendationJobService {
     // 판정을 통과한 장소는 정해졌고 설명은 말만 더하므로, 카드는 설명을 기다리지 않는다.
     private void preview(
             UUID jobId,
-            ConversationTool.Result found
+            ConversationTool.Result found,
+            LocationGuide location
     ) {
         if (found == null) return;
         var cards = ConversationResponse.itemsOf(found.type(), found.publicData());
         if (cards.isEmpty()) return;
-        jobs.preview(jobId, mapper.valueToTree(new RecommendationJobResponse.Preview(found.type(), cards)).toString());
+        jobs.preview(jobId, mapper.valueToTree(new RecommendationJobResponse.Preview(found.type(), cards, location)).toString());
     }
 
     private ConversationTool.Result result(RecommendationJobResponse job) {

@@ -38,7 +38,9 @@ public final class LocationQuestionSearch {
         var places = new AnchorPlaceRepository(jdbc);
         return new LocationSearchService(
                 new LocationQueryParser(llm, new ObjectMapper(), new DefaultResourceLoader()),
-                List.of(new CurrentLocationResolver(PlaceSearchTransport.Kind.GRPC), new NamedPlaceResolver(places),
+                List.of(new CurrentLocationResolver(PlaceSearchTransport.Kind.GRPC), 
+                        // 평가 질문의 기준 위치는 모두 장소 DB에 있다.
+                        new NamedPlaceResolver(places, mock(KakaoAnchorFinder.class), PlaceSearchTransport.Kind.GRPC),
                         new SelectedPlaceResolver(places), new AdminAreaResolver(), new NoLocationResolver()),
                 new LocationRangePolicy(500, 1000, 2000, List.of(500, 1000, 2000, 3000)),
                 places,

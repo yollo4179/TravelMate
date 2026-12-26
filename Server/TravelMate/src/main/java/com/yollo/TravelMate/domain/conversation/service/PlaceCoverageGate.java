@@ -47,8 +47,7 @@ public class PlaceCoverageGate implements LiliDecisionGate {
         var covered = event.putArray("coveredRegions");
         current.regionLabels().forEach(covered::add);
         ObservationContext.record(ObservationContext.Event.COVERAGE, event);
-        var line = LiliFixedLines.outsideCoverage(region.label(), String.join("·", current.regionLabels()),
-                String.join("·", current.categories()));
+        var line = LiliFixedLines.outsideCoverage(current.regionLabels());
         return renderer.dialogue(null, decision.intent(), List.of(), List.of(line), List.of(), Termination.COMPLETED, 1, List.of());
     }
 }

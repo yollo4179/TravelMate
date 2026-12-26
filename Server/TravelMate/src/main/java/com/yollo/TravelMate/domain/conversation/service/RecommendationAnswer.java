@@ -24,6 +24,7 @@ import com.yollo.TravelMate.domain.conversation.data.PlaceNote;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.JudgedPlace;
 import com.yollo.TravelMate.domain.conversation.tool.ConversationTool;
+import com.yollo.TravelMate.domain.place.location.LocationSearchStatus;
 import com.yollo.TravelMate.domain.place.service.PlaceCoverageService;
 
 import lombok.RequiredArgsConstructor;
@@ -90,11 +91,16 @@ public class RecommendationAnswer {
 
     /** 위치 때문에 찾지 못했거나 범위 안에 장소가 없을 때. LLM을 부르지 않는다. */
     public ConversationResponse withoutPlaces(LocationGuide guide) {
-        var cut = guide.widerRadiusMeters() == null
-                ? LiliFixedLines.line(guide.status())
-                : widen(LiliFixedLines.Line.NO_RESULTS_WIDEN, guide);
+        var cut = withoutPlacesLine(guide);
         return renderer.dialogue(null, ConversationIntent.RECOMMENDATION, List.of(), List.of(cut), List.of(),
                 Termination.COMPLETED, 0, List.of()).toBuilder().location(guide).build();
+    }
+
+    private DialogueCut withoutPlacesLine(LocationGuide guide) {
+        if (guide.status() == LocationSearchStatus.OUTSIDE_COVERAGE) return LiliFixedLines.outsideCoverage(coverage.current().regionLabels());
+        return guide.widerRadiusMeters() == null
+                ? LiliFixedLines.line(guide.status())
+                : widen(LiliFixedLines.Line.NO_RESULTS_WIDEN, guide);
     }
 
     private static DialogueCut widen(

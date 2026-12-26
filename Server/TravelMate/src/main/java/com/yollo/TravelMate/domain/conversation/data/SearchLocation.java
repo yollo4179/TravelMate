@@ -3,6 +3,7 @@ package com.yollo.TravelMate.domain.conversation.data;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.yollo.TravelMate.domain.route.data.internal.GeoPoint;
 
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 
 /**
@@ -10,15 +11,17 @@ import jakarta.validation.constraints.Positive;
  *
  * @param current 현재 좌표. "내 근처"처럼 필요할 때만 온다
  * @param selectedPlaceId 사용자가 카드나 후보에서 고른 장소
+ * @param kakaoPlaceId 사용자가 카카오 후보에서 고른 장소
  * @param radiusMeters 사용자가 넓히기로 고른 반경
  */
 public record SearchLocation(
         @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) Position current,
         @Positive Long selectedPlaceId,
+        @Pattern(regexp = "\\d{1,20}") String kakaoPlaceId,
         @Positive Integer radiusMeters
 ) {
 
-    public static final SearchLocation NONE = new SearchLocation(null, null, null);
+    public static final SearchLocation NONE = new SearchLocation(null, null, null, null);
 
     /** 검사 애너테이션은 거절한 값을 로그에 적으므로 쓰지 않고, 값이 없는 오류로 생성자에서 거절한다. */
     public record Position(

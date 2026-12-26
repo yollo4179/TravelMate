@@ -3,6 +3,7 @@ package com.yollo.TravelMate.domain.conversation.data;
 import java.text.DecimalFormat;
 import java.util.List;
 
+import com.yollo.TravelMate.domain.place.location.KakaoAnchor;
 import com.yollo.TravelMate.domain.place.location.LocationSearchResponse;
 import com.yollo.TravelMate.domain.place.location.LocationSearchResponse.AppliedLocation;
 import com.yollo.TravelMate.domain.place.location.LocationSearchResponse.PlaceChoice;
@@ -13,13 +14,15 @@ import com.yollo.TravelMate.domain.place.location.LocationSearchStatus;
  *
  * @param applied 실제로 적용한 기준과 범위. 검색하지 않고 끝나면 null
  * @param choices 같은 이름이 여럿일 때 고를 장소
+ * @param kakaoAnchor 기준 위치를 카카오에서 찾았을 때만 있다. 거리와 후보는 앱이 결과를 읽을 때 다시 찾아 채운다
  * @param widerRadiusMeters 장소가 부족할 때 제안하는 반경. 사용자가 고르기 전에는 넓히지 않는다
  */
 public record LocationGuide(
         LocationSearchStatus status,
         AppliedLocation applied,
         List<PlaceChoice> choices,
-        Integer widerRadiusMeters
+        Integer widerRadiusMeters,
+        KakaoAnchor kakaoAnchor
 ) {
 
     public LocationGuide {
@@ -34,7 +37,8 @@ public record LocationGuide(
                 response.status(),
                 response.appliedLocation(),
                 response.ambiguousPlaces(),
-                useful ? wider.radiusMeters() : null
+                useful ? wider.radiusMeters() : null,
+                response.kakaoAnchor()
         );
     }
 

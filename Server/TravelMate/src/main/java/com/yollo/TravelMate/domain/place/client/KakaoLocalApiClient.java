@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.RequestEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -22,13 +23,23 @@ import java.util.List;
 @Service
 public class KakaoLocalApiClient {
 
+    private static final int CONNECT_TIMEOUT_MILLIS = 2_000;
+    private static final int READ_TIMEOUT_MILLIS = 3_000;
+
     private final RestClient restClient;
+    private final String kakaoRestApiKey;
 
-    @Value("${kakao.rest-api-key}")
-    private String kakaoRestApiKey;
-
-    public KakaoLocalApiClient(RestClient.Builder builder) {
-        this.restClient = builder.baseUrl("https://dapi.kakao.com").build();
+    public KakaoLocalApiClient(
+            RestClient.Builder builder,
+            @Value("${kakao.local.base-url:https://dapi.kakao.com}") String baseUrl,
+            @Value("${kakao.rest-api-key:}") String kakaoRestApiKey
+    ) {
+        // 카카오가 늦으면 대화가 끝없이 기다리지 않고 다시 말해 달라고 할 수 있게 한다.
+        var requests = new SimpleClientHttpRequestFactory();
+        requests.setConnectTimeout(CONNECT_TIMEOUT_MILLIS);
+        requests.setReadTimeout(READ_TIMEOUT_MILLIS);
+        this.restClient = builder.baseUrl(baseUrl).requestFactory(requests).build();
+        this.kakaoRestApiKey = kakaoRestApiKey;
     }
 
     /**
@@ -39,9 +50,9 @@ public class KakaoLocalApiClient {
     	KakaoLocalExternalDto response = restClient.get()
                 .uri(uriBuilder -> uriBuilder
                         .path("/v2/local/search/keyword.json")
-                        .queryParam("query", keyword)
+                        .queryParam("query", "{keyword}")
                         .queryParam("size", 15)
-                        .build())
+                        .build(keyword))
                 .header(HttpHeaders.AUTHORIZATION, "KakaoAK " + kakaoRestApiKey)
                 .retrieve()
                 .body(KakaoLocalExternalDto.class);

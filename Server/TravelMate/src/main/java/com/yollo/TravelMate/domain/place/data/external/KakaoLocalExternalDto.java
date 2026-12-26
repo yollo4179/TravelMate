@@ -95,7 +95,8 @@ public class KakaoLocalExternalDto {
                         doc.getPlaceName(),
                         Double.parseDouble(doc.getY()), // y = 위도
                         Double.parseDouble(doc.getX()), // x = 경도
-                        doc.getRoadAddressName() != null ? doc.getRoadAddressName() : doc.getAddressName(),
+                        // 도로명 주소가 없는 곳은 null이 아니라 빈 문자열로 온다.
+                        doc.getRoadAddressName() != null && !doc.getRoadAddressName().isBlank() ? doc.getRoadAddressName() : doc.getAddressName(),
                         doc.getCategoryName(),
                         doc.getId()
                 ))

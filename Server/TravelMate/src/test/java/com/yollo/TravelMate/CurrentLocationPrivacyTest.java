@@ -70,7 +70,7 @@ import io.grpc.stub.StreamObserver;
 
 /**
  * 서버를 실제로 띄워 현재 좌표가 든 요청을 HTTP로 보낸 뒤, 로그·DB·LLM 입력을 모두 검색해 그 좌표가 없는지 확인한다.
- * LLM과 검색 서버는 이 테스트가 연 로컬 서버라 유료 호출이 없다. PLACE_TEST_JDBC_URL(사용자·비밀번호 포함)이 있을 때만 돈다.
+ * 카카오가 준 좌표·주소·지점 이름도 같은 방법으로 찾는다. LLM, 카카오와 검색 서버는 이 테스트가 연 로컬 서버라 유료 호출이 없다. PLACE_TEST_JDBC_URL(사용자·비밀번호 포함)이 있을 때만 돈다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ExtendWith(OutputCaptureExtension.class)
@@ -83,6 +83,13 @@ class CurrentLocationPrivacyTest {
     private static final double LONGITUDE = 127.1893123;
     // 반올림하거나 잘라서 남긴 좌표도 찾도록 소수점 넷째 자리까지만 찾는다.
     private static final List<String> TRACES = List.of("37.4711", "37.4712", "127.1893");
+    private static final double KAKAO_LATITUDE = 37.4733987;
+    private static final double KAKAO_LONGITUDE = 127.1993123;
+    private static final List<String> KAKAO_TRACES = List.of("37.4733", "37.4734", "127.1993", "시험비밀로", "비밀지점", "교통비밀분류");
+    private static final Map<String, String> KAKAO_ANSWERS = Map.of(
+            "시험역", kakaoPlaces(kakaoPlace("9001", "시험역", KAKAO_LATITUDE)),
+            "시험카페", kakaoPlaces(kakaoPlace("9002", "시험카페 비밀지점A", KAKAO_LATITUDE), kakaoPlace("9003", "시험카페 비밀지점B", KAKAO_LATITUDE + 0.01))
+    );
     private static final List<String> TURN_PATHS = List.of("/api/v1/conversation/turns", "/api/v1/conversation/turns/stream");
     private static final Pattern CREDENTIALS = Pattern.compile("[?&]user=([^&]+)&password=([^&]+)");
     private static final Duration JOB_TIMEOUT = Duration.ofSeconds(30);
@@ -102,6 +109,7 @@ class CurrentLocationPrivacyTest {
     );
 
     private static final List<String> llmInputs = new CopyOnWriteArrayList<>();
+    private static final List<String> kakaoRequests = new CopyOnWriteArrayList<>();
     private static final List<Coordinate> searchedCenters = new CopyOnWriteArrayList<>();
     private static HttpServer llmServer;
     private static Server searchServer;
@@ -117,6 +125,7 @@ class CurrentLocationPrivacyTest {
         observations = Files.createTempDirectory("location-privacy");
         llmServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         llmServer.createContext("/", CurrentLocationPrivacyTest::answer);
+        llmServer.createContext("/v2/local/search/keyword.json", CurrentLocationPrivacyTest::answerKakao);
         llmServer.start();
         searchServer = ServerBuilder.forPort(0).addService(new NearbySearch()).build().start();
         String jdbcUrl = System.getenv("PLACE_TEST_JDBC_URL");
@@ -134,6 +143,8 @@ class CurrentLocationPrivacyTest {
                 Map.entry("llm.provider", "OPENAI"),
                 Map.entry("openai.base-url", "http://127.0.0.1:" + llmServer.getAddress().getPort()),
                 Map.entry("openai.api-key", "test-key"),
+                Map.entry("kakao.local.base-url", "http://127.0.0.1:" + llmServer.getAddress().getPort()),
+                Map.entry("kakao.rest-api-key", "test-kakao-key"),
                 Map.entry("openai.model", "gpt-mock"),
                 Map.entry("openai.limits-model", "gpt-mock"),
                 Map.entry("openai.limits-source", "MOCK limits"),
@@ -152,6 +163,7 @@ class CurrentLocationPrivacyTest {
     @BeforeEach
     void addUser() {
         llmInputs.clear();
+        kakaoRequests.clear();
         searchedCenters.clear();
         assertThat(rowsWithCoordinates()).as("시험 좌표가 처음부터 DB에 없어야 검색 결과를 믿을 수 있다").isEmpty();
         jdbc.update("INSERT INTO users (uid, user_id, email, nickname, role, status, provider) VALUES (?, ?, ?, ?, 'USER', 'ACTIVE', 'LOCAL')",
@@ -185,6 +197,44 @@ class CurrentLocationPrivacyTest {
         assertNowhere(output, accepted.getBody() + job);
         // 거리를 여러 개 저장하면 좌표를 되짚을 수 있다.
         assertThat(job.path("items").get(0).has("distanceMeters")).isFalse();
+    }
+
+    /** 현재 좌표를 함께 보내도 카카오에는 말한 이름만 가고, 카카오가 준 값은 앱에 돌려줄 때만 쓴다. */
+    @ParameterizedTest
+    @FieldSource("TURN_PATHS")
+    void whatKakaoReturnsIsUsedOnlyWithinTheRequest(
+            String path,
+            CapturedOutput output
+    ) throws Exception {
+        send(path, "시험역 근처 조용한 곳", "{\"current\": {\"latitude\": %s, \"longitude\": %s}}".formatted(LATITUDE, LONGITUDE));
+        JsonNode job = finishedJob();
+
+        assertThat(searchedCenters).containsExactly(Coordinate.newBuilder().setLat(KAKAO_LATITUDE).setLon(KAKAO_LONGITUDE).build());
+        assertThat(job.path("location").path("kakaoAnchor").path("placeId").asText()).isEqualTo("9001");
+        // 약 0.7km 떨어진 시험 장소. 거리는 응답에만 있고 저장된 결과에는 없다.
+        assertThat(job.path("items").get(0).path("distanceMeters").asInt()).isBetween(500, 1000);
+        assertThat(storedResult()).contains("kakaoAnchor").doesNotContain("distanceMeters");
+        assertThat(kakaoRequests).isNotEmpty().allSatisfy(request -> assertThat(request).isEqualTo("query=시험역&size=15"));
+        assertNowhere(output, job.toString());
+        assertKakaoNowhere(output);
+        assertThat(job.toString()).doesNotContain("37.4733", "127.1993", "시험비밀로");
+    }
+
+    @Test
+    void kakaoChoicesAreShownButNotStoredAndTheChosenIdIsEnoughToContinue(CapturedOutput output) throws Exception {
+        send(TURN_PATHS.get(0), "시험카페 근처 조용한 곳", "{}");
+        JsonNode location = finishedJob().path("location");
+
+        assertThat(location.path("status").asText()).isEqualTo("AMBIGUOUS_PLACE");
+        assertThat(location.path("choices").findValuesAsText("name")).containsExactly("시험카페 비밀지점A", "시험카페 비밀지점B");
+        assertThat(searchedCenters).isEmpty();
+        assertKakaoNowhere(output);
+
+        jdbc.update("DELETE FROM recommendation_jobs WHERE user_uid = ?", userUid);
+        send(TURN_PATHS.get(0), "시험카페 근처 조용한 곳", "{\"kakaoPlaceId\": \"9002\"}");
+        assertThat(finishedJob().path("location").path("applied").path("label").asText()).isEqualTo("시험카페");
+        assertThat(searchedCenters).hasSize(1);
+        assertKakaoNowhere(output);
     }
 
     static Stream<Arguments> rejectedPositions() {
@@ -251,9 +301,27 @@ class CurrentLocationPrivacyTest {
         });
     }
 
-    /** 좌표가 든 행이 있는 표. 표 이름을 적어 두지 않고 모두 찾아, 나중에 생긴 표도 검사한다. */
+    private void assertKakaoNowhere(CapturedOutput output) throws IOException {
+        String observed = Files.readString(observations.resolve("execution.jsonl"));
+        assertSoftly(softly -> {
+            softly.assertThat(output.getAll()).as("서버 로그").doesNotContain(KAKAO_TRACES);
+            softly.assertThat(observed).as("실행 기록 파일").doesNotContain(KAKAO_TRACES);
+            softly.assertThat(rowsWith(KAKAO_TRACES)).as("DB의 모든 표").isEmpty();
+            softly.assertThat(String.join("\n", llmInputs)).as("LLM 입력").doesNotContain(KAKAO_TRACES);
+        });
+    }
+
+    private String storedResult() {
+        return jdbc.queryForObject("SELECT result_payload::text FROM recommendation_jobs WHERE user_uid = ?", String.class, userUid);
+    }
+
     private List<String> rowsWithCoordinates() {
-        String anyTrace = "(" + String.join("|", TRACES).replace(".", "\\.") + ")";
+        return rowsWith(TRACES);
+    }
+
+    /** 좌표가 든 행이 있는 표. 표 이름을 적어 두지 않고 모두 찾아, 나중에 생긴 표도 검사한다. */
+    private List<String> rowsWith(List<String> traces) {
+        String anyTrace = "(" + String.join("|", traces).replace(".", "\\.") + ")";
         return jdbc.queryForList("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'",
                         String.class).stream()
                 .filter(table -> Boolean.TRUE.equals(jdbc.queryForObject(
@@ -265,7 +333,15 @@ class CurrentLocationPrivacyTest {
             String path,
             String position
     ) {
-        String body = "{\"message\": \"내 근처에서 걸어서 10분 안에 조용히 쉴 곳\", \"location\": {\"current\": %s}}".formatted(position);
+        return send(path, "내 근처에서 걸어서 10분 안에 조용히 쉴 곳", "{\"current\": %s}".formatted(position));
+    }
+
+    private ResponseEntity<String> send(
+            String path,
+            String message,
+            String location
+    ) {
+        String body = "{\"message\": \"%s\", \"location\": %s}".formatted(message, location);
         HttpHeaders headers = authorized();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set("Idempotency-Key", UUID.randomUUID().toString());
@@ -298,7 +374,7 @@ class CurrentLocationPrivacyTest {
         response.putObject("usage").put("input_tokens", 10).put("output_tokens", 10);
         response.putArray("output").addObject().put("type", "message").putArray("content").addObject()
                 .put("type", "output_text")
-                .put("text", ANSWERS.get(MAPPER.readTree(input).path("text").path("format").path("name").asText()));
+                .put("text", llmAnswer(input, MAPPER.readTree(input).path("text").path("format").path("name").asText()));
         boolean streamed = MAPPER.readTree(input).path("stream").asBoolean();
         String reply = streamed
                 ? "data: " + MAPPER.createObjectNode().put("type", "response.completed").set("response", response) + "\n\n"
@@ -309,6 +385,42 @@ class CurrentLocationPrivacyTest {
         try (var stream = exchange.getResponseBody()) {
             stream.write(bytes);
         }
+    }
+
+    private static String llmAnswer(
+            String input,
+            String contract
+    ) {
+        var named = Pattern.compile("(시험역|시험카페) 근처").matcher(input);
+        if (!contract.equals("location_query_v1") || !named.find()) return ANSWERS.get(contract);
+        return """
+                {"semantic_query":"조용히 쉴 곳","location":{"type":"NAMED_PLACE","name":"%s","city":null},
+                 "range":{"distance_meters":null,"walk_minutes":null,"travel_mode":null,"phrase":null},"exclude_place_names":[]}""".formatted(named.group(1));
+    }
+
+    private static void answerKakao(HttpExchange exchange) throws IOException {
+        kakaoRequests.add(exchange.getRequestURI().getQuery());
+        String name = exchange.getRequestURI().getQuery().replaceAll("query=([^&]+).*", "$1");
+        byte[] bytes = KAKAO_ANSWERS.get(name).getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", MediaType.APPLICATION_JSON_VALUE);
+        exchange.sendResponseHeaders(HttpStatus.OK.value(), bytes.length);
+        try (var stream = exchange.getResponseBody()) {
+            stream.write(bytes);
+        }
+    }
+
+    private static String kakaoPlaces(String... places) {
+        return "{\"documents\": [" + String.join(",", places) + "]}";
+    }
+
+    private static String kakaoPlace(
+            String id,
+            String name,
+            double latitude
+    ) {
+        return """
+                {"id":"%s","place_name":"%s","category_name":"교통비밀분류","x":"%s","y":"%s",
+                 "address_name":"서울 용산구 시험비밀로 7","road_address_name":""}""".formatted(id, name, KAKAO_LONGITUDE, latitude);
     }
 
     /** 개발 실행에서 devtools가 켜는 기본값. devtools처럼 가장 낮은 순위로 넣어 application.properties가 이기는지 본다. */

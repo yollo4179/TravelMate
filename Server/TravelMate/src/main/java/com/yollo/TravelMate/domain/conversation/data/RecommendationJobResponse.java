@@ -25,9 +25,14 @@ public record RecommendationJobResponse(
         return STATUS_PATH + jobId;
     }
 
+    public RecommendationJobResponse withResult(JsonNode filled) {
+        return new RecommendationJobResponse(jobId, status, statusUrl, filled, preview, errorMessage);
+    }
+
     /** The cards in the same shape as ConversationResponse.items, without any of LiLi's words. */
     public record Preview(
             ResultType type,
-            List<JsonNode> items
+            List<JsonNode> items,
+            LocationGuide location
     ) {}
 }

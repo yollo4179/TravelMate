@@ -33,6 +33,8 @@ import com.yollo.TravelMate.domain.place.client.PlaceSemanticSearchClient;
 import com.yollo.TravelMate.domain.place.data.internal.AnchorPlace;
 import com.yollo.TravelMate.domain.place.data.result.PlaceResult;
 import com.yollo.TravelMate.domain.place.data.result.PlaceSemanticSearchResult;
+import com.yollo.TravelMate.domain.place.location.KakaoAnchorFinder.Candidate;
+import com.yollo.TravelMate.domain.place.location.KakaoAnchorFinder.Found;
 import com.yollo.TravelMate.domain.place.location.LocationSearchResponse.Expansion;
 import com.yollo.TravelMate.domain.place.location.LocationSearchResponse.PlaceChoice;
 import com.yollo.TravelMate.domain.place.repository.AnchorPlaceRepository;
@@ -47,6 +49,7 @@ class LocationSearchServiceTest {
     private static final String REGION = "서울";
     private static final GeoPoint HERE = GeoPoint.of(37.5663, 126.9779);
     private static final double METERS_PER_LATITUDE_DEGREE = 111_195;
+    private static final Candidate STATION = new Candidate("11", "시험역 1호선", "중", GeoPoint.of(37.51, 127.01));
     private static final AnchorPlace PALACE = new AnchorPlace(7, "시험궁", "종로", 37.5789, 126.9964);
 
     private final ObjectMapper mapper = new ObjectMapper();
@@ -55,6 +58,7 @@ class LocationSearchServiceTest {
     private final LegalDistrictRepository legalDistricts = mock(LegalDistrictRepository.class);
     private final PlaceSemanticSearchClient searchClient = mock(PlaceSemanticSearchClient.class);
     private final WalkTimeClient walkTimes = mock(WalkTimeClient.class);
+    private final KakaoAnchorFinder kakao = mock(KakaoAnchorFinder.class);
     private final LocationSearchService service = service(PlaceSearchTransport.Kind.GRPC);
 
     @BeforeEach
@@ -136,6 +140,7 @@ class LocationSearchServiceTest {
 
     @Test
     void 없는_이름은_비슷한_장소로_바꾸지_않는다() {
+        when(kakao.find(any(), any())).thenThrow(new LocationSearchStoppedException(LocationSearchStatus.PLACE_NOT_FOUND));
         spoken("NAMED_PLACE", "없는 곳", null, null, null, null, null);
 
         assertThat(service.execute(request(null, null)).status()).isEqualTo(LocationSearchStatus.PLACE_NOT_FOUND);
@@ -284,6 +289,60 @@ class LocationSearchServiceTest {
     }
 
     @Test
+    void 장소_DB에_있으면_카카오를_부르지_않는다() {
+        when(places.findByName("시험궁")).thenReturn(List.of(PALACE));
+        spoken("NAMED_PLACE", "시험궁", null, null, null, null, null);
+
+        assertThat(service.execute(request(null, null)).kakaoAnchor()).isNull();
+        verifyNoInteractions(kakao);
+    }
+
+    @Test
+    void 카카오에서_찾은_곳은_저장할_수_있는_이름과_ID만_응답에_싣는다() {
+        when(kakao.find("시험역", null)).thenReturn(new Found(List.of(STATION), true));
+        spoken("NAMED_PLACE", "시험역", null, null, null, null, null);
+
+        LocationSearchResponse response = service.execute(request(null, null));
+
+        assertThat(searchedCenter()).isEqualTo(new PlanContext.Coordinate(37.51, 127.01));
+        assertThat(response.kakaoAnchor()).isEqualTo(new KakaoAnchor("시험역", null, "11"));
+        assertThat(response.appliedLocation().label()).isEqualTo("시험역");
+    }
+
+    @Test
+    void 카카오_후보가_여럿이거나_이름이_비슷할_뿐이면_고른_ID가_있어야_검색한다() {
+        when(kakao.find("시험역", null)).thenReturn(new Found(List.of(STATION), false));
+        spoken("NAMED_PLACE", "시험역", null, null, null, null, null);
+
+        LocationSearchResponse ambiguous = service.execute(request(null, null));
+
+        assertThat(ambiguous.status()).isEqualTo(LocationSearchStatus.AMBIGUOUS_PLACE);
+        assertThat(ambiguous.kakaoAnchor()).isEqualTo(new KakaoAnchor("시험역", null, null));
+        verifyNoInteractions(searchClient);
+
+        assertThat(service.execute(request(null, null).toBuilder().kakaoPlaceId("11").build()).kakaoAnchor().placeId()).isEqualTo("11");
+    }
+
+    @Test
+    void Kafka_방식은_요청을_저장하므로_카카오_좌표를_쓰지_않는다() {
+        spoken("NAMED_PLACE", "시험역", null, null, null, null, null);
+
+        assertThat(service(PlaceSearchTransport.Kind.KAFKA).execute(request(null, null)).status())
+                .isEqualTo(LocationSearchStatus.LOCATION_LOOKUP_FAILED);
+        verifyNoInteractions(kakao, searchClient);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"서울, true", "서울에서, true", "서울시, true", "서울특별시, true", "서울 전체에서, true", "서울역, false", "서울숲, false", "남산, false"})
+    void 시도_전체를_말한_것과_역_이름을_가른다(
+            String spoken,
+            boolean expected
+    ) {
+        when(legalDistricts.findCodes(any(), any())).thenAnswer(call -> REGION.equals(call.getArgument(0)) ? List.of("11110") : List.of());
+        assertThat(service.isWholeRegion(spoken)).isEqualTo(expected);
+    }
+
+    @Test
     void Kafka_방식에서는_현재_위치를_보내지_않는다() {
         spoken("CURRENT_LOCATION", null, null, null, null, null, null);
 
@@ -295,7 +354,7 @@ class LocationSearchServiceTest {
     private LocationSearchService service(PlaceSearchTransport.Kind transport) {
         return new LocationSearchService(
                 new LocationQueryParser(llm, mapper, new DefaultResourceLoader()),
-                List.of(new CurrentLocationResolver(transport), new NamedPlaceResolver(places), new SelectedPlaceResolver(places),
+                List.of(new CurrentLocationResolver(transport), new NamedPlaceResolver(places, kakao, transport), new SelectedPlaceResolver(places),
                         new AdminAreaResolver(), new NoLocationResolver()),
                 new LocationRangePolicy(500, 1000, 2000, List.of(500, 1000, 2000, 3000)),
                 places,
