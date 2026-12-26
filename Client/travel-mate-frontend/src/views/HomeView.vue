@@ -20,12 +20,12 @@ import {
   searchLocation,
   locationChoices,
   appliedLabel,
-  placeDistance,
 } from '@/conversation/contracts'
 import { TurnMilestone, startTurn, reached } from '@/conversation/turnTiming'
 import { EmotionAssets, EmotionTags } from '@/conversation/character'
 import { conversationTurnStream, conversationOptions, recommendationJob } from '@/conversation/service'
 import { currentPosition, PositionFailure } from '@/conversation/currentPosition'
+import PlaceCard from '@/conversation/PlaceCard.vue'
 import RangeMap from '@/conversation/RangeMap.vue'
 import KakaoRangeMap from '@/conversation/KakaoRangeMap.vue'
 import {
@@ -84,6 +84,8 @@ const shown = ref(null)
 const conversationId = crypto.randomUUID()
 // "여기"라고 말할 때 기준이 되는, 카드에서 고른 장소.
 const selectedPlace = ref(null)
+// 카카오에서 찾은 기준 위치의 장소 ID. 같은 이름을 다시 말하면 그곳으로 이어서 찾는다.
+let kakaoPlaceId = null
 // 현재 좌표는 이 화면의 메모리에만 둔다. 저장소에 쓰거나 지도 핀으로 옮기지 않는다.
 const here = ref(null)
 // 선택지를 골랐을 때 다시 보낼 질문.
@@ -116,8 +118,10 @@ async function send() {
   draft.value = ''
   const question = {
     text,
-    history: messages.value.slice(-20).map((item) => ({ role: item.role, content: item.text })),
-    location: { selectedPlaceId: selectedPlace.value?.placeId },
+    history: messages.value
+      .slice(-20)
+      .map((item) => ({ role: item.role, content: item.spoken || item.text })),
+    location: { selectedPlaceId: selectedPlace.value?.placeId, kakaoPlaceId },
   }
   const answered = await ask(question, text)
   // 실패했거나 위치를 쓰지 않기로 하면 적은 글을 고쳐서 다시 보낼 수 있게 돌려놓는다.
@@ -126,10 +130,15 @@ async function send() {
 // 서버가 준 선택지를 고르면 같은 질문을 위치 정보만 바꿔 다시 보낸다. 범위는 여기서 고를 때만 넓어진다.
 function choose(choice) {
   if (busy.value || !lastQuestion) return
-  ask({ ...lastQuestion, location: { ...lastQuestion.location, ...choice.location } }, choice.label)
+  ask(
+    { ...lastQuestion, location: { ...lastQuestion.location, ...choice.location } },
+    choice.label,
+    // 카카오가 알려준 지점 이름과 구는 화면에만 보이고, 다음 대화에는 사용자가 말한 이름만 보낸다.
+    choice.location.kakaoPlaceId ? reply.value.location.kakaoAnchor.name : choice.label,
+  )
 }
-// said는 화면에 보일 사용자의 말이다. 추천이나 안내가 끝까지 나왔으면 true를 돌려준다.
-async function ask(question, said) {
+// said는 화면에 보일 사용자의 말, spoken은 다음 대화에 보낼 말이다. 추천이나 안내가 끝까지 나왔으면 true를 돌려준다.
+async function ask(question, said, spoken = said) {
   if (!auth.accessToken) {
     error.value = '로그인 후 여행 메이트와 이야기할 수 있어요.'
     return false
@@ -137,7 +146,7 @@ async function ask(question, said) {
   error.value = ''
   busy.value = true
   startTurn()
-  messages.value.push({ role: 'USER', text: said })
+  messages.value.push({ role: 'USER', text: said, spoken })
   const answerStart = messages.value.length
   lastQuestion = question
   try {
@@ -226,12 +235,13 @@ function showReply(result, resultId = null) {
     }),
   )
   reply.value = result
+  kakaoPlaceId = result.location?.kakaoAnchor?.placeId || kakaoPlaceId
   if (result.type === ReplyType.PLACES)
     shown.value = displayedResult(resultId || result.primaryResultId, result.items)
 }
 // The cards arrive while LiLi is still explaining them; her words follow when the job ends.
 function showCards(preview, resultId) {
-  reply.value = { type: preview.type, items: preview.items }
+  reply.value = { type: preview.type, items: preview.items, location: preview.location }
   if (preview.type === ReplyType.PLACES) shown.value = displayedResult(resultId, preview.items)
   reached(TurnMilestone.CARDS)
 }
@@ -309,19 +319,13 @@ function transportSummary(result) {
   return minutes === null ? `대중교통 경로 없음 (${result.value.status})` : `대중교통 ${minutes}분`
 }
 watch(places, clearRoute)
-// 진행 표시와 새 말풍선이 스크롤 아래에 가려지지 않게 한다.
+// 이번에 한 말을 화면 맨 위에 두어 그 답과 카드가 함께 보이게 한다. 앞 말풍선이 반쯤 잘려 남지도 않는다.
 const chatArea = ref(null)
 watch([() => messages.value.length, progress], async () => {
   await nextTick()
-  const area = chatArea.value
-  if (!area) return
-  // 답이 끝나면 카드에 밀려 마지막 말(예: "2km로 넓힐까?")이 가려지지 않게 그 말부터 보여준다.
-  const lastLine = [...area.querySelectorAll('.bubble')].at(-1)
-  const top =
-    progress.value || !lastLine
-      ? area.scrollHeight
-      : area.scrollTop + lastLine.getBoundingClientRect().top - area.getBoundingClientRect().top - 16
-  area.scrollTo({ top })
+  const lines = (selector) => [...(chatArea.value?.querySelectorAll(selector) || [])]
+  lines('.bubble.user').at(-1)?.scrollIntoView({ block: 'start' })
+  lines('.bubble, .turn-progress').at(-1)?.scrollIntoView({ block: 'nearest' })
 })
 function toggleSelected(place) {
   selectedPlace.value = selectedPlace.value?.placeId === place.placeId ? null : place
@@ -363,7 +367,7 @@ onMounted(loadOptions)
     <div class="travel-grid">
       <aside class="search-panel">
         <h2>어디로 떠나볼까요?</h2>
-        <p class="muted">범위는 메타데이터로, 분위기는 의미로 찾아요.</p>
+        <p class="muted">지역과 범위를 정하고, 원하는 분위기를 말해 보세요.</p>
         <div class="field-row">
           <label
             >지역<select v-model="filters.region">
@@ -472,8 +476,7 @@ onMounted(loadOptions)
                   v-for="citation in item.citations"
                   :key="citation.evidenceId + citation.quote"
                 >
-                  {{ citation.quote
-                  }}<small>장소 {{ citation.placeId }} · {{ citation.sourceId }}</small>
+                  {{ citation.quote }}
                 </blockquote>
               </details>
             </article>
@@ -491,42 +494,16 @@ onMounted(loadOptions)
           </div>
           <p v-if="places.length && applied" class="applied-range">⌖ {{ applied }}</p>
           <div v-if="places.length" class="result-strip">
-            <article v-for="place in places" :key="place.placeId" class="place-card">
-              <img v-if="place.imageUrl" :src="place.imageUrl" :alt="place.name" /><b>{{
-                place.name
-              }}</b
-              ><span>{{ place.region }} {{ place.city }}</span>
-              <span v-if="placeDistance(place, reply.location, here)" class="distance">{{
-                placeDistance(place, reply.location, here)
-              }}</span>
-              <button
-                type="button"
-                class="pick"
-                :aria-pressed="selectedPlace?.placeId === place.placeId"
-                @click="toggleSelected(place)"
-              >
-                {{ selectedPlace?.placeId === place.placeId ? '기준으로 고름' : '여기를 기준으로' }}
-              </button>
-              <p>{{ place.description }}</p>
-              <ul v-if="placeNoteLines(reply, place.placeId).length" class="place-notes">
-                <li
-                  v-for="line in placeNoteLines(reply, place.placeId)"
-                  :key="line.kind + line.text"
-                  :class="line.kind.toLowerCase()"
-                >
-                  {{ line.text }}
-                  <details v-if="line.citations.length">
-                    <summary>원문 {{ line.citations.length }}개</summary>
-                    <blockquote
-                      v-for="citation in line.citations"
-                      :key="citation.evidenceId + citation.quote"
-                    >
-                      {{ citation.quote }}
-                    </blockquote>
-                  </details>
-                </li>
-              </ul>
-            </article>
+            <PlaceCard
+              v-for="place in places"
+              :key="place.placeId"
+              :place="place"
+              :location="reply.location"
+              :here="here"
+              :lines="placeNoteLines(reply, place.placeId)"
+              :selected="selectedPlace?.placeId === place.placeId"
+              @pick="toggleSelected"
+            />
           </div>
           <div v-for="itinerary in plans" :key="itinerary.planId" class="itinerary">
             <h3>{{ itinerary.title }}</h3>
@@ -577,7 +554,7 @@ onMounted(loadOptions)
                 {{ busy ? '…' : '↗' }}
               </button>
             </div>
-            <small>버튼 선택은 선택 사항이에요. 음성 대화는 후속 확장입니다.</small>
+            <small>버튼은 고르지 않아도 돼요.</small>
           </form>
         </div>
       </section>
@@ -710,8 +687,9 @@ summary {
 .conversation-panel {
   display: grid;
   grid-template-columns: minmax(240px, 38%) minmax(0, 1fr);
-  overflow: hidden;
-  height: 760px;
+  /* hidden이면 이 칸이 스크롤 기준이 되어 캐릭터가 화면을 따라오지 못한다. */
+  overflow: clip;
+  min-height: 760px;
 }
 .chat-column {
   display: flex;
@@ -742,8 +720,10 @@ summary {
   color: #7b92a2;
 }
 .character-scene {
-  height: 100%;
-  position: relative;
+  /* 대화가 길어져도 캐릭터는 늘어나지 않고 화면에 남는다. */
+  height: min(760px, 100vh);
+  position: sticky;
+  top: 0;
   overflow: hidden;
   background:
     radial-gradient(ellipse at 80% 10%, #fff6da 0%, transparent 40%),
@@ -798,8 +778,7 @@ summary {
 }
 .chat-area {
   padding: 18px 22px;
-  flex: 1 0 130px;
-  overflow: auto;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   gap: 13px;
@@ -808,6 +787,11 @@ summary {
   color: #5f7d93;
   font-size: 14px;
   line-height: 1.8;
+}
+/* 말풍선 사이 간격(13px)보다 좁아야 앞 말풍선이 보이지 않는다. */
+.bubble,
+.turn-progress {
+  scroll-margin: 12px;
 }
 .bubble {
   padding: 13px 16px;
@@ -923,61 +907,22 @@ summary {
 }
 .result-strip {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 12px;
   padding: 10px 22px 20px;
-  overflow: auto;
-}
-.place-card {
-  min-height: max-content;
-  min-width: 170px;
-  max-width: 210px;
-  border: 1px solid #e4edf1;
-  border-radius: 16px;
-  padding: 10px;
-  font-size: 12px;
-}
-.place-card img {
-  width: 100%;
-  height: 90px;
-  object-fit: cover;
-  border-radius: 10px;
-  margin-bottom: 8px;
-}
-.place-card b,
-.place-card span {
-  display: block;
-}
-.place-card span {
-  font-size: 10px;
-  color: #8ba0ad;
-}
-.place-card .distance {
-  color: #2772b5;
-  margin-top: 3px;
-}
-.pick {
-  margin-top: 7px;
-  border: 1px solid #cfe0ee;
-  border-radius: 10px;
-  padding: 4px 9px;
-  background: white;
-  color: #2772b5;
-  font-size: 11px;
-}
-.pick[aria-pressed='true'] {
-  background: #2772b5;
-  color: white;
 }
 .applied-range {
   margin: 8px 22px 0;
-  font-size: 12px;
-  color: #537390;
+  font-size: 14px;
+  font-weight: 700;
+  color: #24465d;
 }
 .follow-ups {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 10px 22px 0;
+  padding: 10px 22px;
 }
 .follow-ups button {
   border: 1px solid #86b9e4;
@@ -1006,30 +951,6 @@ summary {
 }
 .turn-progress i:nth-of-type(3) {
   animation-delay: 0.4s;
-}
-.place-notes {
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.place-notes li {
-  margin-top: 5px;
-}
-.place-notes .caution {
-  color: #a4541c;
-}
-.place-notes .unverified {
-  color: #6b7f8c;
-}
-.place-notes blockquote {
-  margin: 4px 0 0;
-  padding-left: 8px;
-  border-left: 2px solid #d5e2ea;
-}
-.place-card p {
-  margin: 7px 0 0;
-  max-height: 66px;
-  overflow: auto;
 }
 .error,
 .job-status,
@@ -1060,39 +981,32 @@ summary {
   }
   .conversation-panel {
     display: block;
-    position: relative;
+    /* 옆으로 넘기는 카드 줄이 화면보다 넓게 밀어내지 않게 한다. */
+    min-width: 0;
   }
+  /* 말풍선이 캐릭터와 겹치지 않게 캐릭터를 대화 위에 따로 둔다. */
   .character-scene {
-    position: absolute;
-    inset: 0;
-    height: auto;
+    position: relative;
+    height: 250px;
   }
   .character-scene img {
     top: 0;
     bottom: auto;
-    height: 530px;
+    height: 480px;
     object-position: center top;
   }
   .character-caption {
     display: none;
   }
   .chat-column {
-    position: relative;
-    z-index: 1;
-    min-height: 680px;
-    padding-top: 250px;
     border-left: 0;
-    background: linear-gradient(to bottom, transparent 200px, #ffffffd9 320px);
+  }
+  .result-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
   }
   h1 {
     font-size: 34px;
-  }
-  /* 높이를 묶어 두면 대화 칸과 카드가 서로 눌려 가려진다. 좁은 화면에서는 카드만큼 늘린다. */
-  .conversation-panel {
-    height: auto;
-  }
-  .chat-area {
-    flex-basis: 190px;
   }
   .sky-note {
     font-size: 25px;

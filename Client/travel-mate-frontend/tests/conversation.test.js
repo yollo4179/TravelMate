@@ -15,6 +15,8 @@ import {
   appliedLabel,
   placeDistance,
   locationChoices,
+  placeTexts,
+  sameSentence,
   MAX_DISPLAYED_PLACES,
   Intent,
 } from '../src/conversation/contracts.js'
@@ -150,6 +152,7 @@ test('no location is sent unless the turn needs one', () => {
   assert.deepEqual(searchLocation({ selectedPlaceId: 7 }), {
     current: null,
     selectedPlaceId: 7,
+    kakaoPlaceId: null,
     radiusMeters: null,
   })
 })
@@ -173,6 +176,8 @@ test('distance comes from the server, or from the coordinates only the app keeps
     placeDistance({ distanceMeters: 320, walkMinutes: 7 }, named, null),
     '320m · 걸어서 약 7분',
   )
+  // 도보 시간으로 거른 결과에는 추정 시간이 없다.
+  assert.equal(placeDistance({ distanceMeters: 1240 }, named, null), '1.2km')
   const current = { applied: { type: 'CURRENT_LOCATION' } }
   const place = { latitude: 37.57, longitude: 126.98 }
   assert.equal(
@@ -193,5 +198,27 @@ test('a wider range and same-named places are choices, never applied by themselv
     locationChoices({ choices: [{ placeId: 135, name: '미타사(성동)', city: '성동' }] })[0].label,
     '미타사(성동)',
   )
+  assert.deepEqual(
+    locationChoices({ choices: [{ kakaoPlaceId: '91', name: '시험카페 가나점', city: '중' }] }),
+    [{ label: '시험카페 가나점 (중구)', location: { kakaoPlaceId: '91' } }],
+  )
   assert.deepEqual(locationChoices(undefined), [])
+})
+test('the same sentence is shown once: reason first, then introduction, then quote', () => {
+  const line = (text, ...quotes) => ({
+    kind: 'REASON',
+    text,
+    citations: quotes.map((quote) => ({ evidenceId: 'e', quote })),
+  })
+  const texts = placeTexts('숲이 우거진 조용한 길이다. 연못이 있다.', [
+    line('숲이 우거진 조용한 길이에요.', '숲이 우거진 조용한 길이다.', '연못이 있다.', '벤치가 많아 쉬기 좋았다.'),
+  ])
+  assert.equal(texts.introduction, '연못이 있다.')
+  assert.deepEqual(
+    texts.lines[0].citations.map((citation) => citation.quote),
+    ['벤치가 많아 쉬기 좋았다.'],
+  )
+  assert.equal(placeTexts('연못이 있다. 정자도 있다.', []).introduction, '연못이 있다. 정자도 있다.')
+  assert.deepEqual(placeTexts(null, []), { introduction: '', lines: [] })
+  assert.equal(sameSentence('연못이 있다.', '연못이 있고 숲이 우거진 조용한 길이 이어진다.'), false)
 })

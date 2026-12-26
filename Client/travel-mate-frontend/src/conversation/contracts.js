@@ -161,9 +161,14 @@ export const LocationType = Object.freeze({
 })
 
 // 이번 턴에만 보내는 위치 정보. 보낼 것이 없으면 null이다.
-export function searchLocation({ current = null, selectedPlaceId = null, radiusMeters = null }) {
-  if (!current && !selectedPlaceId && !radiusMeters) return null
-  return { current, selectedPlaceId, radiusMeters }
+export function searchLocation({
+  current = null,
+  selectedPlaceId = null,
+  kakaoPlaceId = null,
+  radiusMeters = null,
+}) {
+  if (!current && !selectedPlaceId && !kakaoPlaceId && !radiusMeters) return null
+  return { current, selectedPlaceId, kakaoPlaceId, radiusMeters }
 }
 
 export function distanceLabel(meters) {
@@ -206,7 +211,10 @@ export function placeDistance(place, location, here) {
     meters = metersBetween(here, place)
     minutes = Math.ceil((meters * WALK_DETOUR) / WALK_METERS_PER_MINUTE)
   }
-  return Number.isFinite(meters) ? `${distanceLabel(meters)} · 걸어서 약 ${minutes}분` : ''
+  if (!Number.isFinite(meters)) return ''
+  return Number.isFinite(minutes)
+    ? `${distanceLabel(meters)} · 걸어서 약 ${minutes}분`
+    : distanceLabel(meters)
 }
 
 // 서버가 이어서 고르라고 준 것. 고르면 같은 질문을 location만 바꿔 다시 보낸다.
@@ -214,13 +222,54 @@ export function locationChoices(location) {
   const places = (location?.choices || []).map((place) => ({
     // 이름에 이미 구가 들어 있으면(미타사(성동)) 한 번 더 붙이지 않는다.
     label:
-      place.city && !place.name.includes(place.city)
+      place.city && !place.name.includes(`(${place.city})`)
         ? `${place.name} (${districtLabel(place.city)})`
         : place.name,
-    location: { selectedPlaceId: place.placeId },
+    // 우리 장소 DB에 없어 카카오에서 찾은 후보에는 카카오 장소 ID만 있다.
+    location: place.kakaoPlaceId
+      ? { kakaoPlaceId: place.kakaoPlaceId }
+      : { selectedPlaceId: place.placeId },
   }))
   const wider = location?.widerRadiusMeters
   return wider
     ? [...places, { label: `${distanceLabel(wider)}로 넓히기`, location: { radiusMeters: wider } }]
     : places
+}
+
+// 공식 자료로 확인한 방문 조건.
+export const VisitConditionLabels = Object.freeze({
+  RESERVATION_REQUIRED: '예약 필요',
+  MEMBERS_ONLY: '회원 전용',
+})
+
+const SENTENCE_END = /(?<=[.!?])\s+/
+// 어미나 문장부호만 다르면("길이다" / "길이에요") 같은 문장으로 본다.
+const SAME_SENTENCE_RATIO = 0.8
+
+export function sameSentence(left, right) {
+  const [short, long] = [left, right]
+    .map((text) => text.replace(/[^\p{L}\p{N}]/gu, ''))
+    .sort((a, b) => a.length - b.length)
+  if (!short) return false
+  if (long.includes(short)) return short.length / long.length >= SAME_SENTENCE_RATIO
+  let common = 0
+  while (short[common] === long[common]) common++
+  return common / long.length >= SAME_SENTENCE_RATIO
+}
+
+// 카드에 보일 글. 이유, 소개, 원문 순서로 보고 앞에 이미 나온 문장은 뺀다.
+export function placeTexts(description, lines) {
+  const introduction = (description || '')
+    .split(SENTENCE_END)
+    .filter((sentence) => !lines.some((line) => sameSentence(sentence, line.text)))
+  const shown = [...introduction, ...lines.map((line) => line.text)]
+  return {
+    introduction: introduction.join(' ').trim(),
+    lines: lines.map((line) => ({
+      ...line,
+      citations: line.citations.filter(
+        (citation) => !shown.some((sentence) => sameSentence(sentence, citation.quote)),
+      ),
+    })),
+  }
 }
