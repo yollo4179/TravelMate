@@ -27,6 +27,7 @@ public enum PromptVocabulary {
 
         // [서버 사전 검색]
         EVIDENCE_FAILED("evidenceFailed", ConversationEvidencePreparation.State.FAILED::name),      // 빈 결과와 구분할 검색 실패 상태
+        MAX_CONDITIONS("maxConditions", () -> String.valueOf(com.yollo.TravelMate.domain.conversation.service.LiliTurnContract.MAX_CONDITIONS)), // 판정 스키마와 같은 상한
         EXCLUSION_VERIFIED("exclusionVerified", ExclusionStatus.VERIFIED::name),                    // 필터와 반환 목록에서 확인한 제외 완료
         EXCLUSION_UNVERIFIED("exclusionUnverified", ExclusionStatus.UNVERIFIED::name),              // 제외 요청을 완료로 말할 수 없는 상태
 

@@ -22,7 +22,8 @@ public record ConversationResponse(
         CharacterEmotion emotion,
         List<JsonNode> items,
         List<DialogueCut> dialogue,
-        List<String> choices
+        List<String> choices,
+        List<PlaceNote> placeNotes
 ) {
     public ConversationResponse {
         emotion = emotion == null ? CharacterEmotion.NEUTRAL : emotion;
@@ -33,6 +34,7 @@ public record ConversationResponse(
         }
         dialogue = List.copyOf(dialogue);
         choices = choices == null ? List.of() : List.copyOf(choices);
+        placeNotes = placeNotes == null ? List.of() : List.copyOf(placeNotes);
         // Preserve authoritative legacy data, while all candidate/plan consumers use arrays.
         items = List.copyOf(items == null ? itemsOf(type, data) : items);
     }

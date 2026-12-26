@@ -2,19 +2,18 @@ package com.yollo.TravelMate.domain.conversation.service;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.LlmMessage;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
 import com.yollo.TravelMate.ai.llm.base.StructuredOutput;
+import com.yollo.TravelMate.ai.llm.budget.TokenBudgetException;
 import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.CharacterEmotion;
-import com.yollo.TravelMate.domain.conversation.data.ConversationAnswerKind;
 import com.yollo.TravelMate.domain.conversation.data.ConversationIntent;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
-import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Citation;
+import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Termination;
 import com.yollo.TravelMate.domain.conversation.data.DialogueCut;
 import com.yollo.TravelMate.domain.conversation.data.LiliBranch;
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationGenerationPipeline;
@@ -22,9 +21,6 @@ import com.yollo.TravelMate.domain.conversation.pipeline.LiliPrompts;
 import com.yollo.TravelMate.domain.conversation.pipeline.ModelModule;
 import com.yollo.TravelMate.domain.conversation.tool.ToolSchemas;
 import com.yollo.TravelMate.domain.place.data.internal.Sido;
-import com.yollo.TravelMate.domain.plan.data.internal.GeneratedPlan;
-import com.yollo.TravelMate.domain.plan.prompts.ContextPlanPromptFactory.CitationSource;
-import com.yollo.TravelMate.domain.plan.validator.PlanEvidenceCitationValidator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -36,7 +32,7 @@ public class LiliTurns {
     private final ObjectMapper mapper;
 
     // PLAN_FAILURE is LiLi's reaction to a failed draft job, made inside the job rather than in a conversation turn.
-    public enum Stage { ROUTER, FOLLOW_UP, RECOMMENDATION, PLAN_FAILURE }
+    public enum Stage { ROUTER, FOLLOW_UP, JUDGMENT, RECOMMENDATION, PLAN_FAILURE }
 
     public record Decision(
             LiliBranch branch,
@@ -69,12 +65,41 @@ public class LiliTurns {
         }
     }
 
-    public record Recommendation(
-            ConversationIntent intent,
-            ConversationAnswerKind answerKind,
-            List<Citation> citations,
-            List<DialogueCut> dialogue
-    ) {}
+    /** 답이 왔지만 약속한 형식이 아니다. 호출 자체가 실패한 경우와 구분한다. */
+    public static class InvalidAnswerException extends RuntimeException {
+        InvalidAnswerException(Exception cause) {
+            super(cause);
+        }
+    }
+
+    static Termination termination(Exception exception) {
+        if (exception instanceof InvalidAnswerException) return Termination.INVALID_RESPONSE;
+        if (!(exception instanceof TokenBudgetException budget)) return Termination.MODEL_FAILED;
+        return budget.reason() == TokenBudgetException.Reason.COUNT_UNAVAILABLE ? Termination.COUNT_UNAVAILABLE : Termination.BUDGET_REJECTED;
+    }
+
+    /** 한 번 부르고, 성공과 실패를 모두 기록하고, 형식을 확인한 답을 돌려준다. */
+    public JsonNode answer(
+            Stage stage,
+            LiliPrompts.Prompt prompt,
+            ConversationRequest request,
+            JsonNode userInput,
+            String outputName,
+            JsonNode outputSchema
+    ) {
+        long started = System.nanoTime();
+        LlmTurn completion = null;
+        try {
+            completion = call(prompt, request, userInput, outputName, outputSchema);
+        } finally {
+            record(stage, prompt, completion, (System.nanoTime() - started) / 1_000_000.0);
+        }
+        try {
+            return strict(completion.content(), outputSchema);
+        } catch (Exception exception) {
+            throw new InvalidAnswerException(exception);
+        }
+    }
 
     public LlmTurn call(
             LiliPrompts.Prompt prompt,
@@ -149,27 +174,6 @@ public class LiliTurns {
                 CharacterEmotion.valueOf(node.get("emotion").asText()),
                 node.get("message").asText().strip(),
                 texts(node.get("choices"))
-        );
-    }
-
-    public Recommendation recommendation(String content, Map<String, CitationSource> sources) throws Exception {
-        JsonNode node = strict(content, LiliTurnContract.recommendationSchema());
-        List<Citation> citations = new ArrayList<>();
-        for (JsonNode item : node.get("citations")) {
-            long placeId = item.get("placeId").asLong();
-            // The same membership rule as grounded answers; the stored quote is the original's own span.
-            var verified = PlanEvidenceCitationValidator.validate(placeId, new GeneratedPlan.SourceCitation(
-                    item.get("evidenceId").asText(), item.get("sourceId").asText(), item.get("quote").asText()), sources);
-            citations.add(new Citation(placeId, verified.evidenceId(), verified.sourceId(), verified.quote()));
-        }
-        List<DialogueCut> dialogue = new ArrayList<>();
-        node.get("dialogue").forEach(cut -> dialogue.add(new DialogueCut(cut.get("text").asText().strip(),
-                CharacterEmotion.valueOf(cut.get("emotion").asText()))));
-        return new Recommendation(
-                ConversationIntent.valueOf(node.get("intent").asText()),
-                ConversationAnswerKind.valueOf(node.get("answerKind").asText()),
-                List.copyOf(citations),
-                List.copyOf(dialogue)
         );
     }
 

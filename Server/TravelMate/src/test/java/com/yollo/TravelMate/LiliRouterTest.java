@@ -438,9 +438,13 @@ class LiliRouterTest {
         LiliTurnContract.routerSchema().path("properties").fieldNames().forEachRemaining(order::add);
         assertEquals(List.of("branch", "intent", "search_query", "requested_region", "requested_city", "exclude_positions",
                 "emotion", "message", "choices"), order);
-        var recommendation = new ArrayList<String>();
-        LiliTurnContract.recommendationSchema().path("properties").fieldNames().forEachRemaining(recommendation::add);
-        assertTrue(recommendation.indexOf("citations") < recommendation.indexOf("dialogue"));
+        var fact = new ArrayList<String>();
+        LiliTurnContract.recommendationSchema().at("/properties/facts/items/properties").fieldNames().forEachRemaining(fact::add);
+        assertTrue(fact.indexOf("evidenceIds") < fact.indexOf("text"));
+        var judgment = new ArrayList<String>();
+        LiliTurnContract.judgmentSchema().at("/properties/places/items/properties/judgments/items/properties")
+                .fieldNames().forEachRemaining(judgment::add);
+        assertEquals("verdict", judgment.get(judgment.size() - 1), "the evidence comes before the verdict");
     }
 
     private String lastUserInput(int call) {

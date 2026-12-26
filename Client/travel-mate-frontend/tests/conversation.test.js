@@ -9,6 +9,7 @@ import {
   displayedResult,
   dialogueCuts,
   cardPreview,
+  placeNoteLines,
   districtLabel,
   MAX_DISPLAYED_PLACES,
   Intent,
@@ -119,6 +120,13 @@ test('each LiLi cut becomes its own bubble, older replies keep their single mess
   assert.deepEqual(dialogueCuts({ message: '안내', emotion: 'NEUTRAL' }), [
     { text: '안내', emotion: 'NEUTRAL' },
   ])
+})
+test('facts are attached to their own place card', () => {
+  const lines = [{ kind: 'REASON', text: '조용해요.', citations: [] }]
+  const reply = { placeNotes: [{ placeId: 188, lines }] }
+  assert.deepEqual(placeNoteLines(reply, 188), lines)
+  assert.deepEqual(placeNoteLines(reply, 189), [])
+  assert.deepEqual(placeNoteLines({}, 188), [])
 })
 test('cards are drawn early only from a running job that has them', () => {
   const preview = { type: 'PLACES', items: [{ placeId: 188 }] }

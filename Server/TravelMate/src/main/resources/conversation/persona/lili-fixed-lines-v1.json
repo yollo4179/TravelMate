@@ -15,6 +15,14 @@
     "text": "미안, 설명을 정리하다가 꼬여 버렸어. 찾은 곳은 카드에서 먼저 봐 줘!",
     "emotion": "CONCERNED"
   },
+  "RECOMMENDATION_READY": {
+    "text": "골라 봤어! 어디가 제일 끌리는지 말해 줘.",
+    "emotion": "GUIDING"
+  },
+  "NO_PLACE_MEETS_CONDITIONS": {
+    "text": "으음, 찾아봤는데 말한 조건에 맞는 데가 안 보여… 조건을 조금 바꿔서 다시 볼까?",
+    "emotion": "THINKING"
+  },
   "REPLY_UNAVAILABLE": {
     "text": "미안, 방금은 내가 대답을 제대로 못 만들었어. 한 번만 다시 말해 줄래?",
     "emotion": "CONCERNED"

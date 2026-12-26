@@ -60,7 +60,7 @@ public class LiliRouterV1 implements ConversationRoutingModule {
                             ConversationStreamEvent.Type.ANSWER_DELTA, mapper.getNodeFactory().textNode(delta))));
         } catch (RuntimeException exception) {
             lili.record(LiliTurns.Stage.ROUTER, LiliPrompts.Prompt.ROUTER, null, elapsed(started));
-            return renderer.liliFallback(null, RecommendationJobService.termination(exception), 1, List.of());
+            return renderer.liliFallback(null, LiliTurns.termination(exception), 1, List.of());
         }
         lili.record(LiliTurns.Stage.ROUTER, LiliPrompts.Prompt.ROUTER, completion, elapsed(started));
         final LiliTurns.Decision decision;

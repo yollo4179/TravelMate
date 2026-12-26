@@ -21,6 +21,10 @@ public final class LiliFixedLines {
         JOB_RUNNING,
         JOB_SUCCEEDED,
         EXPLANATION_UNAVAILABLE,
+        // LiLi가 대사에 장소 이야기를 섞었을 때 대신 쓰는 말.
+        RECOMMENDATION_READY,
+        // 상위 장소가 모두 조건에 맞지 않아 추천할 곳이 없을 때.
+        NO_PLACE_MEETS_CONDITIONS,
         REPLY_UNAVAILABLE,
         PLAN_UNAVAILABLE,
         // A template: the server fills in the area the user asked for and what the place data holds.

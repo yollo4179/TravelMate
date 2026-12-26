@@ -1,12 +1,17 @@
 package com.yollo.TravelMate.domain.conversation.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -20,8 +25,10 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.yollo.TravelMate.ai.llm.base.LlmClient;
 import com.yollo.TravelMate.ai.llm.base.LlmHttpClients;
 import com.yollo.TravelMate.ai.llm.base.LlmProvider;
+import com.yollo.TravelMate.ai.llm.base.StructuredOutput;
 import com.yollo.TravelMate.ai.llm.budget.InputCountPolicy;
 import com.yollo.TravelMate.ai.llm.budget.LlmCallGuard;
 import com.yollo.TravelMate.ai.llm.budget.TokenBudget;
@@ -53,131 +60,135 @@ import com.yollo.TravelMate.domain.plan.prompts.ContextPlanPromptFactory;
 import io.opentelemetry.api.OpenTelemetry;
 
 /**
- * 경험 질문 30개와 결과가 있는 위치 질문 10개의 추천 이유를 앱의 추천 프롬프트와 근거 조립 코드로 만든다.
- * OPENAI_API_KEY가 없으면 LLM에 보낼 입력만 쓰고 끝난다. 있으면 유료로 질문마다 한 번 부른다.
- * 위치 검색은 아직 앱 대화에 연결되지 않아, 거리와 도보 시간은 이 실행에서만 후보에 붙인다.
+ * 질문마다 검색 상위 5곳을 앱의 RecommendationAnswer에 넣어 추천을 만든다. 유료 호출은 질문마다 최대 두 번이다.
+ * OPENAI_API_KEY가 없으면 상위 5곳과 근거만 쓰고 끝난다.
+ * 위치 질문의 거리 조건은 검색이 이미 지켰으므로 LLM에 주지 않는다. 현재 좌표도 주지 않는다.
  */
 @EnabledIfEnvironmentVariable(named = "REASON_RUN_OUT", matches = ".+")
 class RecommendationReasonRunTest {
 
     private static final Path DATASETS = Path.of("../../Evaluation/datasets");
-    private static final int RESULT_COUNT = 3;
     private static final int MAX_OUTPUT_TOKENS = 1024;
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(System.getenv("PLACE_TEST_JDBC_URL")));
+    private final List<RecommendationJudge.JudgedPlace> judged = new ArrayList<>();
+    private String explanationInput;
 
-    private record Prepared(
+    private enum QuestionSet {
+        DEVELOPMENT("experience-v1.0.0", true),
+        EVALUATION("experience-v2.0.0", false);
+
+        private final String dataset;
+        private final boolean withLocations;
+
+        QuestionSet(
+                String dataset,
+                boolean withLocations
+        ) {
+            this.dataset = dataset;
+            this.withLocations = withLocations;
+        }
+    }
+
+    private record Found(
             String id,
             ConversationRequest request,
-            ConversationTool.Result evidence,
-            ObjectNode input
+            String query,
+            ConversationTool.Result result
     ) {}
 
     @Test
     void run() throws IOException {
         Path directory = Files.createDirectories(Path.of(System.getenv("REASON_RUN_OUT")));
+        List<Found> found = search(QuestionSet.valueOf(System.getenv("REASON_RUN_QUESTIONS")));
+        Files.write(directory.resolve("top5.jsonl"), found.stream().map(entry -> top5(entry).toString()).toList());
+
+        String apiKey = System.getenv("OPENAI_API_KEY");
+        if (apiKey == null || apiKey.isBlank()) return;
+        var answers = answers(directory, apiKey);
+        // 이미 있는 답에 이어 쓰거나 덮어쓰지 않아 다시 부른 결과로 바꿔치기할 수 없다.
+        Path output = Files.createFile(directory.resolve("reasons.jsonl"));
+        for (Found entry : found) {
+            judged.clear();
+            explanationInput = null;
+            long started = System.nanoTime();
+            var response = answers.execute(entry.request(), entry.query(), new ConversationEvidencePreparation.Prepared(
+                    ConversationEvidencePreparation.State.READY, ConversationTool.Name.SEARCH_PLACES, entry.result()), selected -> {});
+            ObjectNode row = top5(entry).put("answerMs", (System.nanoTime() - started) / 1_000_000.0);
+            row.set("promptSha256", mapper.valueToTree(Map.of(
+                    "judgment", LiliPrompts.sha256(LiliPrompts.Prompt.JUDGMENT),
+                    "explanation", LiliPrompts.sha256(LiliPrompts.Prompt.RECOMMENDATION))));
+            row.set("judged", mapper.valueToTree(judged));
+            row.set("explanationInput", explanationInput == null ? null : mapper.readTree(explanationInput));
+            row.put("modelTurns", response.modelTurns()).put("termination", response.termination().name());
+            row.set("recommended", mapper.valueToTree(response.items().stream().map(card -> card.path("placeId").asLong()).toList()));
+            row.set("placeNotes", mapper.valueToTree(response.placeNotes()));
+            row.put("talk", response.message());
+            Files.writeString(output, row + "\n", StandardOpenOption.APPEND);
+        }
+    }
+
+    private List<Found> search(QuestionSet questions) throws IOException {
         var search = new PlaceSemanticSearchClient(List.of(new GrpcPlaceSearchTransport(
                 new SearchTracing(OpenTelemetry.noop().getTracer("evaluation")),
                 mapper,
                 "127.0.0.1:" + System.getenv("REASON_RUN_PORT"),
                 120
         )), new LegalDistrictRepository(jdbc), PlaceSearchTransport.Kind.GRPC);
+        List<Found> found = new ArrayList<>();
+        for (JsonNode question : lines(questions.dataset + "/questions.jsonl")) {
+            String query = question.path("query").asText();
+            found.add(found(question, query, search.search(query, region(question), null, null,
+                    RecommendationEvidence.JUDGED_PLACES, null, RankingMode.RERANKED)));
+        }
+        if (questions.withLocations) found.addAll(locations(search));
+        String only = System.getenv("REASON_RUN_IDS");
+        if (only == null || only.isBlank()) return found;
+        var ids = Arrays.asList(only.split(","));
+        return found.stream().filter(entry -> ids.contains(entry.id())).toList();
+    }
 
-        List<Prepared> prepared = new ArrayList<>();
-        for (JsonNode question : lines("experience-v1.0.0/questions.jsonl")) prepared.add(experience(search, question));
+    private List<Found> locations(PlaceSemanticSearchClient search) throws IOException {
         Map<String, JsonNode> parses = lines("location-v1.0.0/hand-written-parses.jsonl").stream()
                 .collect(Collectors.toMap(line -> line.path("id").asText(), Function.identity()));
+        List<Found> found = new ArrayList<>();
         for (JsonNode question : lines("location-v1.0.0/questions.jsonl")) {
             JsonNode answer = parses.get(question.path("id").asText()).path("answer");
-            var response = LocationQuestionSearch.execute(question, answer, search, jdbc);
-            if (!response.results().isEmpty()) prepared.add(location(question, answer, response));
+            var results = LocationQuestionSearch.execute(question, answer, search, jdbc).results();
+            if (!results.isEmpty()) found.add(found(question, answer.path("semantic_query").asText(), results.stream()
+                    .map(LocationSearchResponse.Item::place).limit(RecommendationEvidence.JUDGED_PLACES).toList()));
         }
-        assertThat(prepared).hasSize(40);
-        Files.write(directory.resolve("inputs.jsonl"), prepared.stream().map(entry -> output(entry).toString()).toList());
-
-        String apiKey = System.getenv("OPENAI_API_KEY");
-        if (apiKey == null || apiKey.isBlank()) return;
-        LiliTurns lili = lili(directory, apiKey);
-        // 이미 있는 답에 이어 쓰거나 덮어쓰지 않아 다시 부른 결과로 바꿔치기할 수 없다.
-        Path reasons = Files.createFile(directory.resolve("reasons.jsonl"));
-        for (Prepared entry : prepared) {
-            String content = lili.call(LiliPrompts.Prompt.RECOMMENDATION, entry.request(), entry.input(),
-                    LiliTurnContract.RECOMMENDATION_NAME, LiliTurnContract.recommendationSchema()).content();
-            ObjectNode row = output(entry);
-            row.set("answer", mapper.readTree(content));
-            row.put("rejected_by_app", rejection(lili, content, entry.evidence()));
-            Files.writeString(reasons, row + "\n", StandardOpenOption.APPEND);
-        }
+        return found;
     }
 
-    private Prepared experience(
-            PlaceSemanticSearchClient search,
-            JsonNode question
-    ) {
-        String query = question.path("query").asText();
-        String region = question.path("filters").path("region").asText();
-        var results = search.search(query, region, null, null, RESULT_COUNT, null, RankingMode.RERANKED);
-        return prepare(question, query, evidence(query, region, results));
-    }
-
-    private Prepared location(
+    private Found found(
             JsonNode question,
-            JsonNode parsed,
-            LocationSearchResponse response
-    ) {
-        String query = parsed.path("semantic_query").asText();
-        var evidence = evidence(query, question.path("filters").path("region").asText(),
-                response.results().stream().map(LocationSearchResponse.Item::place).toList());
-        ObjectNode data = (ObjectNode) evidence.modelData();
-        // 기준 좌표는 사용자의 현재 위치일 수 있어 넣지 않는다. 기준의 종류, 이름, 반경만 넣는다.
-        data.set("appliedLocation", mapper.valueToTree(response.appliedLocation()));
-        for (int index = 0; index < response.results().size(); index++) {
-            var item = response.results().get(index);
-            ((ObjectNode) data.path("candidates").get(index))
-                    .put("distanceMeters", item.distanceMeters())
-                    .put("estimatedWalkMinutes", item.estimatedWalkMinutes());
-        }
-        return prepare(question, query, evidence);
-    }
-
-    private ConversationTool.Result evidence(
             String query,
-            String region,
             List<PlaceSemanticSearchResult> results
     ) {
-        var criteria = new PlaceSearchRequest(query, region, null, null, List.of(), null, RESULT_COUNT, RankingMode.RERANKED);
-        return new OriginalEvidenceV1(new ContextPlanPromptFactory(mapper), mapper).execute(
+        assertThat(results).isNotEmpty();
+        var criteria = new PlaceSearchRequest(query, region(question), null, null, List.of(), null,
+                RecommendationEvidence.JUDGED_PLACES, RankingMode.RERANKED);
+        var evidence = new OriginalEvidenceV1(new ContextPlanPromptFactory(mapper), mapper).execute(
                 new SearchModule.Batch(new Resolved(criteria, Map.of()), results),
                 ConversationModuleConfig.defaults()
         );
+        var context = new PlaceSearchContext(region(question), null, null, List.of(), null, List.of());
+        return new Found(
+                question.path("id").asText(),
+                new ConversationRequest(question.path("query").asText(), null, List.of(), context),
+                query,
+                evidence
+        );
     }
 
-    /** RecommendationJobService.answer가 LLM에 보내는 것과 같은 입력. */
-    private Prepared prepare(
-            JsonNode question,
-            String query,
-            ConversationTool.Result evidence
-    ) {
-        var context = new PlaceSearchContext(question.path("filters").path("region").asText(), null, null, List.of(), null, List.of());
-        var request = new ConversationRequest(question.path("query").asText(), null, List.of(), context);
-        var prepared = new ConversationEvidencePreparation.Prepared(
-                ConversationEvidencePreparation.State.READY, ConversationTool.Name.SEARCH_PLACES, evidence);
-        ObjectNode input = mapper.createObjectNode().put("message", request.message()).put("searchQuery", query);
-        input.set("searchContext", mapper.valueToTree(request.searchContext()));
-        var serverEvidence = input.putObject("serverEvidence").put("state", prepared.state().name());
-        input.set("executionFacts", mapper.valueToTree(RecommendationExecutionFacts.execute(request, prepared)));
-        input.set("searchCoverage", mapper.valueToTree(new PlaceCoverageService(new PlaceCoverageRepository(jdbc)).current().facts()));
-        serverEvidence.set("data", LiliEvidenceView.of(evidence.modelData()));
-        return new Prepared(question.path("id").asText(), request, evidence, input);
-    }
-
-    private LiliTurns lili(
+    private RecommendationAnswer answers(
             Path directory,
             String apiKey
     ) {
         String model = System.getenv("REASON_RUN_MODEL");
-        var llm = new OpenAiLlmClient(
+        var paid = new OpenAiLlmClient(
                 LlmHttpClients.create("https://api.openai.com/v1"),
                 apiKey,
                 TokenBudget.Limits.builder()
@@ -191,28 +202,38 @@ class RecommendationReasonRunTest {
                         .build(),
                 new LlmCallGuard(mapper, new ExecutionRecorder(directory.toString()))
         ).inputCountPolicy(InputCountPolicy.LOCAL_BOUND_FIRST);
-        return new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper);
+        // 설명 단계에 실제로 넣은 자료만 Faithfulness의 근거로 쓰려고 입력을 남긴다.
+        LlmClient recorded = mock(LlmClient.class);
+        when(recorded.chat(anyList(), anyList(), any(StructuredOutput.class))).thenAnswer(call -> {
+            List<com.yollo.TravelMate.ai.llm.base.LlmMessage> messages = call.getArgument(0);
+            StructuredOutput structured = call.getArgument(2);
+            if (structured.name().equals(LiliTurnContract.RECOMMENDATION_NAME)) explanationInput = messages.get(messages.size() - 1).content();
+            return paid.chat(messages, call.getArgument(1), structured);
+        });
+        var lili = new LiliTurns(ConversationGenerationPipeline.defaults(recorded), mapper);
+        var judge = new RecommendationJudge(lili, mapper) {
+            @Override
+            public List<JudgedPlace> execute(
+                    ConversationRequest request,
+                    String query,
+                    RecommendationEvidence evidence
+            ) {
+                judged.addAll(super.execute(request, query, evidence));
+                return List.copyOf(judged);
+            }
+        };
+        return new RecommendationAnswer(judge, new RecommendationExplainer(lili, mapper), new ConversationAnswerRenderer(mapper),
+                new PlaceCoverageService(new PlaceCoverageRepository(jdbc)), mapper);
     }
 
-    /** 앱은 인용이 원문과 다르면 답을 버리고 정해진 문장을 보여준다. 그 경우의 이유를 돌려준다. */
-    private static String rejection(
-            LiliTurns lili,
-            String content,
-            ConversationTool.Result evidence
-    ) {
-        try {
-            lili.recommendation(content, evidence.sources());
-            return null;
-        } catch (Exception exception) {
-            return exception.getClass().getSimpleName() + ": " + exception.getMessage();
-        }
-    }
-
-    private ObjectNode output(Prepared entry) {
-        ObjectNode row = mapper.createObjectNode().put("id", entry.id());
-        row.put("system_prompt_sha256", LiliPrompts.sha256(LiliPrompts.Prompt.RECOMMENDATION));
-        row.set("input", entry.input());
+    private ObjectNode top5(Found entry) {
+        ObjectNode row = mapper.createObjectNode().put("id", entry.id()).put("message", entry.request().message());
+        row.set("evidence", mapper.valueToTree(RecommendationEvidence.of(entry.result()).places()));
         return row;
+    }
+
+    private static String region(JsonNode question) {
+        return question.path("filters").path("region").asText();
     }
 
     private List<JsonNode> lines(String path) throws IOException {

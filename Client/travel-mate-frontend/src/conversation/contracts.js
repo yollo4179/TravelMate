@@ -138,6 +138,12 @@ export function displayedResult(resultId, places) {
   return { resultId, placeIds: places.map((place) => place.placeId) }
 }
 
+// 장소에 관한 사실 문장은 LiLi의 말풍선이 아니라 그 장소의 카드에 붙는다.
+export function placeNoteLines(reply, placeId) {
+  const notes = Array.isArray(reply?.placeNotes) ? reply.placeNotes : []
+  return notes.find((note) => note.placeId === placeId)?.lines ?? []
+}
+
 // One bubble per visual-novel cut; older replies without cuts fall back to the single message.
 export function dialogueCuts(reply) {
   return Array.isArray(reply.dialogue) && reply.dialogue.length

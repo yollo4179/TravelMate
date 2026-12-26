@@ -12,6 +12,7 @@ import {
   planningRequest,
   displayedResult,
   dialogueCuts,
+  placeNoteLines,
   validateReply,
   cardPreview,
   districtLabel,
@@ -161,7 +162,8 @@ function showReply(result, resultId = null) {
     messages.value.push({
       role: 'ASSISTANT',
       text: cut.text,
-      citations: index === cuts.length - 1 ? result.citations : [],
+      // 카드의 사실 문장에 인용이 붙어 있으면 말풍선에 되풀이하지 않는다.
+      citations: index === cuts.length - 1 && !result.placeNotes?.length ? result.citations : [],
     }),
   )
   reply.value = result
@@ -417,6 +419,24 @@ onMounted(loadOptions)
               }}</b
               ><span>{{ place.region }} {{ place.city }}</span>
               <p>{{ place.description }}</p>
+              <ul v-if="placeNoteLines(reply, place.placeId).length" class="place-notes">
+                <li
+                  v-for="line in placeNoteLines(reply, place.placeId)"
+                  :key="line.kind + line.text"
+                  :class="line.kind.toLowerCase()"
+                >
+                  {{ line.text }}
+                  <details v-if="line.citations.length">
+                    <summary>원문 {{ line.citations.length }}개</summary>
+                    <blockquote
+                      v-for="citation in line.citations"
+                      :key="citation.evidenceId + citation.quote"
+                    >
+                      {{ citation.quote }}
+                    </blockquote>
+                  </details>
+                </li>
+              </ul>
             </article>
           </div>
           <div v-for="itinerary in plans" :key="itinerary.planId" class="itinerary">
@@ -846,6 +866,25 @@ summary {
 .place-card span {
   font-size: 10px;
   color: #8ba0ad;
+}
+.place-notes {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.place-notes li {
+  margin-top: 5px;
+}
+.place-notes .caution {
+  color: #a4541c;
+}
+.place-notes .unverified {
+  color: #6b7f8c;
+}
+.place-notes blockquote {
+  margin: 4px 0 0;
+  padding-left: 8px;
+  border-left: 2px solid #d5e2ea;
 }
 .place-card p {
   margin: 7px 0 0;

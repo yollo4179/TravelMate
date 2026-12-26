@@ -9,7 +9,8 @@ public final class LiliPrompts {
     public enum Prompt {
         ROUTER("classpath:conversation/prompts/v1-lili-router-system.txt"),
         FOLLOWUP("classpath:conversation/prompts/v1-lili-followup-system.txt"),
-        RECOMMENDATION("classpath:conversation/prompts/v1-recommendation-system.txt");
+        JUDGMENT("classpath:conversation/prompts/v1-recommendation-judgment-system.txt"),
+        RECOMMENDATION("classpath:conversation/prompts/v2-recommendation-explanation-system.txt");
 
         private final String resource;
 

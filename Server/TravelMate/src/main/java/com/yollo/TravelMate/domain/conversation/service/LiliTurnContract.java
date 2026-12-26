@@ -8,27 +8,34 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.yollo.TravelMate.domain.conversation.data.CharacterEmotion;
-import com.yollo.TravelMate.domain.conversation.data.ConversationAnswerKind;
 import com.yollo.TravelMate.domain.conversation.data.ConversationIntent;
 import com.yollo.TravelMate.domain.conversation.data.DialogueCut;
 import com.yollo.TravelMate.domain.conversation.data.DisplayedResult;
 import com.yollo.TravelMate.domain.conversation.data.LiliBranch;
+import com.yollo.TravelMate.domain.conversation.data.PlaceNote;
 import com.yollo.TravelMate.domain.conversation.tool.ToolSchemas;
 import com.yollo.TravelMate.domain.place.data.internal.Sido;
 
 /**
  * Strict schemas for LiLi's turns. Property order is generation order, so decisions come before the line
- * that has to agree with them, and citations come before the cuts that rely on them.
+ * that has to agree with them, and cited sentence IDs come before the text that relies on them.
  */
 public final class LiliTurnContract {
     public static final String ROUTER_NAME = "lili_router_v1";
     public static final String REPLY_NAME = "lili_reply_v1";
-    public static final String RECOMMENDATION_NAME = "recommendation_answer_v1";
+    public static final String JUDGMENT_NAME = "recommendation_judgment_v1";
+    public static final String RECOMMENDATION_NAME = "recommendation_explanation_v2";
     public static final int MAX_CHOICES = 3;
     private static final int MAX_QUERY_LENGTH = 300;
     private static final int MAX_CHOICE_LENGTH = 40;
     // Longer than any 시·군·구 name; a sentence in this field is not a district and resolves to nothing.
     private static final int MAX_CITY_LENGTH = 20;
+    public static final int MAX_CONDITIONS = 4;
+    private static final int MAX_CONDITION_LENGTH = 40;
+    private static final int MAX_CITED_SENTENCES = 3;
+    private static final int MAX_SENTENCE_ID = 9999;
+    // 이유 두 문장과 주의 두 문장이면 장소 하나를 설명하기에 넉넉하다.
+    private static final int MAX_FACTS = 4 * RecommendationJudge.RECOMMENDED_PLACES;
     private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
 
     private LiliTurnContract() {}
@@ -66,19 +73,59 @@ public final class LiliTurnContract {
         return ToolSchemas.object(properties);
     }
 
+    /** 근거 번호를 판정보다 먼저 쓰게 해, 판정을 정해 놓고 근거를 끼워 맞추지 않게 한다. */
+    public static JsonNode judgmentSchema() {
+        var judgment = new LinkedHashMap<String, JsonNode>();
+        judgment.put("condition", ToolSchemas.integer(1, MAX_CONDITIONS));
+        judgment.put("supports", sentenceIds(0));
+        judgment.put("opposes", sentenceIds(0));
+        judgment.put("verdict", enumeration(RecommendationJudge.Verdict.answers()));
+        var place = new LinkedHashMap<String, JsonNode>();
+        place.put("placeId", ToolSchemas.integer(1, Long.MAX_VALUE));
+        place.put("judgments", array(ToolSchemas.object(judgment), 1, MAX_CONDITIONS));
+        place.put("inconvenience", array(ToolSchemas.integer(1, MAX_SENTENCE_ID), 0, 1));
+        var properties = new LinkedHashMap<String, JsonNode>();
+        properties.put("conditions", array(ToolSchemas.text(MAX_CONDITION_LENGTH), 1, MAX_CONDITIONS));
+        properties.put("places", array(ToolSchemas.object(place), 1, RecommendationEvidence.JUDGED_PLACES));
+        return ToolSchemas.object(properties);
+    }
+
     public static JsonNode recommendationSchema() {
+        var fact = new LinkedHashMap<String, JsonNode>();
+        fact.put("placeId", ToolSchemas.integer(1, Long.MAX_VALUE));
+        fact.put("kind", enumeration(List.of(PlaceNote.Kind.REASON, PlaceNote.Kind.CAUTION)));
+        fact.put("evidenceIds", sentenceIds(1));
+        fact.put("text", ToolSchemas.text(DialogueCut.MAX_TEXT_LENGTH));
+        var properties = new LinkedHashMap<String, JsonNode>();
+        properties.put("facts", array(ToolSchemas.object(fact), 0, MAX_FACTS));
+        properties.put("talk", cutSchema());
+        return ToolSchemas.object(properties);
+    }
+
+    /** 일정 초안을 소개하는 여러 컷. */
+    public static JsonNode dialogueSchema() {
+        return array(cutSchema(), DialogueCut.MIN_RESULT_CUTS, DialogueCut.MAX_RESULT_CUTS);
+    }
+
+    private static ObjectNode cutSchema() {
         var cut = new LinkedHashMap<String, JsonNode>();
         cut.put("text", ToolSchemas.text(DialogueCut.MAX_TEXT_LENGTH));
         cut.put("emotion", enumeration(Arrays.asList(CharacterEmotion.values())));
-        ObjectNode dialogue = JSON.objectNode().put("type", "array")
-                .put("minItems", DialogueCut.MIN_RESULT_CUTS).put("maxItems", DialogueCut.MAX_RESULT_CUTS);
-        dialogue.set("items", ToolSchemas.object(cut));
-        var properties = new LinkedHashMap<String, JsonNode>();
-        properties.put("intent", enumeration(ConversationIntent.finalValues()));
-        properties.put("answerKind", enumeration(Arrays.asList(ConversationAnswerKind.values())));
-        properties.put("citations", ConversationAnswerContract.schema().path("properties").path("citations").deepCopy());
-        properties.put("dialogue", dialogue);
-        return ToolSchemas.object(properties);
+        return ToolSchemas.object(cut);
+    }
+
+    private static ObjectNode sentenceIds(int minimum) {
+        return array(ToolSchemas.integer(1, MAX_SENTENCE_ID), minimum, MAX_CITED_SENTENCES);
+    }
+
+    private static ObjectNode array(
+            JsonNode items,
+            int minimum,
+            int maximum
+    ) {
+        ObjectNode array = JSON.objectNode().put("type", "array").put("minItems", minimum).put("maxItems", maximum);
+        array.set("items", items);
+        return array;
     }
 
     private static Map<String, JsonNode> reply() {

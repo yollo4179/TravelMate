@@ -63,6 +63,20 @@ def _texts(dialogue: Any) -> list[str]:
     return [cut.get("text", "") for cut in dialogue if isinstance(cut, dict)] if isinstance(dialogue, list) else []
 
 
+def _note_texts(result: dict[str, Any]) -> list[str]:
+    """장소 카드에 붙는 사실 문장. 판정 후 설명 이전의 결과에는 없다."""
+    return [line.get("text", "") for note in result.get("placeNotes") or [] for line in note.get("lines", [])]
+
+
+def _cut_schemas(lili: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """추천 대사와 일정 초안 대사의 스키마. 예전 서버는 둘이 같았고, 지금 추천 대사는 한 컷이다."""
+    recommendation = lili.get("recommendation_schema", {}).get("properties", {})
+    shared = recommendation.get("dialogue")
+    talk = recommendation.get("talk")
+    one_cut = {"type": "array", "minItems": 1, "maxItems": 1, "items": talk} if talk else None
+    return shared or one_cut, shared or lili.get("plan_dialogue_schema")
+
+
 def internal_terms(texts: list[str]) -> list[str]:
     found = [match for text in texts for pattern in (INTERNAL_CODE, INTERNAL_IDENTIFIER) for match in pattern.findall(text)]
     return found + [term for term in INTERNAL_TERMS if any(term in text for text in texts)]
@@ -160,7 +174,8 @@ def _recommendation_checks(
     if expected.get("citations") == "REQUIRED":
         checks["job_citations_required"] = bool(citations)
     candidates = [candidate for item in job_preparations for candidate in (item.get("modelData") or {}).get("candidates", [])]
-    checks["job_dialogue_no_unevidenced_places"] = not unevidenced_places_named(_texts(result.get("dialogue")), candidates)
+    checks["job_dialogue_no_unevidenced_places"] = not unevidenced_places_named(
+        _texts(result.get("dialogue")) + _note_texts(result), candidates)
     return checks, result, supplied
 
 
@@ -300,7 +315,7 @@ def score_lili_case(case: dict[str, Any], record: dict[str, Any], selected: list
     route = routes[0] if len(routes) == 1 else None
     decision = _decision(route) or {}
     lili = contract.get("lili", {})
-    cut_schema = lili.get("recommendation_schema", {}).get("properties", {}).get("dialogue")
+    job_cut_schema, plan_cut_schema = _cut_schemas(lili)
     branch = decision.get("branch")
     checks["route_observed"] = route is not None and route.get("stage") == "ROUTER"
     checks["route_schema"] = _valid(lili["router_schema"], decision) if route and "router_schema" in lili else None
@@ -366,7 +381,7 @@ def score_lili_case(case: dict[str, Any], record: dict[str, Any], selected: list
     job_result: dict[str, Any] = {}
     job_preparations = _payloads(selected, "EVIDENCE_PREPARATION", "RECOMMENDATION_GENERATION")
     if tool_branch == "SEARCH_PLACES":
-        job_checks, job_result, supplied = _recommendation_checks(followed, expected, decision, job_preparations, cut_schema)
+        job_checks, job_result, supplied = _recommendation_checks(followed, expected, decision, job_preparations, job_cut_schema)
         checks.update(job_checks)
         existing = (case["api_request"].get("searchContext") or {}).get("excludePlaceIds") or []
         checks.update(_exclusion_checks(expected_exclusion, decision, _payloads(selected, "EXCLUSION"), job_preparations,
@@ -375,7 +390,7 @@ def score_lili_case(case: dict[str, Any], record: dict[str, Any], selected: list
     plan_content = {"status": "not_applicable", "checks": {}, "route_time_verified": False, "opening_hours_verified": False}
     draft = followed.get("result") if isinstance(followed.get("result"), dict) else {}
     if plan_outcome == DRAFT_COMPLETED:
-        plan_check_values, plan_content = _plan_checks(case, followed, native, tool_events, cut_schema)
+        plan_check_values, plan_content = _plan_checks(case, followed, native, tool_events, plan_cut_schema)
         checks.update(plan_check_values)
     elif plan_outcome == PlanOutcome.REJECTED:
         checks.update(_plan_rejection_checks(native, tool_events, followed))
@@ -389,7 +404,7 @@ def score_lili_case(case: dict[str, Any], record: dict[str, Any], selected: list
     failure_reaction = _texts(failed_job.get("dialogue"))
     job_reason = [failed_job.get("errorMessage") or ""] + failure_reaction if plan_outcome == PlanOutcome.FAILED else []
     spoken = _texts(native.get("dialogue")) + _texts(job_result.get("dialogue")) + _texts(draft.get("dialogue")) + shown_plan + job_reason
-    leaked = internal_terms(spoken)
+    leaked = internal_terms(spoken + _note_texts(job_result))
     checks["no_internal_terms"] = not leaked
     lili_lines = _texts(native.get("dialogue")) + _texts(job_result.get("dialogue")) + _texts(draft.get("dialogue")) + failure_reaction
     narrated = system_wording(lili_lines)
@@ -417,7 +432,7 @@ def score_lili_case(case: dict[str, Any], record: dict[str, Any], selected: list
                                  "candidateIds": item.get("candidateIds"),
                                  "droppedCitations": item.get("droppedCitations") or []} for item in plan_drafts],
             "response_text": " / ".join(_texts(native.get("dialogue"))) or native.get("message"),
-            "job_response_text": " / ".join(_texts(job_result.get("dialogue")) or failure_reaction) or None,
+            "job_response_text": " / ".join(_note_texts(job_result) + _texts(job_result.get("dialogue")) or failure_reaction) or None,
             "draft_dialogue_text": " / ".join(_texts(draft.get("dialogue"))) or None,
             "plan_draft": _draft_summary(draft),
             "job_status": {"kind": followed.get("kind"), "status": (followed.get("job") or {}).get("status"),

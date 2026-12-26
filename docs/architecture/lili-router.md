@@ -13,7 +13,9 @@ flowchart TD
     ROUTER -->|GENERATE_PLAN| PLAN[generate_plan 서버 실행 → PLANNING_JOB]
     ROUTER -->|GET_PLANNING_JOB| LOOKUP[서버가 메시지에서 job_id 추출 → get_planning_job]
     RJOB --> RETR[LiLi 검색어로 검색 1회]
-    RETR --> REC[recommendation_answer_v1: 인용 + 컷 2~4개]
+    RETR --> JUDGE[recommendation_judgment_v1: 상위 5곳을 조건마다 판정]
+    JUDGE --> PICK[서버: 불충족 장소를 빼고 최대 3곳]
+    PICK --> REC[recommendation_explanation_v2: 사실 문장 + 대화 한 문장]
     PLAN --> DRAFT[draft_plan_v1: 일정 + 컷 2~4개]
     LOOKUP -->|접수·실행 중·완료| FIXED[라우터 컷 + 고정 상태 대사 또는 초안 컷]
     LOOKUP -->|실패| FOLLOW[lili_reply_v1 후속 대사: 사용자용 사유만]
@@ -41,7 +43,15 @@ flowchart TD
   내부 원인은 생성 응답 본문, 후보 ID와 함께 `PLAN_DRAFT` 이벤트로 작업에 연결해 기록한다.
 - 도구는 LiLi의 분기에 따라 서버가 실행한다(`TOOL_RESULT.initiator = LILI`). 모델이 도구 호출을 직접 내지 않는다.
 - 페르소나는 `conversation/persona/lili-v1.txt` 한 곳에 있고 라우터·후속·추천·계획 프롬프트가 같은 파일을 쓴다.
-- 결과 대사는 `dialogue: [{text, emotion}]` 컷 2~4개, 컷당 1~2문장이다. 장소·일정 정보는 카드(`items`/`data`)에 두고 대사에 나열하지 않는다.
+- 추천은 **판정 후 설명**이다(`RecommendationAnswer`). LLM을 두 번 부른다.
+  - 리랭킹 상위 5곳의 근거를 문장으로 나눠 번호를 붙이고(`RecommendationEvidence`), 조건마다 맞는 문장과 반대되는 문장의 번호를 받는다.
+  - 서버가 번호로 판정을 정한다(`RecommendationJudge`): 양쪽 문장이 다 있으면 엇갈림, 없는 번호나 다른 장소의 번호가 섞이면 그 판정을 버리고 근거 없음.
+  - 불충족이 하나라도 있는 장소를 빼고 원래 순위대로 최대 3곳을 남긴다. 모자라면 있는 만큼만, 하나도 없으면 설명을 부르지 않고 고정 대사로 답한다.
+  - 사실 문장은 `placeNotes[{placeId, lines[{kind, text, citations}]}]`에, 대화는 `dialogue` 한 컷 한 문장에 둔다(`RecommendationExplainer`). 인용문은 서버가 번호로 원문에서 꺼낸다.
+  - "확인하지 못했어요"는 서버가 쓴다. LLM이 엇갈림이나 불편을 빠뜨리면 서버가 원문으로 채운다.
+  - 먼저 보여 주는 카드(`preview`)는 판정을 통과한 장소다.
+  - 판정을 받지 못하면 검색 결과 상위 3곳을 고정 대사와 함께 보여 주고, 맞다는 말은 하지 않는다.
+- 일정 초안 대사는 `dialogue: [{text, emotion}]` 컷 2~4개, 컷당 1~2문장이다. 장소·일정 정보는 카드(`items`/`data`)에 두고 대사에 나열하지 않는다.
 - 계획 초안은 `plans.character_dialogue`(JSONB)에 컷을 저장한다. 응답의 `message`/`emotion`은 첫 컷이다.
 
 ## 선택과 실행 경로
@@ -50,7 +60,7 @@ flowchart TD
   설정 키: `travelmate.conversation.modules.routing` (`CONVERSATION_ROUTING_MODULE`, 평가 `EVAL_CONVERSATION_ROUTING_MODULE`).
 - 분기 처리는 `LiliBranchHandler` 구현(`LiliReplyHandler`, `LiliSearchHandler`, `LiliPlanHandler`, `LiliJobHandler`) 중 `supports(branch)`가 맞는 하나다.
 - 추천 작업은 `POST` 대화 턴 안에서 접수되고 `GET /api/v1/recommendation-jobs/{jobId}`로 결과를 받는다. 같은 사용자·멱등 키는 한 작업으로 합쳐진다.
-- 예산 원장은 대화 턴과 같은 case·input hash·request를 이어받고, 배경 작업은 단계별 상한(`maxPlanGenerationCalls`, `maxRecommendationGenerationCalls`)을 따로 둔다.
+- 예산 원장은 대화 턴과 같은 case·input hash·request를 이어받고, 배경 작업은 단계별 상한(`maxPlanGenerationCalls`, `maxRecommendationGenerationCalls`)을 따로 둔다. 추천 한 번은 2회를 쓴다.
 
 ## 평가
 

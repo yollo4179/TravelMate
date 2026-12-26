@@ -1,0 +1,153 @@
+package com.yollo.TravelMate.domain.conversation.service;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.StreamSupport;
+
+import org.springframework.stereotype.Component;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
+import com.yollo.TravelMate.domain.conversation.pipeline.LiliPrompts;
+import com.yollo.TravelMate.domain.conversation.service.RecommendationEvidence.Place;
+import com.yollo.TravelMate.domain.conversation.service.RecommendationEvidence.Sentence;
+
+import lombok.RequiredArgsConstructor;
+
+/** 1단계: 상위 장소가 사용자의 조건에 맞는지 근거 번호로 판정받고, 최종 판정은 서버가 번호를 확인해 정한다. */
+@Component
+@RequiredArgsConstructor
+public class RecommendationJudge {
+    static final int RECOMMENDED_PLACES = 3;
+    private final LiliTurns lili;
+    private final ObjectMapper mapper;
+
+    public enum Verdict {
+        MET,          // 충족
+        UNMET,        // 불충족
+        NO_EVIDENCE,  // 근거 없음
+        CONFLICTING;  // 엇갈림. LLM이 고르지 않고, 맞다는 근거와 아니라는 근거가 함께 있으면 서버가 정한다
+
+        static List<Verdict> answers() {
+            return List.of(MET, UNMET, NO_EVIDENCE);
+        }
+    }
+
+    public record Condition(
+            String text,
+            Verdict verdict,
+            List<Sentence> supports,
+            List<Sentence> opposes
+    ) {
+        static Condition unknown(String text) {
+            return new Condition(text, Verdict.NO_EVIDENCE, List.of(), List.of());
+        }
+    }
+
+    /** inconvenience는 조건과 별개로 방문에 큰 불편이 되는 문장이다. 없으면 빈 목록이다. */
+    public record JudgedPlace(
+            Place place,
+            List<Condition> conditions,
+            List<Sentence> inconvenience
+    ) {
+        boolean has(Verdict verdict) {
+            return conditions.stream().anyMatch(condition -> condition.verdict() == verdict);
+        }
+    }
+
+    public List<JudgedPlace> execute(
+            ConversationRequest request,
+            String query,
+            RecommendationEvidence evidence
+    ) {
+        // 근거 문장이 하나도 없으면 물어볼 것이 없다.
+        if (evidence.isEmpty()) return evidence.places().stream().map(place -> new JudgedPlace(place, List.of(), List.of())).toList();
+        var input = mapper.createObjectNode().put("message", request.message()).put("searchQuery", query);
+        var places = input.putArray("places");
+        evidence.places().stream().filter(place -> !place.sentences().isEmpty()).forEach(place -> places.add(view(place)));
+        return judged(lili.answer(LiliTurns.Stage.JUDGMENT, LiliPrompts.Prompt.JUDGMENT, request, input,
+                LiliTurnContract.JUDGMENT_NAME, LiliTurnContract.judgmentSchema()), evidence);
+    }
+
+    /** 맞지 않는 조건이 하나라도 있으면 빼고, 원래 순위대로 최대 3곳. 모자라도 채우지 않는다. */
+    static List<JudgedPlace> recommended(List<JudgedPlace> places) {
+        return places.stream().filter(place -> !place.has(Verdict.UNMET)).limit(RECOMMENDED_PLACES).toList();
+    }
+
+    static List<JudgedPlace> judged(
+            JsonNode answer,
+            RecommendationEvidence evidence
+    ) {
+        List<String> conditions = new ArrayList<>();
+        answer.path("conditions").forEach(condition -> conditions.add(condition.asText().strip()));
+        // 같은 장소를 두 번 답하면 어느 쪽이 맞는지 알 수 없어 둘 다 버린다.
+        Map<Long, List<JsonNode>> answers = StreamSupport.stream(answer.path("places").spliterator(), false)
+                .collect(Collectors.groupingBy(place -> place.path("placeId").asLong()));
+        return evidence.places().stream().map(place -> {
+            var given = answers.getOrDefault(place.placeId(), List.of());
+            JsonNode only = given.size() == 1 ? given.get(0) : null;
+            return new JudgedPlace(
+                    place,
+                    IntStream.range(0, conditions.size())
+                            .mapToObj(index -> condition(conditions.get(index), index + 1, place, only, evidence)).toList(),
+                    only == null ? List.of() : evidence.resolve(place.placeId(), ids(only.path("inconvenience"))).orElse(List.of())
+            );
+        }).toList();
+    }
+
+    private static Condition condition(
+            String text,
+            int number,
+            Place place,
+            JsonNode answer,
+            RecommendationEvidence evidence
+    ) {
+        if (answer == null) return Condition.unknown(text);
+        var given = StreamSupport.stream(answer.path("judgments").spliterator(), false)
+                .filter(judgment -> judgment.path("condition").asInt() == number).toList();
+        if (given.size() != 1) return Condition.unknown(text);
+        var supports = evidence.resolve(place.placeId(), ids(given.get(0).path("supports")));
+        var opposes = evidence.resolve(place.placeId(), ids(given.get(0).path("opposes")));
+        if (supports.isEmpty() || opposes.isEmpty()) return Condition.unknown(text);
+        var verdict = verdict(Verdict.valueOf(given.get(0).path("verdict").asText()), !supports.get().isEmpty(), !opposes.get().isEmpty());
+        if (verdict == Verdict.NO_EVIDENCE) return Condition.unknown(text);
+        return new Condition(text, verdict, supports.get(), opposes.get());
+    }
+
+    /** 근거 번호와 맞지 않는 답은 근거 없음이다. 양쪽 근거가 다 있으면 LLM의 답과 상관없이 엇갈림이다. */
+    private static Verdict verdict(
+            Verdict answered,
+            boolean supported,
+            boolean opposed
+    ) {
+        if (supported && opposed) return Verdict.CONFLICTING;
+        if (answered == Verdict.MET && supported) return Verdict.MET;
+        if (answered == Verdict.UNMET && opposed) return Verdict.UNMET;
+        return Verdict.NO_EVIDENCE;
+    }
+
+    private ObjectNode view(Place place) {
+        var node = mapper.createObjectNode().put("placeId", place.placeId()).put("name", place.name());
+        node.set("sentences", sentences(mapper, place.sentences()));
+        return node;
+    }
+
+    static JsonNode sentences(
+            ObjectMapper mapper,
+            List<Sentence> sentences
+    ) {
+        var array = mapper.createArrayNode();
+        sentences.forEach(sentence -> array.addObject()
+                .put("id", sentence.id()).put("from", sentence.kind().label()).put("text", sentence.text()));
+        return array;
+    }
+
+    static List<Integer> ids(JsonNode array) {
+        return StreamSupport.stream(array.spliterator(), false).map(JsonNode::asInt).toList();
+    }
+}
