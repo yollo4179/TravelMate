@@ -2,7 +2,10 @@
 # Start with: bash Docker/stack-up.sh
 services:
   searchdb:
-    image: pgvector/pgvector:pg17
+    image: travelmate-searchdb:pg17-postgis
+    build:
+      context: ../Docker
+      dockerfile: searchdb.Dockerfile
     container_name: travelmate-search-postgres
     restart: unless-stopped
     environment:

@@ -33,6 +33,7 @@ cp "$repo_dir/Docker/migrations/20261025_place_recommendation_messaging.sql" "$s
 cp "$repo_dir/Docker/migrations/20261104_add_plan_character_emotion.sql" "$state_dir/init/04-plan-character-emotion.sql"
 cp "$repo_dir/Docker/migrations/20261105_lili_dialogue_and_recommendation_jobs.sql" "$state_dir/init/05-lili-dialogue-and-recommendation-jobs.sql"
 cp "$repo_dir/Docker/migrations/20261105c_planning_job_failure_dialogue.sql" "$state_dir/init/06-planning-job-failure-dialogue.sql"
+cp "$repo_dir/Docker/migrations/20261226_place_districts_and_status.sql" "$state_dir/init/07-place-districts-and-status.sql"
 cat > "$state_dir/init/02-local-user-column.sql" <<'SQL'
 ALTER TABLE users ADD COLUMN IF NOT EXISTS provider_id VARCHAR(255);
 SQL

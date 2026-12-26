@@ -36,10 +36,10 @@ class IndependentSearchFilterTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("region = $2", query)
             self.assertIn("city = $3", query)
             self.assertIn("category = $4", query)
-            self.assertIn("NOT (place_id = ANY($5::bigint[]))", query)
-            self.assertIn("6371000 * 2 * asin", query)
+            self.assertIn("NOT (place_id = ANY($5::bigint[]) OR COALESCE(parent_place_id = ANY($5::bigint[]), false))", query)
+            self.assertIn("ST_DWithin(location, ST_SetSRID(ST_MakePoint($6, $7), 4326)::geography, $8)", query)
             self.assertLess(query.index("NOT (place_id"), query.rindex("LIMIT"))
-            self.assertEqual(parameters, ["[0]", "서울", "종로", "공원", [378, 379], 37.57, 37.57, 126.98, 500, "[0]", 30])
+            self.assertEqual(parameters, ["[0]", "서울", "종로", "공원", [378, 379], 126.98, 37.57, 500, "[0]", 30])
 
 
 if __name__ == "__main__":

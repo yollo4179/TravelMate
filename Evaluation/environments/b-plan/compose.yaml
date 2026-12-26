@@ -19,7 +19,7 @@ services:
       retries: 20
 
   searchdb:
-    image: pgvector/pgvector:pg17
+    image: travelmate-searchdb:pg17-postgis
     container_name: tm-b-eval-searchdb
     environment:
       POSTGRES_DB: travelmate_b_search
