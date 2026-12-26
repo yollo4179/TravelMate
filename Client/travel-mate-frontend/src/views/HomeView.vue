@@ -18,6 +18,8 @@ import {
   districtLabel,
   LocationStatus,
   searchLocation,
+  PreviousUse,
+  plainText,
   locationChoices,
   appliedLabel,
 } from '@/conversation/contracts'
@@ -86,6 +88,8 @@ const conversationId = crypto.randomUUID()
 const selectedPlace = ref(null)
 // 카카오에서 찾은 기준 위치의 장소 ID. 같은 이름을 다시 말하면 그곳으로 이어서 찾는다.
 let kakaoPlaceId = null
+// 마지막 추천 작업. 범위와 조건은 서버에 저장되어 있어 번호만 보내면 이어서 찾는다.
+let lastJobId = null
 // 현재 좌표는 이 화면의 메모리에만 둔다. 저장소에 쓰거나 지도 핀으로 옮기지 않는다.
 const here = ref(null)
 // 선택지를 골랐을 때 다시 보낼 질문.
@@ -121,7 +125,11 @@ async function send() {
     history: messages.value
       .slice(-20)
       .map((item) => ({ role: item.role, content: item.spoken || item.text })),
-    location: { selectedPlaceId: selectedPlace.value?.placeId, kakaoPlaceId },
+    location: {
+      selectedPlaceId: selectedPlace.value?.placeId,
+      kakaoPlaceId,
+      previous: lastJobId && { jobId: lastJobId, use: PreviousUse.CONTEXT },
+    },
   }
   const answered = await ask(question, text)
   // 실패했거나 위치를 쓰지 않기로 하면 적은 글을 고쳐서 다시 보낼 수 있게 돌려놓는다.
@@ -131,11 +139,15 @@ async function send() {
 function choose(choice) {
   if (busy.value || !lastQuestion) return
   ask(
-    { ...lastQuestion, location: { ...lastQuestion.location, ...choice.location } },
+    { ...lastQuestion, location: { ...lastQuestion.location, ...choice.location, previous: sameQuestion() } },
     choice.label,
     // 카카오가 알려준 지점 이름과 구는 화면에만 보이고, 다음 대화에는 사용자가 말한 이름만 보낸다.
     choice.location.kakaoPlaceId ? reply.value.location.kakaoAnchor.name : choice.label,
   )
+}
+// 같은 질문을 위치만 바꿔 다시 보낼 때. 서버가 말을 다시 분석하지 않는다.
+function sameQuestion() {
+  return { jobId: lastJobId, use: PreviousUse.REPEAT }
 }
 // said는 화면에 보일 사용자의 말, spoken은 다음 대화에 보낼 말이다. 추천이나 안내가 끝까지 나왔으면 true를 돌려준다.
 async function ask(question, said, spoken = said) {
@@ -159,7 +171,7 @@ async function ask(question, said, spoken = said) {
       return false
     }
     here.value = current
-    question.location = { ...question.location, current }
+    question.location = { ...question.location, current, previous: sameQuestion() }
     // 같은 질문을 다시 보내므로 위치를 묻던 말은 지운다.
     messages.value.splice(answerStart)
     return (await requestTurn(question)) !== null
@@ -208,7 +220,7 @@ async function requestTurn(question) {
     removeLiveBubble(live)
     showReply(result)
     if (!live) reached(TurnMilestone.FIRST_LINE)
-    if (result.messageSource === 'SERVER_FALLBACK')
+    if (result.messageSource === 'SERVER_FALLBACK' && result.termination !== 'DAILY_LIMIT')
       error.value = '서버 대체 응답입니다. 모델 설명은 생성되지 않았습니다.'
     if (result.type !== ReplyType.RECOMMENDATION_JOB) return result
     const recommended = await followRecommendation(result.data.jobId)
@@ -257,6 +269,7 @@ async function followRecommendation(jobId) {
         error.value = job.errorMessage || '추천 결과를 만들지 못했어요. 잠시 후 다시 물어봐 줘.'
         return null
       }
+      lastJobId = jobId
       showReply(validateReply(job.result, EmotionTags), jobId)
       if (!cardsShown && job.result.items.length) reached(TurnMilestone.CARDS)
       return job.result
@@ -476,7 +489,7 @@ onMounted(loadOptions)
                   v-for="citation in item.citations"
                   :key="citation.evidenceId + citation.quote"
                 >
-                  {{ citation.quote }}
+                  {{ plainText(citation.quote) }}
                 </blockquote>
               </details>
             </article>

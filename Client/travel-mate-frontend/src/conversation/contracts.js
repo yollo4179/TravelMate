@@ -160,15 +160,22 @@ export const LocationType = Object.freeze({
   ADMIN_AREA: 'ADMIN_AREA',
 })
 
+// 앞 추천을 어떻게 이어 쓸지. 서버의 PreviousUse와 같다.
+export const PreviousUse = Object.freeze({
+  CONTEXT: 'CONTEXT',
+  REPEAT: 'REPEAT',
+})
+
 // 이번 턴에만 보내는 위치 정보. 보낼 것이 없으면 null이다.
 export function searchLocation({
   current = null,
   selectedPlaceId = null,
   kakaoPlaceId = null,
   radiusMeters = null,
+  previous = null,
 }) {
-  if (!current && !selectedPlaceId && !kakaoPlaceId && !radiusMeters) return null
-  return { current, selectedPlaceId, kakaoPlaceId, radiusMeters }
+  if (!current && !selectedPlaceId && !kakaoPlaceId && !radiusMeters && !previous) return null
+  return { current, selectedPlaceId, kakaoPlaceId, radiusMeters, previous }
 }
 
 export function distanceLabel(meters) {
@@ -257,9 +264,23 @@ export function sameSentence(left, right) {
   return common / long.length >= SAME_SENTENCE_RATIO
 }
 
+// 원본 자료의 글에 섞인 HTML 태그를 지운다. 태그로 그리지는 않는다(v-html을 쓰지 않는다).
+export function plainText(text) {
+  return (text || '')
+    .replace(/<(br|\/?p|\/?div|\/?li)\b[^<>]*>/gi, ' ')
+    .replace(/<\/?[a-z][^<>]*>/gi, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim()
+}
+
 // 카드에 보일 글. 이유, 소개, 원문 순서로 보고 앞에 이미 나온 문장은 뺀다.
-export function placeTexts(description, lines) {
-  const introduction = (description || '')
+export function placeTexts(description, notes) {
+  const lines = notes.map((line) => ({
+    ...line,
+    text: plainText(line.text),
+    citations: line.citations.map((citation) => ({ ...citation, quote: plainText(citation.quote) })),
+  }))
+  const introduction = plainText(description)
     .split(SENTENCE_END)
     .filter((sentence) => !lines.some((line) => sameSentence(sentence, line.text)))
   const shown = [...introduction, ...lines.map((line) => line.text)]

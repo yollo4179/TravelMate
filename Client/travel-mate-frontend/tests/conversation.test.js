@@ -16,6 +16,7 @@ import {
   placeDistance,
   locationChoices,
   placeTexts,
+  plainText,
   sameSentence,
   MAX_DISPLAYED_PLACES,
   Intent,
@@ -154,7 +155,27 @@ test('no location is sent unless the turn needs one', () => {
     selectedPlaceId: 7,
     kakaoPlaceId: null,
     radiusMeters: null,
+    previous: null,
   })
+  const previous = { jobId: 'job-1', use: 'CONTEXT' }
+  assert.deepEqual(searchLocation({ previous }).previous, previous)
+})
+test('tags in the original texts are removed, never drawn, and other signs stay', () => {
+  const quote = '북촌은 <strong>침묵관광</strong>을 부탁해요.'
+  const { introduction, lines } = placeTexts(
+    '첫 줄이다.<br />둘째 줄이다. <img src=x onerror="alert(1)">',
+    [
+      {
+        kind: 'REASON',
+        text: `장소 설명에 나와 있어요: “${quote}”`,
+        citations: [{ quote: '<b>다른</b> 문장이에요.' }],
+      },
+    ],
+  )
+  assert.equal(introduction, '첫 줄이다. 둘째 줄이다.')
+  assert.equal(lines[0].text, '장소 설명에 나와 있어요: “북촌은 침묵관광을 부탁해요.”')
+  assert.equal(lines[0].citations[0].quote, '다른 문장이에요.')
+  assert.equal(plainText('3 < 5 이고 7 > 2'), '3 < 5 이고 7 > 2')
 })
 test('the applied range is shown the way the user would say it', () => {
   const applied = (value) => appliedLabel({ applied: { walkMinutes: null, ...value } })
@@ -191,7 +212,10 @@ test('a wider range and same-named places are choices, never applied by themselv
     { label: '2km로 넓히기', location: { radiusMeters: 2000 } },
   ])
   assert.deepEqual(
-    locationChoices({ choices: [{ placeId: 9, name: '미타사', city: '중' }], widerRadiusMeters: null }),
+    locationChoices({
+      choices: [{ placeId: 9, name: '미타사', city: '중' }],
+      widerRadiusMeters: null,
+    }),
     [{ label: '미타사 (중구)', location: { selectedPlaceId: 9 } }],
   )
   assert.equal(
@@ -211,14 +235,22 @@ test('the same sentence is shown once: reason first, then introduction, then quo
     citations: quotes.map((quote) => ({ evidenceId: 'e', quote })),
   })
   const texts = placeTexts('숲이 우거진 조용한 길이다. 연못이 있다.', [
-    line('숲이 우거진 조용한 길이에요.', '숲이 우거진 조용한 길이다.', '연못이 있다.', '벤치가 많아 쉬기 좋았다.'),
+    line(
+      '숲이 우거진 조용한 길이에요.',
+      '숲이 우거진 조용한 길이다.',
+      '연못이 있다.',
+      '벤치가 많아 쉬기 좋았다.',
+    ),
   ])
   assert.equal(texts.introduction, '연못이 있다.')
   assert.deepEqual(
     texts.lines[0].citations.map((citation) => citation.quote),
     ['벤치가 많아 쉬기 좋았다.'],
   )
-  assert.equal(placeTexts('연못이 있다. 정자도 있다.', []).introduction, '연못이 있다. 정자도 있다.')
+  assert.equal(
+    placeTexts('연못이 있다. 정자도 있다.', []).introduction,
+    '연못이 있다. 정자도 있다.',
+  )
   assert.deepEqual(placeTexts(null, []), { introduction: '', lines: [] })
   assert.equal(sameSentence('연못이 있다.', '연못이 있고 숲이 우거진 조용한 길이 이어진다.'), false)
 })
