@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from app.contextual.contracts import ContentKind
 from app.contextual.observation_search import ObservationFilter
-from app.contextual.ranking import EvidenceCount
+from app.contextual.ranking import EvidenceCount, one_per_linked_place
 from app.contextual.candidate_selection import MAX_REVIEW_CANDIDATES, CandidateMode, resolve_candidate_selection
 from app.contextual.rerank_input import RerankInputMode, resolve_rerank_input
 from app.contextual.result_mapping import result_item
@@ -59,7 +59,7 @@ def runtime_for(
     embedder.getDimension.return_value = 1024
     namespace = {"PlaceMetadataFilter": __import__("app.contextual.metadata_filter", fromlist=["PlaceMetadataFilter"]).PlaceMetadataFilter,
         "Any": Any, "StrEnum": StrEnum, "json": json, "time": time, "uuid": uuid, "datetime": datetime, "UTC": UTC,
-        "EvidenceCount": EvidenceCount, "ObservationFilter": ObservationFilter,
+        "EvidenceCount": EvidenceCount, "one_per_linked_place": one_per_linked_place, "ObservationFilter": ObservationFilter,
         "RerankInputMode": RerankInputMode, "resolve_rerank_input": resolve_rerank_input,
         "CandidateMode": CandidateMode, "resolve_candidate_selection": resolve_candidate_selection,
         "MAX_REVIEW_CANDIDATES": MAX_REVIEW_CANDIDATES, "RETRIEVE_TOP_K": 30, "TraceContextTextMapPropagator": MagicMock(), "tracer": MagicMock(),
@@ -74,6 +74,7 @@ def runtime_for(
                         "evidence": evidence, "semantic_score": evidence["semantic_score"]} for evidence in documents)
         for key in ("region", "city", "category", "source_category", "latitude", "longitude", "tour_content_id", "image_url", "homepage_url"):
             entry[key] = None
+        entry.setdefault("parent_place_id", None)
         entry.update(name="검사 공원", latest_seen_version=entry["source_version"])
     runtime = SimpleNamespace(
         evidence_count=count,
@@ -104,6 +105,26 @@ def request_for(
 
 
 class GeneralSearchContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_final_places_never_include_linked_parent_and_child_places(self) -> None:
+        palace, greenhouse, main_hall, other_palace, park = 378, 1416, 1417, 1411, 901
+        parents = {greenhouse: palace, main_hall: palace}
+
+        async def final_places(order: list[int], semantic_only: bool, limit: int = 3) -> list[tuple[int, int]]:
+            scores = [1 - index / 10 for index in range(len(order))]
+            places = [{**candidate(place_id, [document("궁궐이다.", relation=False)], [score]), "parent_place_id": parents.get(place_id)}
+                      for place_id, score in zip(order, scores, strict=True)]
+            runtime, _ = runtime_for(places, scores)
+            await runtime._complete_recommendation(request_for("궁궐을 보고 싶어", semantic_only=semantic_only, limit=limit))
+            return [(item["rank"], item["place_id"]) for item in runtime._save_recommendation_result.await_args.args[1]["items"]]
+        for semantic_only in (False, True):
+            with self.subTest(semantic_only=semantic_only):
+                self.assertEqual(await final_places([palace, greenhouse, main_hall, other_palace, park], semantic_only),
+                                 [(1, palace), (2, other_palace), (3, park)])
+                # 하위 장소의 순위가 더 높으면 그 하위 장소를 남긴다. 하위끼리도 함께 나오지 않는다.
+                self.assertEqual(await final_places([main_hall, greenhouse, other_palace, palace, park], semantic_only),
+                                 [(1, main_hall), (2, other_palace), (3, park)])
+                self.assertEqual(await final_places([greenhouse, palace], semantic_only), [(1, greenhouse)])
+
     async def test_wifi_connection_is_not_withheld_in_either_ranking_mode(self) -> None:
         wifi = document("와이파이 연결이 안정적이고 콘센트가 있다.", relation=False, kind=ContentKind.FACILITY)
         for semantic_only in (False, True):

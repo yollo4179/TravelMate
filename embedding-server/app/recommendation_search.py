@@ -26,7 +26,7 @@ from app.contextual.original_fields import OriginalEvidenceMode, attach_original
 from app.contextual.result_mapping import result_item
 from app.contextual.contracts import SourceType
 from app.contextual.excerpts import VISIT_TOPICS, ReviewedExcerptModule
-from app.contextual.ranking import EvidenceCount
+from app.contextual.ranking import EvidenceCount, one_per_linked_place
 from app.contextual.rerank_input import RerankInputMode, resolve_rerank_input
 
 RETRIEVE_TOP_K = 30
@@ -156,14 +156,13 @@ class RecommendationSearch:
                         reranking_span.set_attribute("reranking.score_min", min(scores))
                         reranking_span.set_attribute("reranking.score_max", max(scores))
                 ranked = input_strategy.rank(self, candidates, inputs, scores)
-                items = [self._to_result_item(row, rank, score) for rank, (row, score) in enumerate(ranked[: payload["limit"]], 1)]
                 rerank_status = "APPLIED"
             else:
-                items = [
-                    self._to_result_item(row, rank, None)
-                    for rank, row in enumerate(candidates[: payload["limit"]], 1)
-                ]
+                ranked = [(row, None) for row in candidates]
                 rerank_status = "SKIPPED" if candidates else "EMPTY"
+            # 자르기 전에 겹친 장소를 빼야 빈자리가 다음 순위로 채워진다.
+            final = one_per_linked_place(ranked)[: payload["limit"]]
+            items = [self._to_result_item(row, rank, score) for rank, (row, score) in enumerate(final, 1)]
 
             pipeline_span.set_attribute("search.returned_count", len(items))
             pipeline_span.set_attribute("reranking.status", rerank_status)
@@ -235,7 +234,7 @@ class RecommendationSearch:
             WITH eligible_places AS MATERIALIZED (
                 SELECT * FROM place_embeddings WHERE {' AND '.join(metadata.conditions)}
             )
-            SELECT place_id, source_version, latest_seen_version, name,
+            SELECT place_id, parent_place_id, source_version, latest_seen_version, name,
                    CASE WHEN evidence IS NOT NULL THEN
                        (evidence->>'context_text') || E'\n\n' || (evidence->>'chunk_text')
                        ELSE description END AS description,

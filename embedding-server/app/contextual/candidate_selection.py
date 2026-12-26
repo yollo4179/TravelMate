@@ -8,6 +8,7 @@ from typing import Any, Protocol
 from .excerpts import VISIT_TOPICS, ReviewedExcerptModule
 from .observation_search import ObservationFilter
 
+# 잠정값(2026-12-26). 평가 질문 30개를 보고 다시 고르지 않는다.
 MAX_REVIEW_CANDIDATES = 15
 
 

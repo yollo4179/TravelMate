@@ -482,13 +482,20 @@ FROM (
   장소를 이미 뽑힌 장소를 빼고 최대 15곳 더한다. `CONTEXTUAL_RERANK_INPUT=base-and-review`에서만 쓸 수 있다.
 - 관찰 조건이 있는 검색은 항상 `nearest-chunk`다.
 
+2026-12-26에 `base-then-review`와 0.54를 채택했다. 시험 환경(`compose.common-evaluation.yaml`)의 기본값이고, 환경 변수
+`CONTEXTUAL_CANDIDATES=nearest-chunk`, `CONTEXTUAL_REVIEW_MIN_SIMILARITY=0`으로 이전 방식에 돌아간다. 코드 기본값과
+원본 DB를 쓰는 stack 설정은 원본에 적용할 때까지 이전 방식이다.
+
+어느 방식이든 최종 결과에는 상위·하위로 연결된 장소를 하나만 남기고 다음 순위로 채운다(`one_per_linked_place`).
+상위 장소가 같은 하위 장소끼리도 함께 나오지 않는다. 연결은 `place_embeddings.parent_place_id`에 있는 것만 본다.
+
 리랭커에 넣는 글은 `CONTEXTUAL_RERANK_INPUT`으로 정한다. BGE-M3 및 기존 BGE reranker의 모델·실행 전략·정밀도는 변경하지 않는다.
 
 - `base-and-review`(기본값): 질문과 가장 가까운 기본 설명 1개와 방문 후기 최대 1개를 `[기본 설명]`, `[방문 후기]`로
   구분해 한 글로 잇고 장소마다 한 번 평가한다. 후기가 없으면 기본 설명만 넣는다. 최대 길이를 넘으면 각자 뒤를 잘라
   둘 다 남긴다. 결과의 description은 기본 설명이고, 두 근거는 evidence_chunks에 담는다.
-  `CONTEXTUAL_REVIEW_MIN_SIMILARITY`(기본값 0)보다 질문 유사도가 낮은 후기는 붙이지 않는다. 개발용 질문 20개로 고른 값은 0.54이다.
-  `CONTEXTUAL_CANDIDATES`와 이 값은 적용을 승인받기 전이라 기본값과 stack 설정에는 아직 넣지 않았다.
+  `CONTEXTUAL_REVIEW_MIN_SIMILARITY`(기본값 0)보다 질문 유사도가 낮은 후기는 붙이지 않는다. 채택한 값은 0.54이다.
+  개발용 질문 20개로 고른 **잠정값**이며, 평가 질문 30개를 보고 다시 고르지 않는다. 최대 15곳도 같은 잠정값이다.
 - `nearest-chunk`: 이전 방식. 가장 가까운 청크 하나의 문맥+원문만 넣는다.
 - 관찰 조건(이동 관계 등)이 있는 검색은 조건에 맞는 근거를 평가해야 하므로 항상 `nearest-chunk` 경로를 쓴다.
 

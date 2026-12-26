@@ -126,6 +126,14 @@ def dropped_candidates(baseline: dict[str, Any], run: dict[str, Any]) -> dict[st
                       for old, new in zip(baseline[part], run[part], strict=True)) for part in ("experience", "regression")}
 
 
+def linked_top_places(run: dict[str, Any], parents: dict[int, int]) -> dict[str, list[str]]:
+    """상위 3곳에 상위·하위로 연결된 장소나 상위 장소가 같은 장소가 함께 나온 질문."""
+    def overlaps(places: list[dict[str, Any]]) -> bool:
+        families = [parents.get(place["place_id"], place["place_id"]) for place in places[:TOP]]
+        return len(set(families)) < len(families)
+    return {part: [row["id"] for row in run[part] if overlaps(row["results"])] for part in ("experience", "location", "regression")}
+
+
 def first_changes(baseline: dict[str, Any], run: dict[str, Any], golden: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     changes = []
     for old, new in zip(baseline["regression"], run["regression"], strict=True):
@@ -154,6 +162,8 @@ async def main(directory: Path) -> None:
     for name, run in runs.items():
         connection = await connect(run["database"])
         location = await check_location(connection, {row["id"]: row for row in run["location"]})
+        parents = {row["place_id"]: row["parent_place_id"] for row in await connection.fetch(
+            "SELECT place_id, parent_place_id FROM place_embeddings WHERE parent_place_id IS NOT NULL")}
         await connection.close()
         report[name] = {
             "interpretation_correct": sum(not row["interpretation_errors"] for row in location),
@@ -164,6 +174,7 @@ async def main(directory: Path) -> None:
                                            for evidence in place["evidence"]) for part in ("experience", "regression")},
             "experience_top3": reviewed_share(run["experience"], reviewed, TOP),
             "candidates": {part: reviewed_share(run[part], reviewed, None) for part in ("experience", "regression")},
+            "linked_places_in_top3": linked_top_places(run, parents),
             "dropped_baseline_candidates": dropped_candidates(runs[BASELINE], run),
             "regression": regression_report(run, golden),
             "regression_first_changes": first_changes(runs[BASELINE], run, golden),

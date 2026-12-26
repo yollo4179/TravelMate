@@ -13,6 +13,10 @@ services:
       CONTEXTUAL_RELATION_RETRIEVAL: chunk-only
       CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE: "1"
       CONTEXTUAL_RERANK_INPUT: base-and-review
+      # 채택한 방식(관련 후기 + 후보 보장). 0.54는 잠정값이다. 이전 방식: nearest-chunk와 0.
+      # docker-compose.stack.yml은 원본 DB를 쓰므로 원본에 적용할 때까지 이전 방식으로 둔다.
+      CONTEXTUAL_CANDIDATES: ${CONTEXTUAL_CANDIDATES:-base-then-review}
+      CONTEXTUAL_REVIEW_MIN_SIMILARITY: ${CONTEXTUAL_REVIEW_MIN_SIMILARITY:-0.54}
       # Attaches the frozen TourAPI description of bound places (currently 311 and 378) as citable originals.
       PRESERVED_ORIGINAL_EVIDENCE: post-retrieval-field-v1
       # 32 pairs at fp32 overflowed the 6 GB GPU into shared memory; see embedding-server/app/reranker.py.

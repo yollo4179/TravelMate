@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, patch
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1])]
 from app.contextual.observation_search import ObservationFilter
+from app.contextual.candidate_selection import CandidateMode
 from app.contextual.contracts import ContentKind
 from app.contextual.rerank_input import BaseAndReviewInput, NearestChunkInput, RerankInputMode, fit_sections, resolve_rerank_input
 
@@ -101,9 +102,17 @@ class RerankInputTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(sys.modules, stubs):
             sys.modules.pop("app.recommendation_search", None)
             from app.recommendation_search import RecommendationSearch
-        def mode(**environment: str) -> RerankInputMode:
+        def search(**environment: str) -> RecommendationSearch:
             with patch.dict(os.environ, environment):
-                return RecommendationSearch(None).rerank_input_mode
+                return RecommendationSearch(None)
+
+        def mode(**environment: str) -> RerankInputMode:
+            return search(**environment).rerank_input_mode
+        adopted = {"CONTEXTUAL_CANDIDATES": "base-then-review", "CONTEXTUAL_REVIEW_MIN_SIMILARITY": "0.54"}
+        rolled_back = {"CONTEXTUAL_CANDIDATES": "nearest-chunk", "CONTEXTUAL_REVIEW_MIN_SIMILARITY": "0"}
+        for environment, expected in ((adopted, (CandidateMode.BASE_THEN_REVIEW, .54)), (rolled_back, (CandidateMode.NEAREST_CHUNK, 0))):
+            configured = search(**environment)
+            self.assertEqual((configured.candidate_mode, configured.review_min_similarity), expected)
         self.assertEqual(mode(), RerankInputMode.BASE_AND_REVIEW)
         self.assertEqual(mode(CONTEXTUAL_RERANK_INPUT="nearest-chunk", CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE="2"), RerankInputMode.NEAREST_CHUNK)
         for environment in ({"CONTEXTUAL_RERANK_INPUT": "unknown"}, {"CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE": "2"},
