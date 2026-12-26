@@ -1,9 +1,6 @@
 package com.yollo.TravelMate.domain.place.location;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -23,7 +20,6 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
@@ -31,22 +27,15 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.yollo.TravelMate.ai.llm.base.LlmClient;
-import com.yollo.TravelMate.ai.llm.base.LlmTurn;
 import com.yollo.TravelMate.config.observability.SearchTracing;
 import com.yollo.TravelMate.domain.place.client.GrpcPlaceSearchTransport;
 import com.yollo.TravelMate.domain.place.client.PlaceSearchTransport;
 import com.yollo.TravelMate.domain.place.client.PlaceSemanticSearchClient;
 import com.yollo.TravelMate.domain.place.data.result.PlaceSemanticSearchResult;
 import com.yollo.TravelMate.domain.place.data.result.SearchEvidenceChunk;
-import com.yollo.TravelMate.domain.place.repository.AnchorPlaceRepository;
 import com.yollo.TravelMate.domain.place.repository.LegalDistrictRepository;
 import com.yollo.TravelMate.domain.place.service.PlaceSemanticSearchService.RankingMode;
 import com.yollo.TravelMate.domain.plan.data.request.PlanContext;
-import com.yollo.TravelMate.domain.route.client.StraightLineWalkTimeProvider;
-import com.yollo.TravelMate.domain.route.client.WalkTimeClient;
-import com.yollo.TravelMate.domain.route.client.WalkTimeProvider;
-import com.yollo.TravelMate.domain.route.data.internal.GeoPoint;
 
 import io.opentelemetry.api.OpenTelemetry;
 
@@ -127,36 +116,12 @@ class ReviewComparisonRunTest {
     private List<Map<String, Object>> location(PlaceSemanticSearchClient search) throws IOException {
         Map<String, JsonNode> parses = lines(PARSES).stream()
                 .collect(Collectors.toMap(line -> line.path("id").asText(), Function.identity()));
-        var places = new AnchorPlaceRepository(jdbc);
         List<Map<String, Object>> outputs = new ArrayList<>();
         for (JsonNode question : lines("location-v1.0.0/questions.jsonl")) {
-            LlmClient llm = mock(LlmClient.class);
-            String answer = parses.get(question.path("id").asText()).path("answer").toString();
-            when(llm.chat(any(), any(), any())).thenReturn(LlmTurn.builder().content(answer).build());
-            var service = new LocationSearchService(
-                    new LocationQueryParser(llm, mapper, new DefaultResourceLoader()),
-                    List.of(new CurrentLocationResolver(PlaceSearchTransport.Kind.GRPC), new NamedPlaceResolver(places),
-                            new SelectedPlaceResolver(places), new AdminAreaResolver(), new NoLocationResolver()),
-                    new LocationRangePolicy(500, 1000, 2000, List.of(500, 1000, 2000, 3000)),
-                    places,
-                    districts,
-                    search,
-                    new WalkTimeClient(List.of(new StraightLineWalkTimeProvider()), WalkTimeProvider.Kind.STRAIGHT_LINE)
-            );
-            outputs.add(locationOutput(question.path("id").asText(), service.execute(request(question))));
+            JsonNode answer = parses.get(question.path("id").asText()).path("answer");
+            outputs.add(locationOutput(question.path("id").asText(), LocationQuestionSearch.execute(question, answer, search, jdbc)));
         }
         return outputs;
-    }
-
-    private LocationSearchRequest request(JsonNode question) {
-        JsonNode current = question.path("request").path("current_location");
-        JsonNode selected = question.path("request").path("selected_place");
-        return new LocationSearchRequest(
-                question.path("query").asText(),
-                question.path("filters").path("region").asText(),
-                current.isObject() ? GeoPoint.of(current.path("lat").asDouble(), current.path("lon").asDouble()) : null,
-                selected.isObject() ? selected.path("place_id").asLong() : null
-        );
     }
 
     private Map<String, Object> locationOutput(

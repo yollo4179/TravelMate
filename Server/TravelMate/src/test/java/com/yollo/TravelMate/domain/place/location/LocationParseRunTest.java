@@ -21,7 +21,6 @@ import com.yollo.TravelMate.ai.llm.budget.LlmCallGuard;
 import com.yollo.TravelMate.ai.llm.budget.TokenBudget;
 import com.yollo.TravelMate.ai.llm.derived.OpenAiLlmClient;
 import com.yollo.TravelMate.ai.llm.observation.ExecutionRecorder;
-import com.yollo.TravelMate.domain.route.data.internal.GeoPoint;
 
 /** 유료: 위치 질문 12개를 앱과 같은 코드로 OpenAI에 보내 나눈 답을 남긴다. 토큰 수는 같은 폴더의 execution.jsonl에 남는다. */
 @EnabledIfEnvironmentVariable(named = "LOCATION_PARSE_OUT", matches = ".+")
@@ -55,22 +54,11 @@ class LocationParseRunTest {
         for (String line : Files.readAllLines(QUESTIONS)) {
             JsonNode question = mapper.readTree(line);
             var answer = mapper.createObjectNode().put("id", question.path("id").asText());
-            answer.set("answer", mapper.valueToTree(parser.execute(request(question))));
+            answer.set("answer", mapper.valueToTree(parser.execute(LocationQuestionSearch.request(question))));
             answers.add(answer.toString());
         }
         // 이미 있는 답을 덮어쓰지 않아 다시 부른 결과로 바꿔치기할 수 없다.
         Files.write(directory.resolve("llm-parses.jsonl"), answers, java.nio.file.StandardOpenOption.CREATE_NEW);
         assertThat(answers).hasSize(12);
-    }
-
-    private static LocationSearchRequest request(JsonNode question) {
-        JsonNode current = question.path("request").path("current_location");
-        JsonNode selected = question.path("request").path("selected_place");
-        return new LocationSearchRequest(
-                question.path("query").asText(),
-                question.path("filters").path("region").asText(),
-                current.isObject() ? GeoPoint.of(current.path("lat").asDouble(), current.path("lon").asDouble()) : null,
-                selected.isObject() ? selected.path("place_id").asLong() : null
-        );
     }
 }
