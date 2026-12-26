@@ -112,7 +112,9 @@ public class GrpcPlaceSearchTransport implements PlaceSearchTransport {
     }
 
     private static RecommendRequest request(String requestId, PlaceSearchQuery query) {
-        Filters.Builder filters = Filters.newBuilder().addAllExcludePlaceIds(query.excludePlaceIds());
+        Filters.Builder filters = Filters.newBuilder()
+                .addAllExcludePlaceIds(query.excludePlaceIds())
+                .addAllLegalDistrictCodes(query.legalDistrictCodes());
         if (query.region() != null) filters.setRegion(query.region());
         if (query.city() != null) filters.setCity(query.city());
         if (query.category() != null) filters.setCategory(query.category());

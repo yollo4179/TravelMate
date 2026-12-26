@@ -117,6 +117,7 @@ class GrpcPlaceSearchTransportTest {
                 "서울역 근처 공원",
                 "서울",
                 null,
+                List.of("11110"),
                 null,
                 5,
                 area,

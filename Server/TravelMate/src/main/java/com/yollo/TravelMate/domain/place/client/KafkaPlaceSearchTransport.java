@@ -90,6 +90,7 @@ public class KafkaPlaceSearchTransport implements PlaceSearchTransport {
                     query,
                     region,
                     city,
+                    search.legalDistrictCodes(),
                     category,
                     limit,
                     search.area(),
@@ -224,6 +225,7 @@ public class KafkaPlaceSearchTransport implements PlaceSearchTransport {
             String query,
             String region,
             String city,
+            List<String> legalDistrictCodes,
             String category,
             int limit,
             PlanContext.Area area,
@@ -250,6 +252,7 @@ public class KafkaPlaceSearchTransport implements PlaceSearchTransport {
         ObjectNode filters = request.putObject("filters");
         putNullable(filters, "region", region);
         putNullable(filters, "city", city);
+        legalDistrictCodes.forEach(filters.putArray("legal_district_codes")::add);
         putNullable(filters, "category", category);
         if (area == null) {
             filters.putNull("area");

@@ -42,34 +42,43 @@ public class TourApiUrlBuilder {
 
     /** detailInfo2처럼 결과가 100건을 넘어 페이지를 넘겨야 할 때 사용. */
     public String detail(String path, String contentId, String contentTypeId, int numOfRows, int pageNo) {
-        String url = base(path)
+        return base(path)
             .queryParam("contentId", contentId)
             .queryParam("contentTypeId", contentTypeId)
             .queryParam("numOfRows", numOfRows)
             .queryParam("pageNo", pageNo)
             .build(true)
             .toUriString();
-
-        return url;
     }
 
     /** detailCommon2 (overview 개요 조회) */
     public String detailCommon(String contentId) {
-        String url = base("/detailCommon2")
+        return base("/detailCommon2")
                 .queryParam("contentId", contentId)
                 .queryParam("numOfRows", 1)
                 .queryParam("pageNo", 1)
                 .build(true)
                 .toUriString();
-
-
-        return url;
     }
 
-    /** areaBasedList2 지역기반 목록 조회 URL을 생성합니다. */
-    public String areaBasedList(String areaCode, String contentTypeId, int numOfRows, int pageNo) {
+    /** ldongCode2 법정동 코드표에서 시도 하나의 시군구 목록을 조회하는 URL. */
+    public String legalDistricts(String regionCode, int numOfRows) {
+        return base("/ldongCode2")
+                .queryParam("lDongRegnCd", regionCode)
+                .queryParam("lDongListYn", "Y")
+                .queryParam("numOfRows", numOfRows)
+                .queryParam("pageNo", 1)
+                .build(true)
+                .toUriString();
+    }
+
+    /**
+     * areaBasedList2 지역기반 목록 조회 URL을 생성합니다.
+     * 옛 areaCode는 TourAPI가 장소마다 비우고 있어, 그 조건으로 부르면 오류 없이 대부분이 빠진다.
+     */
+    public String areaBasedList(String regionCode, String contentTypeId, int numOfRows, int pageNo) {
         return base("/areaBasedList2")
-                .queryParam("areaCode", areaCode)
+                .queryParam("lDongRegnCd", regionCode)
                 .queryParam("contentTypeId", contentTypeId)
                 .queryParam("arrange", "A")   // A: 제목순
                 .queryParam("numOfRows", numOfRows)
@@ -78,11 +87,11 @@ public class TourApiUrlBuilder {
                 .toUriString();
     }
 
-    /** areaBasedList2 오버로드 - 시군구코드(sigunguCode)까지 넣어서 세부지역까지 검색 */
-    public String areaBasedList(String areaCode, String sigunguCode, String contentTypeId, int numOfRows, int pageNo) {
+    /** areaBasedList2 오버로드 - 시군구 코드까지 넣어서 세부지역까지 검색 */
+    public String areaBasedList(String regionCode, String districtCode, String contentTypeId, int numOfRows, int pageNo) {
         return base("/areaBasedList2")
-                .queryParam("areaCode", areaCode)
-                .queryParam("sigunguCode", sigunguCode)
+                .queryParam("lDongRegnCd", regionCode)
+                .queryParam("lDongSignguCd", districtCode)
                 .queryParam("contentTypeId", contentTypeId)
                 .queryParam("arrange", "A")   // A: 제목순
                 .queryParam("numOfRows", numOfRows)

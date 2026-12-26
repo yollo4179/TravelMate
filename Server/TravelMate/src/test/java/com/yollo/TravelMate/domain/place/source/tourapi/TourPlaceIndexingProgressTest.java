@@ -36,6 +36,7 @@ import com.yollo.TravelMate.domain.place.source.tourapi.repository.TourPlaceRawR
 import com.yollo.TravelMate.domain.place.source.tourapi.mapper.TourPlaceCoordinateValidator;
 import com.yollo.TravelMate.domain.place.source.tourapi.mapper.TourPlaceDescriptionBuilder;
 import com.yollo.TravelMate.domain.place.source.tourapi.mapper.TourPlaceRawMapper;
+import com.yollo.TravelMate.domain.place.source.tourapi.service.TourPlaceDuplicateFinder;
 import com.yollo.TravelMate.domain.place.source.tourapi.service.TourPlaceIndexingService;
 import com.yollo.TravelMate.domain.place.source.tourapi.service.TourPlacePersistenceService;
 
@@ -51,6 +52,7 @@ class TourPlaceIndexingProgressTest {
             repository,
             new TourPlaceRawMapper(json, new LclsSystemCodeLookup(json), new TourPlaceDescriptionBuilder()),
             new TourPlaceCoordinateValidator(),
+            new TourPlaceDuplicateFinder(catalog),
             embeddings,
             new TourPlacePersistenceService(catalog, details, repository)
     );

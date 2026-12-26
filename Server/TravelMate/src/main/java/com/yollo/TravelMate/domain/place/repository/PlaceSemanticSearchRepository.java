@@ -15,6 +15,9 @@ import io.opentelemetry.api.trace.Span;
 @Repository
 public class PlaceSemanticSearchRepository {
 
+    private static final String DISTRICT_FILTER =
+            " and legal_district_code in (select code from legal_district_names where %s = ?) ";
+
     private static final RowMapper<PlaceResult> PLACE_ROW_MAPPER =
             (resultSet, rowNumber) -> new PlaceResult(
                     resultSet.getLong("id"),
@@ -66,7 +69,7 @@ public class PlaceSemanticSearchRepository {
                        latitude, longitude, tour_content_id, image_url, homepage_url,
                        1 - (embedding <=> ?::vector) as similarity
                 from places
-                where embedding is not null
+                where status = 'ACTIVE' and embedding is not null
                   and 1 - (embedding <=> ?::vector) >= ?
                 """);
         List<Object> parameters = new ArrayList<>();
@@ -74,9 +77,9 @@ public class PlaceSemanticSearchRepository {
         parameters.add(vector);
         parameters.add(minimumSimilarity);
 
-        appendFilter(sql, parameters, "region", region);
-        appendFilter(sql, parameters, "city", city);
-        appendFilter(sql, parameters, "category", category);
+        appendFilter(sql, parameters, DISTRICT_FILTER.formatted("region_name"), region);
+        appendFilter(sql, parameters, DISTRICT_FILTER.formatted("district_name"), city);
+        appendFilter(sql, parameters, " and category = ? ", category);
         if (area != null) {
             // 범위를 먼저 적용해야 범위 밖 top-K가 안쪽 후보를 밀어내지 않는다.
             sql.append(" AND ").append(PlaceDistanceSql.HAS_COORDINATES)
@@ -109,13 +112,13 @@ public class PlaceSemanticSearchRepository {
     private static void appendFilter(
             StringBuilder sql,
             List<Object> parameters,
-            String column,
+            String condition,
             String value
     ) {
         if (value == null || value.isBlank()) {
             return;
         }
-        sql.append(" and ").append(column).append(" = ? ");
+        sql.append(condition);
         parameters.add(value);
     }
 }

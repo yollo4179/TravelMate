@@ -2,11 +2,14 @@ package com.yollo.TravelMate.domain.place.client;
 
 import java.util.List;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.yollo.TravelMate.domain.conversation.pipeline.ModuleSelection;
 import com.yollo.TravelMate.domain.place.data.result.PlaceSemanticSearchResult;
+import com.yollo.TravelMate.domain.place.repository.LegalDistrictRepository;
 import com.yollo.TravelMate.domain.place.service.PlaceSemanticSearchService.RankingMode;
 import com.yollo.TravelMate.domain.plan.data.request.PlanContext;
 
@@ -17,13 +20,18 @@ import com.yollo.TravelMate.domain.plan.data.request.PlanContext;
 @Component
 public class PlaceSemanticSearchClient {
 
+    private static final Logger log = LoggerFactory.getLogger(PlaceSemanticSearchClient.class);
+
     private final PlaceSearchTransport transport;
+    private final LegalDistrictRepository legalDistricts;
 
     public PlaceSemanticSearchClient(
             List<PlaceSearchTransport> transports,
+            LegalDistrictRepository legalDistricts,
             @Value("${travelmate.search.transport:KAFKA}") PlaceSearchTransport.Kind kind
     ) {
         this.transport = ModuleSelection.requireOne(transports, candidate -> candidate.supports(kind), "place search transport");
+        this.legalDistricts = legalDistricts;
     }
 
     public List<PlaceSemanticSearchResult> search(
@@ -48,15 +56,29 @@ public class PlaceSemanticSearchClient {
             RankingMode rankingMode,
             List<Long> excludePlaceIds
     ) {
+        String regionName = blankToNull(region);
+        String districtName = blankToNull(city);
+        boolean regionRequested = regionName != null || districtName != null;
+        List<String> legalDistrictCodes = regionRequested ? legalDistricts.findCodes(regionName, districtName) : List.of();
+        if (regionRequested && legalDistrictCodes.isEmpty()) {
+            // 지역 조건을 빼고 검색하면 다른 지역 장소가 나오므로 결과 없음으로 끝낸다. 코드표를 받지 않은 DB도 여기로 온다.
+            log.warn("지역 이름에 맞는 법정동 코드가 없습니다: region={}, city={}", regionName, districtName);
+            return List.of();
+        }
         return transport.execute(new PlaceSearchQuery(
                 query,
-                region,
-                city,
+                regionName,
+                districtName,
+                legalDistrictCodes,
                 category,
                 limit,
                 area,
                 rankingMode,
                 excludePlaceIds
         ));
+    }
+
+    private static String blankToNull(String name) {
+        return name == null || name.isBlank() ? null : name.strip();
     }
 }

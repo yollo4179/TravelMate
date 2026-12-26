@@ -3,6 +3,7 @@ package com.yollo.TravelMate.domain.place.source.tourapi.service;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,6 +11,7 @@ import org.springframework.stereotype.Service;
 
 import com.yollo.TravelMate.ai.embedding.base.EmbeddingClient;
 import com.yollo.TravelMate.domain.place.data.internal.PlaceCreateCommand;
+import com.yollo.TravelMate.domain.place.data.internal.SimilarPlace;
 import com.yollo.TravelMate.domain.place.source.tourapi.code.TourCoordinateStatus;
 import com.yollo.TravelMate.domain.place.source.tourapi.code.TourPlaceProcessingReason;
 import com.yollo.TravelMate.domain.place.source.tourapi.data.TourPlaceCandidate;
@@ -32,10 +34,19 @@ public class TourPlaceIndexingService {
     private final TourPlaceRawRepository rawRepository;
     private final TourPlaceRawMapper rawMapper;
     private final TourPlaceCoordinateValidator coordinateValidator;
+    private final TourPlaceDuplicateFinder duplicateFinder;
     private final EmbeddingClient embeddingClient;
     private final TourPlacePersistenceService persistenceService;
 
     public ProcessResult processRaw(int limit) {
+        return processRaw(limit, Set.of());
+    }
+
+    /** confirmedDistinctIds: 이름과 위치가 비슷하지만 다른 장소라고 사람이 확인한 contentid. 중복 의심에서 뺀다. */
+    public ProcessResult processRaw(
+            int limit,
+            Set<String> confirmedDistinctIds
+    ) {
         List<RawRow> rawRows = rawRepository.findUnprocessed(limit);
         if (rawRows.isEmpty()) {
             return ProcessResult.builder().processingRecords(List.of()).build();
@@ -46,6 +57,7 @@ public class TourPlaceIndexingService {
         int skippedWithoutOverview = 0;
         int skippedUnparseable = 0;
         int skippedInvalidCoordinates = 0;
+        int skippedSuspectedDuplicates = 0;
 
         int pageLimit = limit;
         while (!rawRows.isEmpty()) {
@@ -76,6 +88,19 @@ public class TourPlaceIndexingService {
                     ));
                     log.warn("좌표 검증 실패로 원본을 미처리 상태로 보존합니다: tourContentId={}, status={}",
                             rawRow.tourContentId(), coordinateStatus);
+                    continue;
+                }
+                List<SimilarPlace> similarPlaces = confirmedDistinctIds.contains(rawRow.tourContentId())
+                        ? List.of()
+                        : duplicateFinder.find(mappedCandidate);
+                if (!similarPlaces.isEmpty()) {
+                    skippedSuspectedDuplicates++;
+                    processingRecords.add(TourPlaceProcessingRecord.from(
+                            rawRow,
+                            mappedCandidate,
+                            coordinateStatus,
+                            TourPlaceProcessingReason.DUPLICATE_SUSPECTED
+                    ).toBuilder().similarPlaces(similarPlaces).build());
                     continue;
                 }
                 if (!mappedCandidate.hasSearchableContent()) {
@@ -110,6 +135,7 @@ public class TourPlaceIndexingService {
                 .skippedWithoutOverview(skippedWithoutOverview)
                 .skippedUnparseable(skippedUnparseable)
                 .skippedInvalidCoordinates(skippedInvalidCoordinates)
+                .skippedSuspectedDuplicates(skippedSuspectedDuplicates)
                 .processingRecords(processingRecords)
                 .build();
     }
@@ -177,6 +203,7 @@ public class TourPlaceIndexingService {
                 candidate.description(),
                 candidate.region(),
                 candidate.city(),
+                candidate.item().legalDistrictCode(),
                 candidate.contentType().getLabel(),
                 candidate.sourceCategory() == null ? "tourapi" : candidate.sourceCategory(),
                 candidate.item().mapY(),
@@ -196,6 +223,7 @@ public class TourPlaceIndexingService {
             int skippedWithoutOverview,
             int skippedUnparseable,
             int skippedInvalidCoordinates,
+            int skippedSuspectedDuplicates,
             List<TourPlaceProcessingRecord> processingRecords
     ) {
         public ProcessResult {

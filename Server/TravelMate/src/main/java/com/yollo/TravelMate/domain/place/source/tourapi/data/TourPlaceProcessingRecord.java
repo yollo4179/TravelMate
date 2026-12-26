@@ -1,12 +1,15 @@
 package com.yollo.TravelMate.domain.place.source.tourapi.data;
 
+import java.util.List;
+
+import com.yollo.TravelMate.domain.place.data.internal.SimilarPlace;
 import com.yollo.TravelMate.domain.place.source.tourapi.code.TourCoordinateStatus;
 import com.yollo.TravelMate.domain.place.source.tourapi.code.TourPlaceProcessingReason;
 import com.yollo.TravelMate.domain.place.source.tourapi.repository.TourPlaceRawRepository.RawRow;
 
 import lombok.Builder;
 
-@Builder
+@Builder(toBuilder = true)
 public record TourPlaceProcessingRecord(
         String tourContentId,
         String originalListJson,
@@ -16,8 +19,13 @@ public record TourPlaceProcessingRecord(
         Double normalizedLatitude,
         Double normalizedLongitude,
         TourCoordinateStatus coordinateStatus,
-        TourPlaceProcessingReason reason
+        TourPlaceProcessingReason reason,
+        List<SimilarPlace> similarPlaces
 ) {
+    public TourPlaceProcessingRecord {
+        similarPlaces = similarPlaces == null ? List.of() : List.copyOf(similarPlaces);
+    }
+
     public static TourPlaceProcessingRecord from(
             RawRow original,
             TourPlaceCandidate normalized,

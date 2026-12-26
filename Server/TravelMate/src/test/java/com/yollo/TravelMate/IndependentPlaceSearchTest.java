@@ -186,9 +186,10 @@ class IndependentPlaceSearchTest {
         var actual = new KafkaPlaceSearchTransport(mock(JdbcTemplate.class), mapper, mock(TransactionTemplate.class),
                 mock(SearchTracing.class), "mock-topic", 1);
         JsonNode kafka = ReflectionTestUtils.invokeMethod(actual, "buildRequest", UUID.randomUUID(), request.query(),
-                request.region(), request.city(), "관광지", request.limit(), request.area().toPlanArea(), request.rankingMode(), request.excludePlaceIds());
+                request.region(), request.city(), List.of("11110"), "관광지", request.limit(), request.area().toPlanArea(), request.rankingMode(), request.excludePlaceIds());
         assertEquals("서울", kafka.path("filters").path("region").asText());
         assertEquals("종로", kafka.path("filters").path("city").asText());
+        assertEquals("11110", kafka.path("filters").path("legal_district_codes").get(0).asText());
         assertEquals("관광지", kafka.path("filters").path("category").asText());
         assertEquals(378, kafka.path("filters").path("exclude_place_ids").get(0).asInt());
         assertEquals(500, kafka.path("filters").path("area").path("radius_meters").asInt());

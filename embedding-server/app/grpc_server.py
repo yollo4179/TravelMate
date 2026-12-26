@@ -51,6 +51,7 @@ def request_payload(request: pb.RecommendRequest) -> dict[str, Any]:
             "category": _optional(filters, "category"),
             "area": area,
             "exclude_place_ids": list(filters.exclude_place_ids),
+            "legal_district_codes": list(filters.legal_district_codes),
         },
         "traceparent": _optional(request, "traceparent"),
         "tracestate": _optional(request, "tracestate"),

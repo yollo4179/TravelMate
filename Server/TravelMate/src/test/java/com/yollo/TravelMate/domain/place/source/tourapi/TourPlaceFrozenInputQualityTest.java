@@ -41,6 +41,7 @@ import com.yollo.TravelMate.domain.place.source.tourapi.mapper.TourPlaceDescript
 import com.yollo.TravelMate.domain.place.source.tourapi.mapper.TourPlaceRawMapper;
 import com.yollo.TravelMate.domain.place.source.tourapi.repository.TourPlaceRawRepository;
 import com.yollo.TravelMate.domain.place.source.tourapi.repository.TourPlaceRawRepository.RawRow;
+import com.yollo.TravelMate.domain.place.source.tourapi.service.TourPlaceDuplicateFinder;
 import com.yollo.TravelMate.domain.place.source.tourapi.service.TourPlaceIndexingService;
 import com.yollo.TravelMate.domain.place.source.tourapi.service.TourPlacePersistenceService;
 import com.yollo.TravelMate.domain.place.source.tourapi.support.TourPlaceTextNormalizer;
@@ -61,6 +62,7 @@ class TourPlaceFrozenInputQualityTest {
             repository,
             mapper,
             coordinates,
+            mock(TourPlaceDuplicateFinder.class),
             embeddings,
             persistence
     );

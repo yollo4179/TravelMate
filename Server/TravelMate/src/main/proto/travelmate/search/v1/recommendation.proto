@@ -41,6 +41,8 @@ message Filters {
   optional string category = 3;
   optional Area area = 4;
   repeated int64 exclude_place_ids = 5;
+  // 법정동 코드(시도 + 시군구). 하나라도 맞으면 된다. 값이 있으면 region·city 이름은 비교하지 않는다.
+  repeated string legal_district_codes = 6;
 }
 
 message RecommendRequest {

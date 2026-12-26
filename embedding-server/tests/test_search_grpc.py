@@ -53,7 +53,7 @@ class SearchGrpcTests(unittest.IsolatedAsyncioTestCase):
         request = pb.RecommendRequest(
             request_id="req-1", query="서울역 근처 쉬기 좋은 공원", ranking_mode=pb.RERANKED, limit=5,
             traceparent="00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
-            filters=pb.Filters(region="서울", exclude_place_ids=[3, 4], area=pb.Area(
+            filters=pb.Filters(region="서울", exclude_place_ids=[3, 4], legal_district_codes=["11110"], area=pb.Area(
                 type=pb.CIRCLE, center=pb.Coordinate(lat=37.5547, lon=126.9707), radius_meters=1500)),
         )
 
@@ -63,7 +63,7 @@ class SearchGrpcTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((request_id, context_version), ("req-1", 0))
         self.assertEqual(payload, {
             "query": "서울역 근처 쉬기 좋은 공원", "ranking_mode": "RERANKED", "limit": 5,
-            "filters": {"region": "서울", "city": None, "category": None, "exclude_place_ids": [3, 4],
+            "filters": {"region": "서울", "city": None, "category": None, "exclude_place_ids": [3, 4], "legal_district_codes": ["11110"],
                         "area": {"type": "CIRCLE", "center": {"lat": 37.5547, "lon": 126.9707}, "radius_meters": 1500}},
             "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", "tracestate": None,
         })

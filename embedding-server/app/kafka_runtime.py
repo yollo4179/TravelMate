@@ -15,11 +15,10 @@ from anyio import to_thread
 from app.embedder import embedder
 from app.observability import tracer
 # RankingMode·RETRIEVE_TOP_K는 평가 도구가 이 모듈에서 가져가므로 계속 노출한다.
-from app.recommendation_search import RETRIEVE_TOP_K, RankingMode, RecommendationSearch, trace_parent  # noqa: F401
+from app.recommendation_search import MAX_RECOMMENDATION_LIMIT, RETRIEVE_TOP_K, RankingMode, RecommendationSearch, trace_parent  # noqa: F401
 from app.enrichment.contracts import ExistingPlace
-from app.enrichment.evidence import search_description
 from app.enrichment.repository import latest_snapshot
-from app.contextual.pipeline import tourapi_chunks, legacy_evidence_chunks, select_active, index_embedding_inputs
+from app.contextual.pipeline import tourapi_chunks, select_active, index_embedding_inputs
 from app.contextual.repository import desired_chunks, activate_chunks, preserve_chunks, store_relation_embeddings, reviewed_excerpt_chunks
 from app.contextual.selection import ActiveSelectionVersion, DEFAULT_ACTIVE_SELECTION
 from app.contextual.contracts import MIN_TARGET_ACTIVE_CHUNKS
@@ -160,8 +159,8 @@ class KafkaRuntime(RecommendationSearch):
                         INSERT INTO place_embeddings
                             (place_id, source_version, latest_seen_version, name, description,
                              region, city, category, source_category, latitude, longitude,
-                             tour_content_id, image_url, homepage_url, embedding, document_status)
-                        VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NULL, 'READY')
+                             tour_content_id, image_url, homepage_url, legal_district_code, embedding, document_status)
+                        VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULL, 'READY')
                         ON CONFLICT (place_id) DO UPDATE SET
                             latest_seen_version = GREATEST(place_embeddings.latest_seen_version, EXCLUDED.latest_seen_version)
                         """,
@@ -178,6 +177,7 @@ class KafkaRuntime(RecommendationSearch):
                         source.get("tour_content_id"),
                         source.get("image_url"),
                         source.get("homepage_url"),
+                        source.get("legal_district_code"),
                     )
 
     async def _consume_recommendation_requests(self) -> None:
@@ -194,7 +194,7 @@ class KafkaRuntime(RecommendationSearch):
             raise ValueError("Unsupported recommendation event")
         if not isinstance(event.get("query"), str) or not event["query"].strip():
             raise ValueError("Recommendation query must not be empty")
-        if not 1 <= int(event.get("limit", 0)) <= 20:
+        if not 1 <= int(event.get("limit", 0)) <= MAX_RECOMMENDATION_LIMIT:
             raise ValueError("Recommendation limit is outside the supported range")
         request_id = uuid.UUID(event["request_id"])
         event_id = uuid.UUID(event["event_id"])
@@ -246,7 +246,7 @@ class KafkaRuntime(RecommendationSearch):
         enrichment = await latest_snapshot(self.database_pool, place)
         chunk_generation, imported_chunks = await desired_chunks(self.database_pool, place)
         excerpt_chunks = await reviewed_excerpt_chunks(self.database_pool, place)
-        all_chunks = imported_chunks + excerpt_chunks + tourapi_chunks(place) + legacy_evidence_chunks(place, enrichment)
+        all_chunks = imported_chunks + tourapi_chunks(place) + excerpt_chunks
         active_chunks = select_active(
             place.place_id,
             all_chunks,
@@ -254,7 +254,6 @@ class KafkaRuntime(RecommendationSearch):
         )
         archive_root = Path(os.environ.get("LOCATION_REVIEW_DIR", "LocationReview"))
         await to_thread.run_sync(lambda: archive_index_input(archive_root, place, all_chunks))
-        augmented_description = search_description(place, enrichment["document"]) if enrichment else None
         with tracer().start_as_current_span("embedding.model_inference") as span:
             span.set_attribute("embedding.device", embedder.device)
             texts, primary_index = index_embedding_inputs(place, active_chunks)
@@ -279,13 +278,15 @@ class KafkaRuntime(RecommendationSearch):
                         longitude = $10, tour_content_id = $11, image_url = $12,
                         homepage_url = $13, embedding = $14::vector,
                         document_status = 'READY', indexed_at = now(),
-                        search_description = $15, enrichment_snapshot_id = $16,
-                        index_config_version = 'bge-m3-contextual-v1'
-                    WHERE place_id = $1 AND latest_seen_version = $2 AND chunk_generation = $18
+                        search_description = NULL, enrichment_snapshot_id = $15,
+                        index_config_version = 'bge-m3-contextual-v1',
+                        -- 코드가 없던 때 만들어진 이벤트가 늦게 와도 채워 둔 코드를 지우지 않는다.
+                        legal_district_code = COALESCE($18, legal_district_code)
+                    WHERE place_id = $1 AND latest_seen_version = $2 AND chunk_generation = $17
                       AND (SELECT snapshot_id FROM place_enrichment_snapshots
-                           WHERE place_id = $1 AND source_fingerprint = $17
+                           WHERE place_id = $1 AND source_fingerprint = $16
                            ORDER BY collected_at DESC, snapshot_id DESC LIMIT 1)
-                          IS NOT DISTINCT FROM $16::uuid
+                          IS NOT DISTINCT FROM $15::uuid
                     """,
                     job["place_id"],
                     job["source_version"],
@@ -301,10 +302,10 @@ class KafkaRuntime(RecommendationSearch):
                     source.get("image_url"),
                     source.get("homepage_url"),
                     vector_text,
-                    augmented_description,
                     enrichment["snapshot_id"] if enrichment else None,
                     place.source_fingerprint,
                     chunk_generation,
+                    source.get("legal_district_code"),
                 )
                 status = "SUCCEEDED" if updated == "UPDATE 1" else "SUPERSEDED"
                 if status == "SUCCEEDED":

@@ -5,6 +5,7 @@ public record PlaceCreateCommand(
         String description,
         String region,
         String city,
+        String legalDistrictCode,
         String category,
         String sourceCategory,
         Double latitude,
