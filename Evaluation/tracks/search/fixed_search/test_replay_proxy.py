@@ -1,0 +1,46 @@
+"""실행: python -m pytest Evaluation/tracks/search/fixed_search"""
+import json
+from pathlib import Path
+
+import pytest
+
+from Evaluation.tracks.search.fixed_search.replay_proxy import Output, answer_of, respond, responders, stream_of
+
+QUERIES = Path(__file__).parents[3] / "datasets" / "experience-fixed-search-v1.0.0" / "queries.jsonl"
+FIRST = json.loads(QUERIES.read_text(encoding="utf-8").splitlines()[0])
+
+
+def body(output: str, places: list[str] | None = None) -> dict:
+    return {
+        "input": [{"content": json.dumps({"message": FIRST["query"], "places": places or []}, ensure_ascii=False)}],
+        "text": {"format": {"name": output, "schema": {"properties": {}}}},
+    }
+
+
+def no_call(changed: dict) -> str:
+    raise AssertionError("LLM을 부르면 안 된다")
+
+
+def test_router_answer_is_the_frozen_one(tmp_path: Path) -> None:
+    assert answer_of(respond(responders(QUERIES, tmp_path / "a"), body(Output.ROUTER), no_call)) == FIRST["router"]
+
+
+def test_judgment_is_limited_to_frozen_conditions_and_reused_only_for_the_same_input(tmp_path: Path) -> None:
+    sent = []
+
+    def send(changed: dict) -> str:
+        sent.append(changed)
+        return stream_of({"conditions": FIRST["conditions"], "places": []})
+
+    for places in ([], [], ["다른 장소"]):
+        respond(responders(QUERIES, tmp_path / "a"), body(Output.JUDGMENT, places), send)
+    assert len(sent) == 2
+    assert sent[0]["text"]["format"]["schema"]["properties"]["conditions"]["items"]["enum"] == FIRST["conditions"]
+
+
+def test_changed_condition_and_unknown_output_fail(tmp_path: Path) -> None:
+    registry = responders(QUERIES, tmp_path / "a")
+    with pytest.raises(ValueError):
+        respond(registry, body(Output.JUDGMENT), lambda changed: stream_of({"conditions": ["다른 조건"], "places": []}))
+    with pytest.raises(ValueError):
+        respond(registry, body("draft_plan_v1"), no_call)

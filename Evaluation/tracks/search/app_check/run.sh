@@ -7,6 +7,8 @@ set -euo pipefail
 export MSYS_NO_PATHCONV=1
 root="$(cd "$(dirname "$0")/../../../.." && (pwd -W 2>/dev/null || pwd))"
 out="${APP_CHECK_OUT:-$root/Server/TravelMate/build/app-check}"; mkdir -p "$out"
+# 다른 시험 DB로 띄울 때 SEARCH_CONFIG에 설정 파일을 준다.
+search_config="${SEARCH_CONFIG:-Evaluation/tracks/search/review_comparison/reasons.json}"
 search=app-check-search; redis=app-check-redis; db_port="${DB_PORT:-15433}"
 
 setting() { grep -E "^$1=" "$root/Server/TravelMate/.env" | head -1 | cut -d= -f2- | tr -d '\r"'; }
@@ -25,7 +27,7 @@ docker run -d --name "$redis" -p 127.0.0.1:16379:6379 redis:7-alpine --save "" >
 docker run -d --name "$search" -p 127.0.0.1:50061:50061 -e DATABASE_URL_PREFIX -e MODEL_SERVER_URL=http://host.docker.internal:8000 \
   -e HF_HUB_OFFLINE=1 -e PYTHONDONTWRITEBYTECODE=1 -v docker_stack_models:/models:ro -v "$root:/repo:ro" -v "$out:/out" \
   -w /repo --entrypoint python travelmate-embedding:local \
-  Evaluation/tracks/search/review_comparison/serve.py Evaluation/tracks/search/review_comparison/reasons.json > /dev/null
+  Evaluation/tracks/search/review_comparison/serve.py "$search_config" > /dev/null
 until docker logs "$search" 2>&1 | grep -q READY; do
   [ "$(docker inspect -f '{{.State.Running}}' "$search")" = true ] || { docker logs "$search"; exit 1; }
   sleep 2
