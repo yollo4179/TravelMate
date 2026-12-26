@@ -46,6 +46,7 @@ def prepare(state: Path) -> None:
                 "RERANK_DIAGNOSTICS_ENABLED",
                 "RERANK_EXECUTION_STRATEGY",
                 "CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE",
+                "CONTEXTUAL_RERANK_INPUT",
                 "CONTEXTUAL_RELATION_RETRIEVAL",
                 "PERPLEXITY_API_KEY",
                 "PERPLEXITY_AGENT_PRESET",
@@ -69,14 +70,17 @@ def prepare(state: Path) -> None:
         ):
             if source_values.get(key):
                 runtime_values[key] = source_values[key]
-        evidence_count_key = "CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE"
-        evidence_count = source_values.get(evidence_count_key, "").strip().strip("\"'")
-        if evidence_count:
-            if evidence_count not in {"1", "2", "3"}:
-                raise ValueError("CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE는 1·2·3 중 하나여야 합니다")
-            runtime_values[evidence_count_key] = evidence_count
-        else:
-            runtime_values.pop(evidence_count_key, None)
+        for key, allowed in (
+            ("CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE", ("1", "2", "3")),
+            ("CONTEXTUAL_RERANK_INPUT", ("base-and-review", "nearest-chunk")),
+        ):
+            value = source_values.get(key, "").strip().strip("\"'")
+            if value and value not in allowed:
+                raise ValueError(f"{key}는 {'·'.join(allowed)} 중 하나여야 합니다")
+            if value:
+                runtime_values[key] = value
+            else:
+                runtime_values.pop(key, None)
         relation_key = "CONTEXTUAL_RELATION_RETRIEVAL"
         relation_mode = source_values.get(relation_key, "").strip().strip("\"'")
         if relation_mode:

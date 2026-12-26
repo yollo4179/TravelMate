@@ -276,10 +276,13 @@ class ContextualDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.schema = 'contextual_test_' + uuid.uuid4().hex
         self.admin = await asyncpg.connect(os.environ['ENRICHMENT_TEST_DATABASE_URL'])
         await self.admin.execute('CREATE EXTENSION IF NOT EXISTS vector')
+        await self.admin.execute('CREATE EXTENSION IF NOT EXISTS postgis')
         await self.admin.execute(f'CREATE SCHEMA {self.schema}')
         self.pool = await asyncpg.create_pool(os.environ['ENRICHMENT_TEST_DATABASE_URL'], min_size=1, max_size=3,
                                              server_settings={'search_path': self.schema + ',public'})
         await self.pool.execute((ROOT.parent / 'Docker/search-init/01-search-schema.sql').read_text())
+        await self.pool.execute((ROOT.parent / 'Docker/search-init/04-place-location.sql').read_text(encoding='utf-8'))
+        await self.pool.execute((ROOT.parent / 'Docker/search-init/05-place-legal-district.sql').read_text(encoding='utf-8'))
         await ensure_schema(self.pool)
         await ensure_schema(self.pool)
         for place in (PLACE, MENTIONED):
@@ -336,6 +339,35 @@ class ContextualDatabaseTests(unittest.IsolatedAsyncioTestCase):
             await self.pool.execute('INSERT INTO place_active_chunks(place_id,slot,chunk_id,context_version) SELECT place_id,21,chunk_id,context_version FROM place_active_chunks LIMIT 1')
         with self.assertRaises(asyncpg.CheckViolationError):
             await self.pool.execute('INSERT INTO place_active_chunks(place_id,slot,chunk_id,context_version) SELECT 395,1,chunk_id,context_version FROM place_active_chunks WHERE place_id=394 LIMIT 1')
+
+    async def test_reviewed_visit_quote_reaches_the_reranker_beside_the_base_description(self) -> None:
+        from app.contextual.rerank_input import BaseAndReviewInput
+        from app.contextual.repository import apply_excerpts
+        from app.enrichment.review_intake import ReviewedQuote, build_review_intakes
+        url, quotes = 'https://example.org/visit', {'visit_walking': '계단이 정말 많아요.', 'visit_scenery': '야경이 예뻐요.'}
+        intake, = build_review_intakes(394, PLACE.name, [{'url': url, 'title': '후기', 'snippet': ' '.join(quotes.values())}], [
+            ReviewedQuote.from_mapping({'place_id': 394, 'url': url, 'quote': quote, 'decision': 'store', 'topic': topic, 'reviewer': 'tester'})
+            for topic, quote in quotes.items()])
+        for expected in ('REINDEX_QUEUED', 'ALREADY_APPLIED'):
+            self.assertEqual(await apply_excerpts(self.pool, intake.source, intake.execute(), intake_sha256='a' * 64), expected)
+        module, runtime, _ = self.runtime()
+        axis = lambda index: [float(position == index) for position in range(1024)]
+        embed = lambda texts: [axis(1 if quotes['visit_walking'] in text else 2 if quotes['visit_scenery'] in text else 0) for text in texts]
+        with patch.object(module, 'embedder', SimpleNamespace(device='test', embed=embed)):
+            await runtime._index_place_job(await self.pool.fetchrow('SELECT * FROM place_index_jobs'))
+        self.assertEqual(await self.pool.fetchval('SELECT count(*) FROM place_active_chunks WHERE place_id=394'), 3)
+        vector = str(axis(1))
+        self.assertEqual(await self.pool.fetchval('SELECT embedding <=> $1::vector FROM place_embeddings WHERE place_id=394', str(axis(0))), 0)
+        candidates = [{'place_id': 394, 'source_version': 1}, {'place_id': 395, 'source_version': 1}]
+        await self.pool.execute('UPDATE place_embeddings SET embedding=$1::vector WHERE place_id=395', str(axis(0)))
+        def tokenizer(text: str, **_: object) -> dict:
+            return {'input_ids': text.split(), 'offset_mapping': [(0, 0)] * len(text.split())}
+        reranker = SimpleNamespace(model=SimpleNamespace(tokenizer=tokenizer, max_length=1024))
+        reviewed, plain = await BaseAndReviewInput().build(runtime, reranker, '계단', candidates, vector, None)
+        self.assertIn(PLACE.description, reviewed.text)
+        self.assertTrue(reviewed.text.endswith(f"[방문 후기]\n[걷기·계단] {PLACE.name}\n\n{quotes['visit_walking']}"))
+        self.assertNotIn(quotes['visit_scenery'], reviewed.text)
+        self.assertNotIn('[방문 후기]', plain.text)
 
     async def test_context_refresh_keeps_chunk_id_and_source_archive(self) -> None:
         first = await self.record()

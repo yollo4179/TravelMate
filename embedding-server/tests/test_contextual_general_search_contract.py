@@ -19,7 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from app.contextual.contracts import ContentKind
 from app.contextual.observation_search import ObservationFilter
-from app.contextual.ranking import EvidenceCount, build_pairs, rank_places, validate_token_budget
+from app.contextual.ranking import EvidenceCount
+from app.contextual.candidate_selection import MAX_REVIEW_CANDIDATES, CandidateMode, resolve_candidate_selection
+from app.contextual.rerank_input import RerankInputMode, resolve_rerank_input
 from app.contextual.result_mapping import result_item
 from app.contextual.relations import RelationImportance
 from contextual_search_fixtures import BLOCK, WALK, candidate, document
@@ -47,7 +49,7 @@ def runtime_for(
         method.decorator_list = []
     enums = [deepcopy(node) for node in search.body
              if (isinstance(node, ast.ClassDef) and node.name == "RankingMode")
-             or (isinstance(node, ast.FunctionDef) and node.name == "trace_parent")
+             or (isinstance(node, ast.FunctionDef) and node.name in ("trace_parent", "_traceable_filters"))
              or (isinstance(node, ast.Assign) and node.targets[0].id == "MAX_RECOMMENDATION_LIMIT")]
     model = MagicMock(device="mock-only", model_name="mock-only", batch_size=8, execution_mode="mock-only")
     model.rerank.return_value = scores
@@ -58,8 +60,9 @@ def runtime_for(
     namespace = {"PlaceMetadataFilter": __import__("app.contextual.metadata_filter", fromlist=["PlaceMetadataFilter"]).PlaceMetadataFilter,
         "Any": Any, "StrEnum": StrEnum, "json": json, "time": time, "uuid": uuid, "datetime": datetime, "UTC": UTC,
         "EvidenceCount": EvidenceCount, "ObservationFilter": ObservationFilter,
-        "build_pairs": build_pairs, "rank_places": rank_places, "validate_token_budget": validate_token_budget,
-        "RETRIEVE_TOP_K": 30, "TraceContextTextMapPropagator": MagicMock(), "tracer": MagicMock(),
+        "RerankInputMode": RerankInputMode, "resolve_rerank_input": resolve_rerank_input,
+        "CandidateMode": CandidateMode, "resolve_candidate_selection": resolve_candidate_selection,
+        "MAX_REVIEW_CANDIDATES": MAX_REVIEW_CANDIDATES, "RETRIEVE_TOP_K": 30, "TraceContextTextMapPropagator": MagicMock(), "tracer": MagicMock(),
         "embedder": embedder, "reranker": model, "to_thread": SimpleNamespace(run_sync=inline), "result_item": result_item,
     }
     exec(compile(ast.Module(body=[*enums, *methods], type_ignores=[]), "<general-search-contract>", "exec"), namespace)

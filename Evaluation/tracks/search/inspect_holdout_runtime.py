@@ -32,7 +32,7 @@ SELECT jsonb_build_object(
 
 METADATA_SCRIPT = """
 import ast,hashlib,json,os,pathlib,urllib.request
-names=('EMBEDDING_MODEL','EMBEDDING_REVISION','RERANK_MODEL','RERANK_EXECUTION_STRATEGY','RERANK_BATCH_SIZE','RERANK_DIAGNOSTICS_ENABLED','CONTEXTUAL_RELATION_RETRIEVAL','CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE','PRESERVED_ORIGINAL_EVIDENCE')
+names=('EMBEDDING_MODEL','EMBEDDING_REVISION','RERANK_MODEL','RERANK_EXECUTION_STRATEGY','RERANK_BATCH_SIZE','RERANK_DIAGNOSTICS_ENABLED','CONTEXTUAL_RELATION_RETRIEVAL','CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE','CONTEXTUAL_RERANK_INPUT','PRESERVED_ORIGINAL_EVIDENCE')
 source=pathlib.Path('/app/app/kafka_runtime.py')
 configuration=pathlib.Path('/app/app/config.py')
 constants={target.id:ast.literal_eval(node.value) for node in ast.parse(configuration.read_text()).body if isinstance(node,ast.Assign) for target in node.targets if isinstance(target,ast.Name) and target.id in ('MODEL_NAME_EMBEDDING','MODEL_NAME_RERANKER')}

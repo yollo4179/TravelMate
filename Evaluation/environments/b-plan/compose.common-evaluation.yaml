@@ -12,6 +12,7 @@ services:
       KAFKA_RECOMMENDATION_RESULTS_TOPIC: travelmate.evaluation.recommendation-results.v1
       CONTEXTUAL_RELATION_RETRIEVAL: chunk-only
       CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE: "1"
+      CONTEXTUAL_RERANK_INPUT: base-and-review
       # Attaches the frozen TourAPI description of bound places (currently 311 and 378) as citable originals.
       PRESERVED_ORIGINAL_EVIDENCE: post-retrieval-field-v1
       # 32 pairs at fp32 overflowed the 6 GB GPU into shared memory; see embedding-server/app/reranker.py.

@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 from app.enrichment.agent import AGENT_ENDPOINT, AgentClient, AgentSettings, request_payload
 from app.enrichment.artifacts import collect_place
 from app.enrichment.contracts import CollectionStatus, EvidenceStatus, ExistingPlace
-from app.enrichment.evidence import normalize_response, search_description, searchable_claims
+from app.enrichment.evidence import normalize_response, searchable_claims
 from app.enrichment.repository import apply_record, ensure_schema, latest_snapshot
 
 PLACE = ExistingPlace(place_id=394, name='테스트 도로공원', description='관광지. 근린공원', region='서울', city='강남', latitude=37.5, longitude=127.0)
@@ -85,7 +85,6 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         normalized = normalize_response(PLACE, agent_response(conflicts=[{'aspect': '야경', 'reason': '출처 간 평가가 다름'}]))
         self.assertTrue(normalized['conflicts'])
         self.assertFalse(searchable_claims(normalized))
-        self.assertEqual(search_description(PLACE, normalized), PLACE.description)
 
     def test_fetch_url_excerpts_and_conditions_are_preserved(self) -> None:
         raw = agent_response()
@@ -95,10 +94,9 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         document['claims'][0]['evidence'][0]['quote'] = '주말 밤에는 조명이 어두웠어요.'
         raw['output'][1]['content'][0]['text'] = json.dumps(document)
         normalized = normalize_response(PLACE, raw)
-        text = search_description(PLACE, normalized)
-        self.assertIn('주말 밤', text)
-        self.assertIn('어두웠다는 후기', text)
-        self.assertIn(SOURCE, text)
+        claim, = searchable_claims(normalized)
+        self.assertEqual(claim['conditions'], ['주말 밤'])
+        self.assertEqual(claim['evidence'][0]['url'], SOURCE)
         self.assertTrue(normalized['unknowns'])
 
     async def test_dry_run_makes_no_requests_and_archives_no_credentials(self) -> None:
@@ -167,6 +165,7 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
         await self.admin.execute(f'CREATE SCHEMA {self.schema}')
         self.pool = await asyncpg.create_pool(os.environ['ENRICHMENT_TEST_DATABASE_URL'], min_size=1, max_size=2, server_settings={'search_path': self.schema + ',public'})
         await self.pool.execute((ROOT.parent / 'Docker/search-init/01-search-schema.sql').read_text())
+        await self.pool.execute((ROOT.parent / 'Docker/search-init/05-place-legal-district.sql').read_text(encoding='utf-8'))
         await ensure_schema(self.pool)
         await ensure_schema(self.pool)
         await self.pool.execute("INSERT INTO place_embeddings (place_id,source_version,latest_seen_version,name,description,region,city,latitude,longitude) VALUES ($1,1,1,$2,$3,$4,$5,$6,$7)", PLACE.place_id, PLACE.name, PLACE.description, PLACE.region, PLACE.city, PLACE.latitude, PLACE.longitude)
@@ -211,12 +210,12 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
             await apply_record(self.pool, self.record)
         self.assertEqual(await self.pool.fetchval('SELECT count(*) FROM place_index_jobs'), 0)
 
-    async def test_index_worker_uses_enrichment_and_preserves_reranker_path(self) -> None:
+    async def test_unreviewed_enrichment_never_reaches_the_index_or_the_reranker(self) -> None:
         await apply_record(self.pool, self.record)
         embedded = []
         def embed(texts: list[str]) -> list[list[float]]:
             embedded.extend(texts)
-            return [([1.0, 0.0] if QUOTE in text else [0.0, 1.0]) + [0.0] * 1022 for text in texts]
+            return [[1.0] + [0.0] * 1023 for text in texts]
         fake_embedder = SimpleNamespace(device='unit-test', embed=embed)
         with patch.dict(sys.modules, {'app.embedder': SimpleNamespace(embedder=fake_embedder), 'app.reranker': SimpleNamespace(reranker=SimpleNamespace())}):
             runtime_module = importlib.import_module('app.kafka_runtime')
@@ -227,12 +226,12 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
             await runtime._index_place_job(job)
         row = await self.pool.fetchrow('SELECT * FROM place_embeddings WHERE place_id=$1', PLACE.place_id)
         self.assertEqual(row['description'], PLACE.description)
-        self.assertIn(QUOTE, row['search_description'])
-        self.assertTrue(any(QUOTE in text for text in embedded))
+        self.assertIsNone(row['search_description'])
+        self.assertFalse(any(QUOTE in text for text in embedded))
         self.assertIsNotNone(row['enrichment_snapshot_id'])
         self.assertEqual(await self.pool.fetchval('SELECT status FROM place_index_jobs LIMIT 1'), 'SUCCEEDED')
         candidates = await runtime._retrieve_candidates({'filters': {}}, '[' + ','.join(['1'] + ['0'] * 1023) + ']')
-        self.assertIn(QUOTE, candidates[0]['description'])
+        self.assertNotIn(QUOTE, candidates[0]['description'])
         result = runtime._to_result_item(candidates[0], 1, None)
         self.assertEqual(result['enrichment_snapshot_id'], str(row['enrichment_snapshot_id']))
 

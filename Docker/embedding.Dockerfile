@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     if [ -s /run/secrets/ca_bundle ]; then export PIP_CERT=/run/secrets/ca_bundle; fi; \
     pip install --index-url https://download.pytorch.org/whl/cu129 'torch==2.13.0+cu129' && \
     pip install -r /tmp/embedding-requirements.txt && pip check && \
-    mkdir /models && chown 10001:10001 /models
+    mkdir /models /enrichment-data && chown 10001:10001 /models /enrichment-data
 USER 10001:10001
 EXPOSE 8000 50051
 HEALTHCHECK --interval=20s --timeout=5s --start-period=600s --retries=5 \

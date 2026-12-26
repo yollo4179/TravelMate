@@ -474,9 +474,25 @@ FROM (
 
 각 장소의 subject 활성 청크 중 쿼리와 가장 가까운 원문 근거 하나를 선택한다.
 장소 점수는 그 청크의 cosine score이며 청크 수나 리뷰 수로 합산하지 않는다. 기존 장소 Top-K와 반환 limit은 유지한다.
-리랭커에는 선택된 짧은 문맥+원문을 전달한다. BGE-M3 및 기존 BGE reranker의 모델·실행 전략·정밀도는 변경하지 않는다.
 
-`CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE=1`이 기본값이며 위 단일 근거 경로를 유지한다.
+후보 장소를 고르는 방식은 `CONTEXTUAL_CANDIDATES`로 정한다.
+
+- `nearest-chunk`(기본값): 위와 같다. 후기 청크도 함께 겨루므로 후기가 있는 장소가 후보에 많이 든다.
+- `base-then-review`: 기본 설명만으로 Top-K를 뽑아 모두 지키고, 유사도가 `CONTEXTUAL_REVIEW_MIN_SIMILARITY` 이상인 후기로 찾은
+  장소를 이미 뽑힌 장소를 빼고 최대 15곳 더한다. `CONTEXTUAL_RERANK_INPUT=base-and-review`에서만 쓸 수 있다.
+- 관찰 조건이 있는 검색은 항상 `nearest-chunk`다.
+
+리랭커에 넣는 글은 `CONTEXTUAL_RERANK_INPUT`으로 정한다. BGE-M3 및 기존 BGE reranker의 모델·실행 전략·정밀도는 변경하지 않는다.
+
+- `base-and-review`(기본값): 질문과 가장 가까운 기본 설명 1개와 방문 후기 최대 1개를 `[기본 설명]`, `[방문 후기]`로
+  구분해 한 글로 잇고 장소마다 한 번 평가한다. 후기가 없으면 기본 설명만 넣는다. 최대 길이를 넘으면 각자 뒤를 잘라
+  둘 다 남긴다. 결과의 description은 기본 설명이고, 두 근거는 evidence_chunks에 담는다.
+  `CONTEXTUAL_REVIEW_MIN_SIMILARITY`(기본값 0)보다 질문 유사도가 낮은 후기는 붙이지 않는다. 개발용 질문 20개로 고른 값은 0.54이다.
+  `CONTEXTUAL_CANDIDATES`와 이 값은 적용을 승인받기 전이라 기본값과 stack 설정에는 아직 넣지 않았다.
+- `nearest-chunk`: 이전 방식. 가장 가까운 청크 하나의 문맥+원문만 넣는다.
+- 관찰 조건(이동 관계 등)이 있는 검색은 조건에 맞는 근거를 평가해야 하므로 항상 `nearest-chunk` 경로를 쓴다.
+
+`CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE=1`이 기본값이다. 아래의 `2`·`3`은 `nearest-chunk`에서만 쓸 수 있다.
 `2`·`3`을 명시하면 같은 Top-30 장소 후보에 한해서 subject 근거를 cosine 순으로 추가 조회한다.
 장소별 `chunk_id + context_version` 중복을 제거하고 각 문맥+원문을 별도 쌍으로 리랭킹한다.
 장소 점수는 최고 근거 점수이며 합산하지 않는다. 동점이면 기존 후보 순서를 유지한다.
