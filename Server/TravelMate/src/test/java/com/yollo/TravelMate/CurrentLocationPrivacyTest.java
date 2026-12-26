@@ -126,6 +126,7 @@ class CurrentLocationPrivacyTest {
         llmServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         llmServer.createContext("/", CurrentLocationPrivacyTest::answer);
         llmServer.createContext("/v2/local/search/keyword.json", CurrentLocationPrivacyTest::answerKakao);
+        llmServer.createContext("/rerank", CurrentLocationPrivacyTest::answerRerank);
         llmServer.start();
         searchServer = ServerBuilder.forPort(0).addService(new NearbySearch()).build().start();
         String jdbcUrl = System.getenv("PLACE_TEST_JDBC_URL");
@@ -143,6 +144,7 @@ class CurrentLocationPrivacyTest {
                 Map.entry("llm.provider", "OPENAI"),
                 Map.entry("openai.base-url", "http://127.0.0.1:" + llmServer.getAddress().getPort()),
                 Map.entry("openai.api-key", "test-key"),
+                Map.entry("embedding.server.url", "http://127.0.0.1:" + llmServer.getAddress().getPort()),
                 Map.entry("kakao.local.base-url", "http://127.0.0.1:" + llmServer.getAddress().getPort()),
                 Map.entry("kakao.rest-api-key", "test-kakao-key"),
                 Map.entry("openai.model", "gpt-mock"),
@@ -393,6 +395,19 @@ class CurrentLocationPrivacyTest {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(tokens.createAccessToken(userUid, "USER"));
         return headers;
+    }
+
+    /** 고른 문장이 모두 조건을 말한다고 답한다. */
+    private static void answerRerank(HttpExchange exchange) throws IOException {
+        var response = MAPPER.createObjectNode();
+        var scores = response.putArray("scores");
+        MAPPER.readTree(exchange.getRequestBody()).path("texts").forEach(text -> scores.add(0.9));
+        byte[] bytes = MAPPER.writeValueAsBytes(response);
+        exchange.getResponseHeaders().set("Content-Type", MediaType.APPLICATION_JSON_VALUE);
+        exchange.sendResponseHeaders(HttpStatus.OK.value(), bytes.length);
+        try (var stream = exchange.getResponseBody()) {
+            stream.write(bytes);
+        }
     }
 
     private static void answer(HttpExchange exchange) throws IOException {

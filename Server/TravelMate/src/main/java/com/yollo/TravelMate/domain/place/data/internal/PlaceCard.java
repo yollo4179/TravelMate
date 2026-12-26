@@ -5,11 +5,13 @@ package com.yollo.TravelMate.domain.place.data.internal;
  *
  * @param introduction 앞에 붙은 분류 이름을 뺀 소개
  * @param visitCondition 공식 자료로 확인한 방문 조건, 없으면 null
+ * @param outdatedSentence 공식 자료로 지금은 맞지 않다고 확인해 소개에서 뺀 문장, 없으면 null
  */
 public record PlaceCard(
         long placeId,
         String introduction,
-        VisitCondition visitCondition
+        VisitCondition visitCondition,
+        String outdatedSentence
 ) {
     public record VisitCondition(
             Type type,

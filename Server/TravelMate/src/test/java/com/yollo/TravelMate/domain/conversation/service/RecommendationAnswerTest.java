@@ -10,6 +10,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,16 +24,21 @@ import com.yollo.TravelMate.ai.llm.base.LlmClient;
 import com.yollo.TravelMate.ai.llm.base.LlmMessage;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
 import com.yollo.TravelMate.ai.llm.base.StructuredOutput;
+import com.yollo.TravelMate.ai.rerank.base.RerankClient;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ResultType;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Termination;
+import com.yollo.TravelMate.domain.conversation.data.LocationGuide;
+import com.yollo.TravelMate.domain.conversation.data.PlaceNote;
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationGenerationPipeline;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.conversation.tool.ConversationTool;
-import com.yollo.TravelMate.domain.place.data.internal.Sido;
 import com.yollo.TravelMate.domain.place.data.result.PlaceCoverage;
 import com.yollo.TravelMate.domain.place.data.result.SearchEvidenceChunk;
+import com.yollo.TravelMate.domain.place.location.LocationSearchResponse;
+import com.yollo.TravelMate.domain.place.location.LocationSearchStatus;
+import com.yollo.TravelMate.domain.place.location.LocationType;
 import com.yollo.TravelMate.domain.place.service.PlaceCoverageService;
 import com.yollo.TravelMate.domain.plan.prompts.ContextPlanPromptFactory.CitationSource;
 
@@ -42,6 +50,12 @@ class RecommendationAnswerTest {
     private final PlaceCoverageService coverage = mock(PlaceCoverageService.class);
     private final List<String> sent = new ArrayList<>();
     private final List<ConversationTool.Result> shownFirst = new ArrayList<>();
+    // 리랭커가 조건과 관계없다고 볼 문장에 든 말.
+    private String unrelated;
+    private boolean rerankerDown;
+    private LocationGuide location;
+    private Map<Long, String> outdated = Map.of();
+    private String reviewSource = "https://blog.naver.com/visitor/1";
 
     @BeforeEach
     void coverageUnknown() {
@@ -69,20 +83,20 @@ class RecommendationAnswerTest {
             RecommendationJudge.Verdict expected
     ) throws Exception {
         var answer = judgment(place(1, supports, opposes, answered), place(2, "3", null, "MET"));
-        var judged = RecommendationJudge.judged(mapper.readTree(answer), AppliedConditions.NONE, RecommendationEvidence.of(found(2)));
+        var judged = RecommendationJudge.judged(mapper.readTree(answer), AppliedConditions.NONE, RecommendationEvidence.of(found(2), Map.of()));
         assertThat(judged.get(0).conditions().get(0).verdict()).isEqualTo(expected);
     }
 
     @Test
     void anUnknownPlaceOrAPlaceAnsweredTwiceIsNotTrusted() throws Exception {
         var answer = judgment(place(77, "1", null, "MET"), place(1, "1", null, "MET"), place(1, null, "2", "UNMET"));
-        var judged = RecommendationJudge.judged(mapper.readTree(answer), AppliedConditions.NONE, RecommendationEvidence.of(found(2)));
+        var judged = RecommendationJudge.judged(mapper.readTree(answer), AppliedConditions.NONE, RecommendationEvidence.of(found(2), Map.of()));
         assertThat(judged).extracting(entry -> entry.place().placeId()).containsExactly(1L, 2L);
         assertThat(judged).allMatch(entry -> entry.has(RecommendationJudge.Verdict.NO_EVIDENCE));
     }
 
     @Test
-    void anUnmetPlaceIsRemovedAndTheNextRankFillsUpToThree() {
+    void onlyConfirmedPlacesAreRecommendedInTheOriginalOrder() {
         var response = run(5,
                 judgment(place(1, null, "2", "UNMET"), place(2, "3", null, "MET"), place(3, "5", null, "MET"),
                         place(4, "7", null, "MET"), place(5, "9", null, "MET")),
@@ -115,15 +129,102 @@ class RecommendationAnswerTest {
         assertThat(response.message()).isEqualTo(LiliFixedLines.line(LiliFixedLines.Line.NO_PLACE_MEETS_CONDITIONS).text());
     }
 
+    /** 조건이 "조용함", "넓음" 둘이다. 1은 근거 없음, 2는 엇갈림, 3은 하나만 충족, 4는 불충족, 5는 근거 없음. */
     @Test
-    void anUnverifiedConditionIsSaidToBeUnverifiedAndAConflictIsAlwaysTold() {
-        var response = run(2,
-                judgment(place(1, null, null, "NO_EVIDENCE"), place(2, "3", "4", "MET")),
-                // LLM이 엇갈림을 숨기고 맞다고만 말한 경우.
-                explanation("{\"placeId\":2,\"kind\":\"REASON\",\"evidenceIds\":[3],\"text\":\"조용해요.\"}"));
-        assertThat(lines(response, 0)).containsExactly("UNVERIFIED 확인하지 못했어요: 조용함");
-        assertThat(lines(response, 1)).containsExactly("CAUTION 이 조건은 이야기가 엇갈려요: 조용함. 반대되는 말은 “장소2 다녀온 글이다.”");
-        assertThat(response.placeNotes().get(1).lines().get(0).citations()).hasSize(2);
+    void whenNothingIsConfirmedTheUnconfirmedPlacesWaitForTheUserInOrderOfWhatIsKnown() {
+        var response = run(5, """
+                {"conditions":["조용함","넓음"],"places":[%s,%s,%s,%s,%s]}""".formatted(
+                two(1, "[]", "[]", "NO_EVIDENCE"), two(2, "[3]", "[4]", "MET"), two(3, "[5]", "[]", "MET"),
+                two(4, "[]", "[8]", "UNMET"), two(5, "[]", "[]", "NO_EVIDENCE")));
+
+        assertThat(response.items()).isEmpty();
+        assertThat(shownFirst).isEmpty();
+        assertThat(sent).as("판정 말고는 LLM을 부르지 않는다").hasSize(1);
+        assertThat(response.message()).isEqualTo("찾아본 곳 중에는 확인된 곳이 없어.");
+        var waiting = response.unconfirmed();
+        assertThat(waiting.items()).extracting(card -> card.path("placeId").asLong()).containsExactly(3L, 2L, 1L);
+        assertThat(waiting.line()).isEqualTo(LiliFixedLines.line(LiliFixedLines.Line.UNCONFIRMED_SHOWN));
+        assertThat(texts(waiting.placeNotes().get(0))).containsExactly(
+                "REASON 장소 설명에 이렇게 나와 있어요: “장소3 소개 문장이다.”", "UNVERIFIED 확인하지 못했어요: 넓음");
+        assertThat(texts(waiting.placeNotes().get(1))).containsExactly(
+                "CAUTION 이 조건은 이야기가 엇갈려요: 조용함. 반대되는 말은 “장소2 다녀온 글이다.”", "UNVERIFIED 확인하지 못했어요: 넓음");
+        assertThat(waiting.placeNotes().get(1).lines().get(0).citations()).hasSize(2);
+        assertThat(texts(waiting.placeNotes().get(2))).containsExactly("UNVERIFIED 확인하지 못했어요: 조용함, 넓음");
+    }
+
+    @Test
+    void aMetVerdictWhoseSentencesDoNotSpeakOfTheConditionIsNotConfirmed() {
+        unrelated = "장소1 소개";
+        var response = run(2, judgment(place(1, "1", null, "MET"), place(2, "3", null, "MET")), explanation(""));
+        assertThat(placeIds(response)).containsExactly(2L);
+    }
+
+    /** 근거에는 조건이 있지만 옮긴 문장에는 다른 장점만 있을 때. */
+    @Test
+    void aReasonThatLeavesOutTheConditionIsReplacedByTheOriginal() {
+        unrelated = "박물관";
+        var response = run(1, judgment(place(1, "2", null, "MET")),
+                explanation("{\"placeId\":1,\"kind\":\"REASON\",\"evidenceIds\":[2],\"text\":\"박물관이 잘 꾸며져 있어요.\"}"));
+        assertThat(lines(response, 0)).containsExactly("REASON 후기에 이렇게 나와 있어요: “장소1 다녀온 글이다.”");
+    }
+
+    @Test
+    void theStrongestProofOfTheConditionComesFirst() {
+        // 장소 설명(1)보다 후기(2)의 점수가 높다.
+        var response = run(1, judgment(place(1, "1,2", null, "MET")), explanation("""
+                {"placeId":1,"kind":"REASON","evidenceIds":[1],"text":"공원이에요."},
+                {"placeId":1,"kind":"REASON","evidenceIds":[2],"text":"조용했다는 후기가 있어요."}"""));
+        assertThat(lines(response, 0)).containsExactly("REASON 조용했다는 후기가 있어요.", "REASON 공원이에요.");
+    }
+
+    @Test
+    void anArticleOrOfficialPageIsNotCalledAReview() {
+        reviewSource = "https://mediahub.seoul.go.kr/archives/1";
+        var response = run(1, judgment(place(1, "2", null, "MET")),
+                explanation("{\"placeId\":1,\"kind\":\"REASON\",\"evidenceIds\":[2],\"text\":\"조용하다는 후기가 있어요.\"}"));
+        assertThat(lines(response, 0)).containsExactly("REASON 웹 글에 이렇게 나와 있어요: “장소1 다녀온 글이다.”");
+    }
+
+    @Test
+    void anOutdatedSentenceIsNeverEvidence() {
+        outdated = Map.of(1L, "장소1 소개 문장이다.");
+        run(1, judgment(place(1, null, null, "NO_EVIDENCE")));
+        assertThat(sent.get(0)).doesNotContain("장소1 소개 문장이다.").contains("장소1 다녀온 글이다.");
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", value = {
+            "3, 2000, 조용하다고 확인된 곳을 3곳 찾았어., -",
+            "1, 2000, 1km 안에는 확인된 곳이 1곳뿐이야. 2km로 넓힐까?, 2000",
+            "2, -, 1km 안에는 확인된 곳이 2곳뿐이야., -",
+            "0, 2000, 1km 안에는 확인된 곳이 없어., 2000"
+    })
+    void theLineAndTheOfferToWidenFollowTheNumberOfConfirmedPlaces(
+            int confirmed,
+            Integer wider,
+            String line,
+            Integer offered
+    ) {
+        location = guide(wider);
+        var places = IntStream.rangeClosed(1, 3)
+                .mapToObj(id -> id <= confirmed ? place(id, String.valueOf(2 * id - 1), null, "MET") : place(id, null, null, "NO_EVIDENCE"))
+                .toArray(String[]::new);
+        var response = run(3, judgment(places), explanation(""));
+        assertThat(response.message()).isEqualTo(line);
+        assertThat(response.items()).hasSize(confirmed);
+        assertThat(response.location().widerRadiusMeters()).isEqualTo(offered);
+        assertThat(response.unconfirmed() != null).isEqualTo(confirmed == 0);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"조용한 곳, 조용하다고", "조용함, 조용하다고", "사람이 적은 곳, 사람이 적다고", "야경이 좋은 곳, 야경이 좋다고",
+            "그늘이 있음, 그늘이 있다고", "주차 가능, 말한 조건이", "실내, 말한 조건이", "산책로를 포함, 말한 조건이"})
+    void theConditionIsSaidBackOnlyWhenItsFormIsKnown(
+            String condition,
+            String said
+    ) {
+        var judged = judgment(place(1, "1", null, "MET"), place(2, "3", null, "MET"), place(3, "5", null, "MET")).replace("조용함", condition);
+        assertThat(run(3, judged, explanation("")).message()).isEqualTo(said + " 확인된 곳을 3곳 찾았어.");
     }
 
     @Test
@@ -146,62 +247,27 @@ class RecommendationAnswerTest {
     }
 
     @Test
-    void aCautionThatOnlyTellsTheFavourableSideIsReplaced() {
-        var response = run(1,
-                judgment(place(1, "1", "2", "MET")),
-                explanation("{\"placeId\":1,\"kind\":\"CAUTION\",\"evidenceIds\":[1],\"text\":\"조용하다고 해요.\"}"));
-        assertThat(lines(response, 0)).containsExactly("CAUTION 이 조건은 이야기가 엇갈려요: 조용함. 반대되는 말은 “장소1 다녀온 글이다.”");
+    void nothingIsRecommendedWhenTheJudgmentOrItsCheckFails() {
+        location = guide(2000);
+        var broken = run(5, "{\"conditions\":[]}");
+        rerankerDown = true;
+        var unchecked = run(5, judgment(place(1, "1", null, "MET"), place(2, "3", null, "MET"), place(3, "5", null, "MET"),
+                place(4, "7", null, "MET"), place(5, "9", null, "MET")));
+        assertThat(List.of(broken, unchecked)).allSatisfy(response -> {
+            assertThat(response.items()).isEmpty();
+            assertThat(response.unconfirmed()).isNull();
+            assertThat(response.location().widerRadiusMeters()).isNull();
+            assertThat(response.message()).isEqualTo(LiliFixedLines.line(LiliFixedLines.Line.JUDGMENT_UNAVAILABLE).text());
+        });
+        assertThat(broken.termination()).isEqualTo(Termination.INVALID_RESPONSE);
     }
 
     @Test
-    void theTalkIsOneSentenceWithoutPlaceNames() {
-        var met = judgment(place(1, "1", null, "MET"));
-        var long2 = run(1, met, "{\"facts\":[],\"talk\":{\"text\":\"같이 볼까? 여기 야경이 좋아.\",\"emotion\":\"HAPPY\"}}");
-        assertThat(long2.dialogue()).extracting(cut -> cut.text()).containsExactly("같이 볼까?");
-        var named = run(1, met, "{\"facts\":[],\"talk\":{\"text\":\"장소1 정말 조용해!\",\"emotion\":\"HAPPY\"}}");
-        assertThat(named.message()).isEqualTo(LiliFixedLines.line(LiliFixedLines.Line.RECOMMENDATION_READY).text());
-    }
-
-    @Test
-    void aFixedLineIsUsedWhenAnyRecommendedPlaceIsUnverified() {
-        var response = run(2,
-                judgment(place(1, "1", null, "MET"), place(2, null, null, "NO_EVIDENCE")),
-                explanation("{\"placeId\":1,\"kind\":\"REASON\",\"evidenceIds\":[1],\"text\":\"조용해요.\"}"));
-        assertThat(response.message()).isEqualTo(LiliFixedLines.line(LiliFixedLines.Line.PARTLY_CONFIRMED).text());
-    }
-
-    @ParameterizedTest
-    @CsvSource({"부산은 없어서 다른 데로 골랐어!", "종로 쪽으로 골라 봤어!", "중구에서 찾아봤어!"})
-    void theTalkDoesNotNameAnArea(String talk) {
-        when(coverage.current()).thenReturn(new PlaceCoverage(List.of(Sido.SEOUL), List.of("관광지"),
-                Map.of(Sido.SEOUL, List.of("종로", "중"))));
-        var met = judgment(place(1, "1", null, "MET"));
-        var response = run(1, met, "{\"facts\":[],\"talk\":{\"text\":\"" + talk + "\",\"emotion\":\"HAPPY\"}}");
-        assertThat(response.message()).isEqualTo(LiliFixedLines.line(LiliFixedLines.Line.RECOMMENDATION_READY).text());
-    }
-
-    @Test
-    void aOneLetterDistrictDoesNotMatchOrdinaryWords() {
-        when(coverage.current()).thenReturn(new PlaceCoverage(List.of(Sido.SEOUL), List.of("관광지"), Map.of(Sido.SEOUL, List.of("중"))));
-        var response = run(1, judgment(place(1, "1", null, "MET")),
-                "{\"facts\":[],\"talk\":{\"text\":\"이 중에 골라 볼래?\",\"emotion\":\"HAPPY\"}}");
-        assertThat(response.message()).isEqualTo("이 중에 골라 볼래?");
-    }
-
-    @Test
-    void aBrokenJudgmentShowsAtMostThreeCardsWithoutAnyClaim() {
-        var response = run(5, "{\"conditions\":[]}");
-        assertThat(placeIds(response)).containsExactly(1L, 2L, 3L);
+    void aBrokenExplanationStillTellsReasonsFromTheOriginals() {
+        var response = run(1, judgment(place(1, "1", null, "MET")), "not json");
         assertThat(response.termination()).isEqualTo(Termination.INVALID_RESPONSE);
-        assertThat(response.placeNotes()).isEmpty();
-    }
-
-    @Test
-    void aBrokenExplanationStillTellsReasonsAndConflictsFromTheOriginals() {
-        var response = run(2, judgment(place(1, "1", null, "MET"), place(2, "3", "4", "MET")), "not json");
-        assertThat(response.termination()).isEqualTo(Termination.INVALID_RESPONSE);
+        assertThat(response.message()).isEqualTo("찾아본 곳 중에는 확인된 곳이 1곳뿐이야.");
         assertThat(lines(response, 0)).containsExactly("REASON 장소 설명에 이렇게 나와 있어요: “장소1 소개 문장이다.”");
-        assertThat(lines(response, 1)).containsExactly("CAUTION 이 조건은 이야기가 엇갈려요: 조용함. 반대되는 말은 “장소2 다녀온 글이다.”");
     }
 
     // LLM이 거리를 조건으로 적고 틀렸다고 답해도, 코드가 확인한 거리 때문에 장소가 빠지거나 확인 못 했다고 나오면 안 된다.
@@ -217,18 +283,22 @@ class RecommendationAnswerTest {
         var response = run(applied, 2, judged, explanation(""));
 
         assertThat(sent.get(0)).contains("\"appliedByServer\":[\"창경궁에서 1km 안\"]");
-        assertThat(placeIds(response)).containsExactly(1L, 2L);
+        assertThat(placeIds(response)).containsExactly(1L);
         assertThat(lines(response, 0)).containsExactly("REASON 장소 설명에 이렇게 나와 있어요: “장소1 소개 문장이다.”");
-        assertThat(lines(response, 1)).containsExactly("UNVERIFIED 확인하지 못했어요: 걷기 좋음");
     }
 
-    @Test
-    void aRequestWithOnlyALocationHasNothingLeftUnverified() {
+    @ParameterizedTest
+    @CsvSource({"창경궁 근처", "둘러볼 거리가 있음", "가볼 만한 곳"})
+    void aRequestWithOnlyALocationShowsTheTopThreeWithoutAskingForProof(String filler) {
         var applied = new AppliedConditions(List.of("창경궁에서 1km 안"), List.of("창경궁"));
-        String judged = """
-                {"conditions":["창경궁 근처"],"places":[
-                 {"placeId":1,"judgments":[{"condition":1,"supports":[],"opposes":[],"verdict":"NO_EVIDENCE"}],"inconvenience":[]}]}""";
-        assertThat(lines(run(applied, 1, judged, explanation("")), 0)).isEmpty();
+        String nothingFound = "{\"placeId\":%d,\"judgments\":[{\"condition\":1,\"supports\":[],\"opposes\":[],\"verdict\":\"NO_EVIDENCE\"}],\"inconvenience\":[]}";
+        String judged = "{\"conditions\":[\"" + filler + "\"],\"places\":[" + IntStream.rangeClosed(1, 4)
+                .mapToObj(nothingFound::formatted).collect(Collectors.joining(",")) + "]}";
+        var response = run(applied, 4, judged);
+        assertThat(placeIds(response)).containsExactly(1L, 2L, 3L);
+        assertThat(response.placeNotes()).allMatch(note -> note.lines().isEmpty());
+        assertThat(response.unconfirmed()).isNull();
+        assertThat(response.message()).isEqualTo(LiliFixedLines.line(LiliFixedLines.Line.RECOMMENDATION_READY).text());
     }
 
     private ConversationResponse run(
@@ -252,15 +322,40 @@ class RecommendationAnswerTest {
             return LlmTurn.builder().content(remaining.remove(0)).build();
         });
         var lili = new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper);
-        return new RecommendationAnswer(new RecommendationJudge(lili, mapper), new RecommendationExplainer(lili, mapper),
+        var check = new SupportCheck(new FakeReranker(), 0.01);
+        return new RecommendationAnswer(new RecommendationJudge(lili, mapper), check, new RecommendationExplainer(lili, check, mapper),
                 new ConversationAnswerRenderer(mapper), coverage, mapper).execute(
                 new ConversationRequest("조용한 곳 찾아줘", null, List.of()),
                 "조용한 곳",
-                new ConversationEvidencePreparation.Prepared(ConversationEvidencePreparation.State.READY,
-                        ConversationTool.Name.SEARCH_PLACES, found(places)),
+                new RecommendationSearch.Found(new ConversationEvidencePreparation.Prepared(ConversationEvidencePreparation.State.READY,
+                        ConversationTool.Name.SEARCH_PLACES, found(places)), location, outdated),
                 applied,
                 shownFirst::add
         );
+    }
+
+    /** 관계없다고 정한 문장은 문턱보다 낮은 점수를, 나머지는 후기에 더 높은 점수를 준다. */
+    private final class FakeReranker implements RerankClient {
+        @Override
+        public <T> List<Scored<T>> rerank(
+                String query,
+                List<T> candidates,
+                Function<T, String> textOf
+        ) {
+            if (rerankerDown) throw new IllegalStateException("reranker down");
+            return candidates.stream().map(candidate -> new Scored<>(candidate, score(textOf.apply(candidate)))).toList();
+        }
+
+        private float score(String text) {
+            if (unrelated != null && text.contains(unrelated)) return 0.009f;
+            return text.contains("다녀온 글") ? 0.9f : 0.5f;
+        }
+    }
+
+    private static LocationGuide guide(Integer wider) {
+        return new LocationGuide(LocationSearchStatus.OK,
+                new LocationSearchResponse.AppliedLocation(LocationType.NAMED_PLACE, "시험역", 1000, null),
+                List.of(), wider, null);
     }
 
     private ConversationTool.Result found(int places) {
@@ -288,6 +383,7 @@ class RecommendationAnswerTest {
         evidence.addObject().put("evidenceId", evidenceId);
         var document = mapper.createObjectNode().put("chunk_id", "c").put("context_version", "v").put("source_id", "s-" + evidenceId)
                 .put("source_version", "1").put("source_type", sourceType).put("chunk_text", text);
+        document.putObject("metadata").put("source_url", reviewSource);
         document.putObject("source_span").put("start", 0).put("end", text.length()).put("unit", "unicode_codepoint");
         document.putArray("place_refs").addObject().put("place_id", placeId).put("role", "subject");
         sources.put(evidenceId, new CitationSource(placeId, new SearchEvidenceChunk(document)));
@@ -308,6 +404,19 @@ class RecommendationAnswerTest {
                 .formatted(placeId, supports == null ? "" : supports, opposes == null ? "" : opposes, verdict);
     }
 
+    /** 첫 조건만 주어진 대로 답하고 둘째 조건은 근거가 없다. */
+    private static String two(
+            long placeId,
+            String supports,
+            String opposes,
+            String verdict
+    ) {
+        return """
+                {"placeId":%d,"judgments":[{"condition":1,"supports":%s,"opposes":%s,"verdict":"%s"},
+                 {"condition":2,"supports":[],"opposes":[],"verdict":"NO_EVIDENCE"}],"inconvenience":[]}"""
+                .formatted(placeId, supports, opposes, verdict);
+    }
+
     private static String explanation(String facts) {
         return "{\"facts\":[" + facts + "],\"talk\":" + TALK + "}";
     }
@@ -320,6 +429,10 @@ class RecommendationAnswerTest {
             ConversationResponse response,
             int index
     ) {
-        return response.placeNotes().get(index).lines().stream().map(line -> line.kind() + " " + line.text()).toList();
+        return texts(response.placeNotes().get(index));
+    }
+
+    private static List<String> texts(PlaceNote note) {
+        return note.lines().stream().map(line -> line.kind() + " " + line.text()).toList();
     }
 }

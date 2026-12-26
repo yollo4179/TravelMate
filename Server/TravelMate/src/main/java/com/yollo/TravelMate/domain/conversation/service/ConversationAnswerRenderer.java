@@ -140,7 +140,7 @@ public class ConversationAnswerRenderer {
     ) {
         var fallback = render(primary, null, termination, modelTurns, observations);
         var cut = LiliFixedLines.line(termination == Termination.DAILY_LIMIT ? LiliFixedLines.Line.DAILY_LIMIT
-                : primary == null ? LiliFixedLines.Line.REPLY_UNAVAILABLE : LiliFixedLines.Line.EXPLANATION_UNAVAILABLE);
+                : primary == null ? LiliFixedLines.Line.REPLY_UNAVAILABLE : LiliFixedLines.Line.JUDGMENT_UNAVAILABLE);
         return fallback.toBuilder().message(cut.text()).emotion(cut.emotion()).dialogue(List.of(cut)).build();
     }
 

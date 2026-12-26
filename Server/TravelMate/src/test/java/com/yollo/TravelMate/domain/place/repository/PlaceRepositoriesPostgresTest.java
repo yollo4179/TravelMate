@@ -105,16 +105,20 @@ class PlaceRepositoriesPostgresTest {
     void cardHasTheOriginalIntroductionAndOnlyAConfirmedVisitCondition() throws Exception {
         addAnchorPlaces();
         jdbc.execute(Files.readString(Path.of("../../Docker/migrations/20261226b_place_visit_conditions.sql")));
+        jdbc.execute(Files.readString(Path.of("../../Docker/migrations/20261226c_place_corrections.sql")));
         jdbc.execute("ALTER TABLE places ADD category TEXT, ADD source_category TEXT, ADD description TEXT");
         jdbc.update("UPDATE places SET category = '관광지', source_category = '고궁', description = '관광지. 고궁. 조선의 궁이다.' WHERE id IN (1, 3)");
         jdbc.update("INSERT INTO place_visit_conditions VALUES (1, 'RESERVATION_REQUIRED', '예약제', '운영자', 'https://example.test', '2026-12-26')");
 
+        jdbc.update("UPDATE places SET description = '작은 영화관이다. 위치는 옛 동네다.' WHERE id = 4");
+        jdbc.update("INSERT INTO place_corrections (place_id, field, old_value, source) VALUES (4, 'outdated_sentence', '위치는 옛 동네다.', '공식'), (3, 'city', '옛 구', '공식')");
+
         var cards = new PlaceCardRepository(jdbc).findByIds(List.of(1L, 3L, 4L, 999L));
 
         assertEquals(new PlaceCard(1, "조선의 궁이다.", new PlaceCard.VisitCondition(
-                PlaceCard.Type.RESERVATION_REQUIRED, "예약제", "운영자", "https://example.test")), cards.get(1L));
-        assertEquals(new PlaceCard(3, "조선의 궁이다.", null), cards.get(3L));
-        assertEquals(new PlaceCard(4, null, null), cards.get(4L));
+                PlaceCard.Type.RESERVATION_REQUIRED, "예약제", "운영자", "https://example.test"), null), cards.get(1L));
+        assertEquals(new PlaceCard(3, "조선의 궁이다.", null, null), cards.get(3L));
+        assertEquals(new PlaceCard(4, "작은 영화관이다.", null, "위치는 옛 동네다."), cards.get(4L));
         assertEquals(3, cards.size());
     }
 

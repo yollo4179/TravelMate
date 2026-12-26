@@ -5,6 +5,19 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousUse;
+import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousSearch;
+import com.yollo.TravelMate.domain.conversation.data.SearchLocation;
+import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
+import com.yollo.TravelMate.domain.plan.prompts.ContextPlanPromptFactory.CitationSource;
+import com.yollo.TravelMate.domain.place.data.result.SearchEvidenceChunk;
+import com.yollo.TravelMate.domain.conversation.service.SupportCheck;
+import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
+import com.yollo.TravelMate.ai.rerank.base.RerankClient;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.LlmClient;
 import com.yollo.TravelMate.ai.llm.base.LlmMessage;
@@ -32,6 +45,8 @@ import com.yollo.TravelMate.domain.place.data.result.PlaceCoverage;
 import com.yollo.TravelMate.domain.place.repository.PlaceCardRepository;
 import com.yollo.TravelMate.domain.place.service.PlaceCoverageService;
 import com.yollo.TravelMate.domain.plan.data.response.PlanningResponse.JobStatus;
+import java.util.Map;
+import java.util.HashMap;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -46,6 +61,7 @@ class RecommendationJobServiceTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final RecommendationJobRepository jobs = mock(RecommendationJobRepository.class);
     private final LlmClient llm = mock(LlmClient.class);
+    private JsonNode previousResult;
     private final AtomicReference<String> searched = new AtomicReference<>();
     private final PlaceCoverageService coverage = mock(PlaceCoverageService.class);
 
@@ -55,39 +71,35 @@ class RecommendationJobServiceTest {
     }
 
     @Test
-    void searchesWithLilisQueryAndStoresHerLineWithTheCards() throws Exception {
-        var stored = run("""
-                {"facts":[],"talk":{"text":"조건에 딱 맞는 곳은 못 찾았어.","emotion":"SAD"}}""");
+    void searchesWithLilisQueryAndStoresTheResultLineWithTheCards() throws Exception {
+        var stored = run(cards("서순라길"));
         assertEquals(QUERY, searched.get(), "retrieval uses LiLi's query, not the raw sentence");
         assertEquals("PLACES", stored.path("type").asText());
-        assertEquals("LLM", stored.path("messageSource").asText());
         assertEquals(1, stored.path("dialogue").size());
-        assertEquals("조건에 딱 맞는 곳은 못 찾았어.", stored.path("message").asText());
-        assertEquals("SAD", stored.path("emotion").asText());
+        assertEquals("찾아본 곳 중에는 확인된 곳이 1곳뿐이야.", stored.path("message").asText());
+        assertEquals("GUIDING", stored.path("emotion").asText());
+        verify(llm, times(2)).chat(anyList(), eq(List.of()), any(StructuredOutput.class));
     }
 
     // Live runs: after a search LiLi suggested switching to Busan, which the place data does not hold.
     @Test
     void theExplanationKnowsWhichAreasAndKindsThePlaceDataHolds() throws Exception {
         when(coverage.current()).thenReturn(new PlaceCoverage(List.of(Sido.SEOUL), List.of("관광지")));
-        run(EXPLANATION);
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<List<LlmMessage>> messages = ArgumentCaptor.forClass((Class<List<LlmMessage>>) (Class<?>) List.class);
-        verify(llm).chat(messages.capture(), anyList(), any(StructuredOutput.class));
-        String sent = messages.getValue().stream().map(LlmMessage::content).collect(Collectors.joining("\n"));
+        run(cards("서순라길"));
+        String sent = sentToExplain();
         assertTrue(sent.contains("\"searchCoverage\":{\"regions\":[\"서울\"],\"categories\":[\"관광지\"]}"));
     }
 
     // In dev the explanation took as long again as the search; the verified cards do not need to wait for it.
     @Test
     void theCardsAreStoredBeforeLiliIsAskedToExplainThem() throws Exception {
-        var cards = mapper.readTree("[{\"placeId\":188,\"name\":\"서순라길\",\"region\":\"서울\",\"city\":\"종로\"}]");
-        run(EXPLANATION, mapper.createObjectNode().set("candidates", mapper.createArrayNode()), cards,
-                new ConversationRequest("왕실 가족이 살던 궁 찾아줘", null, List.of()));
+        var cards = cards("서순라길");
+        run(cards);
         var order = inOrder(jobs, llm);
         var preview = ArgumentCaptor.forClass(String.class);
+        order.verify(llm).chat(anyList(), anyList(), argThat(output -> output.name().equals(LiliTurnContract.JUDGMENT_NAME)));
         order.verify(jobs).preview(any(), preview.capture());
-        order.verify(llm).chat(anyList(), anyList(), any(StructuredOutput.class));
+        order.verify(llm).chat(anyList(), anyList(), argThat(output -> output.name().equals(LiliTurnContract.RECOMMENDATION_NAME)));
         var stored = mapper.readTree(preview.getValue());
         assertEquals("PLACES", stored.path("type").asText());
         assertEquals(cards, stored.path("items"));
@@ -95,43 +107,21 @@ class RecommendationJobServiceTest {
     }
 
     @Test
-    void aSearchWithoutCardsHasNothingToShowFirst() throws Exception {
-        run(EXPLANATION);
+    void aSearchWithoutCardsNeedsNoLlmAndHasNothingToShowFirst() throws Exception {
+        var stored = run(cards());
         verify(jobs, never()).preview(any(), anyString());
-    }
-
-    private com.fasterxml.jackson.databind.JsonNode run(String recommendation) throws Exception {
-        return run(recommendation, mapper.createObjectNode().set("candidates", mapper.createArrayNode()));
-    }
-
-    private com.fasterxml.jackson.databind.JsonNode run(
-            String recommendation,
-            com.fasterxml.jackson.databind.JsonNode modelData
-    ) throws Exception {
-        return run(recommendation, modelData, mapper.createArrayNode(),
-                new ConversationRequest("왕실 가족이 살던 궁 찾아줘", null, List.of()));
+        verifyNoInteractions(llm);
+        assertEquals(LiliFixedLines.line(LiliFixedLines.Line.NO_RESULTS).text(), stored.path("message").asText());
     }
 
     @Test
     void realCardRegionsAndCompletedExactExclusionsReachTheFinalModelWithoutUncitableDescriptions() throws Exception {
-        // c1 regression: all cards lack originals; the old prompt hid their regions and the completed exclusion.
-        var cards = mapper.readTree("""
-                [{"placeId":188,"name":"서순라길","region":"서울","city":"종로"},
-                 {"placeId":272,"name":"안양암","region":"서울","city":"종로"}]
-                """);
-        var modelData = mapper.readTree("""
-                {"searchCriteria":{"region":"서울","excludePlaceIds":[173,368]},"candidates":[
-                 {"placeId":188,"name":"서순라길","description":"인용 불가 설명","selectedEvidence":[]},
-                 {"placeId":272,"name":"안양암","selectedEvidence":[]}]}
-                """);
+        var cards = cards("서순라길", "안양암");
         var request = new ConversationRequest("부산 해운대에서 찾아줘. 세 번째도 빼 줘.", null, List.of(),
                 new PlaceSearchContext("서울", null, null, List.of(173L, 368L), null), ConversationIntent.AUTO,
-                new DisplayedResult(UUID.randomUUID(), List.of(188L, 272L, 368L)));
-        var stored = run(EXPLANATION, modelData, cards, request);
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<List<LlmMessage>> messages = ArgumentCaptor.forClass((Class<List<LlmMessage>>) (Class<?>) List.class);
-        verify(llm).chat(messages.capture(), anyList(), any(StructuredOutput.class));
-        String sent = messages.getValue().stream().map(LlmMessage::content).collect(Collectors.joining("\n"));
+                new DisplayedResult(UUID.randomUUID(), List.of(1L, 2L, 368L)));
+        var stored = run(cards, request);
+        String sent = sentToExplain();
         assertTrue(sent.contains("\"returnedLocations\":[{\"region\":\"서울\",\"city\":\"종로\"}]"));
         assertTrue(sent.contains("\"exclusionStatus\":\"VERIFIED\""));
         assertTrue(sent.contains("\"excludedDisplayedPositions\":[3]"));
@@ -139,17 +129,73 @@ class RecommendationJobServiceTest {
         assertEquals(cards, stored.path("data"), "execution facts do not rewrite the actual search result");
     }
 
-    private com.fasterxml.jackson.databind.JsonNode run(
-            String recommendation,
-            com.fasterxml.jackson.databind.JsonNode modelData,
-            com.fasterxml.jackson.databind.JsonNode cards,
+    /** 확인된 곳이 없던 검색을 그대로 다시 물으면 앞 답을 쓰고, 바뀐 것이 있으면 다시 찾는다. */
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", value = {"-, false", "2000, true"})
+    void theSameQuestionGetsTheSameAnswerWhenNothingWasConfirmed(
+            Integer radius,
+            boolean searchedAgain
+    ) throws Exception {
+        previousResult = mapper.readTree("{\"message\":\"확인된 곳이 없어.\",\"unconfirmed\":{\"items\":[]}}");
+        var wanted = new LocationQuery("조용한 곳", new LocationQuery.Location(LocationType.NONE, null, null),
+                new LocationQuery.Range(null, null, null, null), List.of());
+        when(jobs.findMemory(any(), eq("owner"))).thenReturn(Optional.of(new SearchMemory("조용한 곳", QUERY, null, null, null, wanted)));
+        var stored = run(cards("서순라길"), new ConversationRequest("조용한 곳", null, List.of())
+                .withLocation(new SearchLocation(null, null, null, radius, new PreviousSearch(UUID.randomUUID(), PreviousUse.REPEAT))));
+
+        assertEquals(!searchedAgain, stored.equals(previousResult));
+        assertEquals(searchedAgain, searched.get() != null);
+    }
+
+    private ArrayNode cards(String... names) {
+        var cards = mapper.createArrayNode();
+        for (String name : names) cards.addObject().put("placeId", cards.size()).put("name", name).put("region", "서울").put("city", "종로");
+        return cards;
+    }
+
+    private String sentToExplain() {
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<LlmMessage>> messages = ArgumentCaptor.forClass((Class<List<LlmMessage>>) (Class<?>) List.class);
+        verify(llm).chat(messages.capture(), anyList(), argThat(output -> output.name().equals(LiliTurnContract.RECOMMENDATION_NAME)));
+        return messages.getValue().stream().map(LlmMessage::content).collect(Collectors.joining("\n"));
+    }
+
+    private JsonNode run(ArrayNode cards) throws Exception {
+        return run(cards, new ConversationRequest("왕실 가족이 살던 궁 찾아줘", null, List.of()));
+    }
+
+    /** 장소마다 근거 문장이 하나 있고, 판정은 모두 충족이다. */
+    private JsonNode run(
+            ArrayNode cards,
             ConversationRequest request
     ) throws Exception {
+        var modelData = mapper.createObjectNode();
+        modelData.putObject("searchCriteria").put("region", "서울").putArray("excludePlaceIds").add(173).add(368);
+        var candidates = modelData.putArray("candidates");
+        var judged = mapper.createObjectNode();
+        judged.putArray("conditions").add("왕실이 살던 궁");
+        var judgedPlaces = judged.putArray("places");
+        Map<String, CitationSource> sources = new HashMap<>();
+        cards.forEach(card -> {
+            long placeId = card.path("placeId").asLong();
+            candidates.addObject().put("placeId", placeId).put("name", card.path("name").asText()).put("description", "인용 불가 설명")
+                    .putArray("selectedEvidence").addObject().put("evidenceId", "e" + placeId);
+            var document = mapper.createObjectNode().put("chunk_id", "c").put("context_version", "v").put("source_id", "s" + placeId)
+                    .put("source_version", "1").put("source_type", "tourapi").put("chunk_text", "왕실 가족이 살던 궁이다.");
+            document.putObject("source_span").put("start", 0).put("end", 14).put("unit", "unicode_codepoint");
+            document.putArray("place_refs").addObject().put("place_id", placeId).put("role", "subject");
+            sources.put("e" + placeId, new CitationSource(placeId, new SearchEvidenceChunk(document)));
+            var place = judgedPlaces.addObject().put("placeId", placeId);
+            var judgment = place.putArray("judgments").addObject().put("condition", 1).put("verdict", "MET");
+            judgment.putArray("supports").add(placeId);
+            judgment.putArray("opposes");
+            place.putArray("inconvenience");
+        });
         when(jobs.insert(any(), anyString(), any(), anyString())).thenReturn(true);
         when(jobs.get(any(), anyString())).thenAnswer(invocation -> Optional.of(new RecommendationJobResponse(
-                invocation.getArgument(0), JobStatus.QUEUED, "status", null, null, null)));
-        when(llm.chat(anyList(), anyList(), any(StructuredOutput.class)))
-                .thenReturn(LlmTurn.builder().content(recommendation).build());
+                invocation.getArgument(0), JobStatus.QUEUED, "status", previousResult, null, null)));
+        when(llm.chat(anyList(), anyList(), any(StructuredOutput.class))).thenAnswer(call -> LlmTurn.builder()
+                .content(call.<StructuredOutput>getArgument(2).name().equals(LiliTurnContract.JUDGMENT_NAME) ? judged.toString() : EXPLANATION).build());
         var evidence = new ConversationEvidencePreparation(List.of(new ConversationEvidenceStrategy() {
             @Override
             public boolean supports(ConversationToolRegistry registry) {
@@ -161,7 +207,7 @@ class RecommendationJobServiceTest {
                                                    ConversationToolRegistry registry) {
                 searched.set(request.message());
                 return ConversationTool.Result.builder().type(ResultType.PLACES).publicData(cards)
-                        .modelData(modelData).build();
+                        .modelData(modelData).sources(sources).build();
             }
 
             @Override
@@ -169,6 +215,10 @@ class RecommendationJobServiceTest {
                 return ConversationTool.Name.SEARCH_PLACES;
             }
         }));
+        var reranker = mock(RerankClient.class);
+        when(reranker.<Object>rerank(anyString(), anyList(), any())).thenAnswer(call -> call.<List<Object>>getArgument(1).stream()
+                .map(sentence -> new RerankClient.Scored<>(sentence, 0.9f)).toList());
+        var check = new SupportCheck(reranker, 0.01);
         var lili = new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper);
         var parser = mock(LocationQueryParser.class);
         when(parser.execute(any())).thenReturn(new LocationQuery("왕실 가족이 살던 궁",
@@ -177,14 +227,13 @@ class RecommendationJobServiceTest {
                 mock(PlaceConversationEvidence.class), mock(ConversationSearchPipeline.class), new ConversationToolRegistry(List.of()),
                 mock(PlaceCardRepository.class), mapper);
         var service = new RecommendationJobService(jobs, searches,
-                new RecommendationAnswer(new RecommendationJudge(lili, mapper), new RecommendationExplainer(lili, mapper),
+                new RecommendationAnswer(new RecommendationJudge(lili, mapper), check, new RecommendationExplainer(lili, check, mapper),
                         new ConversationAnswerRenderer(mapper), coverage, mapper),
                 mock(KakaoAnchorDetails.class), mapper);
         var queued = service.submit("owner", UUID.randomUUID(), request, QUERY);
         assertEquals(ResultType.RECOMMENDATION_JOB, queued.type());
         var result = ArgumentCaptor.forClass(String.class);
         verify(jobs, timeout(5000)).update(any(), eq(JobStatus.SUCCEEDED), result.capture(), isNull());
-        verify(llm).chat(anyList(), eq(List.of()), argThat(output -> output.name().equals(LiliTurnContract.RECOMMENDATION_NAME)));
         return mapper.readTree(result.getValue());
     }
 }

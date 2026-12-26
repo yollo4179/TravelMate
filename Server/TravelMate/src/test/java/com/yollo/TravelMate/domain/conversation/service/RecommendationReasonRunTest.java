@@ -32,6 +32,7 @@ import com.yollo.TravelMate.ai.llm.base.StructuredOutput;
 import com.yollo.TravelMate.ai.llm.budget.InputCountPolicy;
 import com.yollo.TravelMate.ai.llm.budget.LlmCallGuard;
 import com.yollo.TravelMate.ai.llm.budget.TokenBudget;
+import com.yollo.TravelMate.ai.rerank.derived.BgeRerankerClient;
 import com.yollo.TravelMate.ai.llm.derived.OpenAiLlmClient;
 import com.yollo.TravelMate.ai.llm.observation.ExecutionRecorder;
 import com.yollo.TravelMate.config.observability.SearchTracing;
@@ -60,15 +61,15 @@ import com.yollo.TravelMate.domain.plan.prompts.ContextPlanPromptFactory;
 import io.opentelemetry.api.OpenTelemetry;
 
 /**
- * 질문마다 검색 상위 5곳을 앱의 RecommendationAnswer에 넣어 추천을 만든다. 유료 호출은 질문마다 최대 두 번이다.
- * OPENAI_API_KEY가 없으면 상위 5곳과 근거만 쓰고 끝난다.
+ * 질문마다 검색 상위 10곳을 앱의 RecommendationAnswer에 넣어 추천을 만든다. 유료 호출은 질문마다 최대 두 번이다.
+ * OPENAI_API_KEY가 없으면 상위 10곳과 근거만 쓰고 끝난다.
  * 위치 질문의 거리 조건은 검색이 이미 지켰으므로 LLM에 주지 않는다. 현재 좌표도 주지 않는다.
  */
 @EnabledIfEnvironmentVariable(named = "REASON_RUN_OUT", matches = ".+")
 class RecommendationReasonRunTest {
 
     private static final Path DATASETS = Path.of("../../Evaluation/datasets");
-    private static final int MAX_OUTPUT_TOKENS = 1024;
+    private static final int MAX_OUTPUT_TOKENS = 2048;
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(System.getenv("PLACE_TEST_JDBC_URL")));
@@ -102,7 +103,7 @@ class RecommendationReasonRunTest {
     void run() throws IOException {
         Path directory = Files.createDirectories(Path.of(System.getenv("REASON_RUN_OUT")));
         List<Found> found = search(QuestionSet.valueOf(System.getenv("REASON_RUN_QUESTIONS")));
-        Files.write(directory.resolve("top5.jsonl"), found.stream().map(entry -> top5(entry).toString()).toList());
+        Files.write(directory.resolve("candidates.jsonl"), found.stream().map(entry -> candidates(entry).toString()).toList());
 
         String apiKey = System.getenv("OPENAI_API_KEY");
         if (apiKey == null || apiKey.isBlank()) return;
@@ -113,9 +114,9 @@ class RecommendationReasonRunTest {
             judged.clear();
             explanationInput = null;
             long started = System.nanoTime();
-            var response = answers.execute(entry.request(), entry.query(), new ConversationEvidencePreparation.Prepared(
-                    ConversationEvidencePreparation.State.READY, ConversationTool.Name.SEARCH_PLACES, entry.result()), AppliedConditions.NONE, selected -> {});
-            ObjectNode row = top5(entry).put("answerMs", (System.nanoTime() - started) / 1_000_000.0);
+            var response = answers.execute(entry.request(), entry.query(), new RecommendationSearch.Found(new ConversationEvidencePreparation.Prepared(
+                    ConversationEvidencePreparation.State.READY, ConversationTool.Name.SEARCH_PLACES, entry.result()), null, Map.of()), AppliedConditions.NONE, selected -> {});
+            ObjectNode row = candidates(entry).put("answerMs", (System.nanoTime() - started) / 1_000_000.0);
             row.set("promptSha256", mapper.valueToTree(Map.of(
                     "judgment", LiliPrompts.sha256(LiliPrompts.Prompt.JUDGMENT),
                     "explanation", LiliPrompts.sha256(LiliPrompts.Prompt.RECOMMENDATION))));
@@ -223,13 +224,14 @@ class RecommendationReasonRunTest {
                 return List.copyOf(judged);
             }
         };
-        return new RecommendationAnswer(judge, new RecommendationExplainer(lili, mapper), new ConversationAnswerRenderer(mapper),
+        var supports = new SupportCheck(new BgeRerankerClient("http://127.0.0.1:8000", new SearchTracing(OpenTelemetry.noop().getTracer("evaluation"))), 0.01);
+        return new RecommendationAnswer(judge, supports, new RecommendationExplainer(lili, supports, mapper), new ConversationAnswerRenderer(mapper),
                 new PlaceCoverageService(new PlaceCoverageRepository(jdbc)), mapper);
     }
 
-    private ObjectNode top5(Found entry) {
+    private ObjectNode candidates(Found entry) {
         ObjectNode row = mapper.createObjectNode().put("id", entry.id()).put("message", entry.request().message());
-        row.set("evidence", mapper.valueToTree(RecommendationEvidence.of(entry.result()).places()));
+        row.set("evidence", mapper.valueToTree(RecommendationEvidence.of(entry.result(), Map.of()).places()));
         return row;
     }
 

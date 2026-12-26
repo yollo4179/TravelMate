@@ -3,11 +3,13 @@ package com.yollo.TravelMate.domain.conversation.data;
 import java.text.DecimalFormat;
 import java.util.List;
 
+import com.yollo.TravelMate.domain.place.data.result.PlaceCoverage;
 import com.yollo.TravelMate.domain.place.location.KakaoAnchor;
 import com.yollo.TravelMate.domain.place.location.LocationSearchResponse;
 import com.yollo.TravelMate.domain.place.location.LocationSearchResponse.AppliedLocation;
 import com.yollo.TravelMate.domain.place.location.LocationSearchResponse.PlaceChoice;
 import com.yollo.TravelMate.domain.place.location.LocationSearchStatus;
+import com.yollo.TravelMate.domain.place.location.LocationType;
 
 /**
  * 위치로 찾은 결과를 앱이 어떻게 이어 갈지 알려 준다.
@@ -42,8 +44,14 @@ public record LocationGuide(
         );
     }
 
-    /** 적용한 범위를 사용자에게 말하는 방식. 예: "1.5km", "걸어서 10분". */
+    /** 넓히기를 묻지 않을 때. */
+    public LocationGuide withoutWider() {
+        return new LocationGuide(status, applied, choices, null, kakaoAnchor);
+    }
+
+    /** 적용한 범위를 사용자에게 말하는 방식. 예: "1.5km", "걸어서 10분", "종로". */
     public String range() {
+        if (applied.type() == LocationType.ADMIN_AREA) return PlaceCoverage.District.spoken(applied.label());
         return applied.walkMinutes() == null ? distance(applied.radiusMeters()) : "걸어서 %d분".formatted(applied.walkMinutes());
     }
 

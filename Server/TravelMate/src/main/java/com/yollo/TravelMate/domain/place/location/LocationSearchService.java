@@ -117,7 +117,7 @@ public class LocationSearchService {
                 candidateCount,
                 results,
                 List.of(),
-                range == null || results.size() >= LocationSearchRequest.ENOUGH_RESULTS ? null : expansion(anchor, range, districtCodes, excluded),
+                range == null ? null : expansion(anchor, range, districtCodes, excluded),
                 anchor.kakaoAnchor()
         );
     }

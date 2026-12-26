@@ -24,12 +24,18 @@ public final class LiliFixedLines {
         JOB_QUEUED,
         JOB_RUNNING,
         JOB_SUCCEEDED,
-        EXPLANATION_UNAVAILABLE,
-        // LiLi가 대사에 장소 이야기를 섞었을 때 대신 쓰는 말.
+        // 위치만 말해서 확인할 조건이 없을 때.
         RECOMMENDATION_READY,
-        // 추천한 장소 가운데 조건을 확인하지 못한 곳이 있을 때. 맞는 곳만 골랐다고 말하지 않는다.
-        PARTLY_CONFIRMED,
-        // 상위 장소가 모두 조건에 맞지 않아 추천할 곳이 없을 때.
+        // 말한 조건이 모두 확인된 곳이 3곳일 때, 1~2곳일 때, 없을 때: {said}, {count}, {within}, {wider}.
+        CONFIRMED,
+        FEW_CONFIRMED,
+        FEW_CONFIRMED_WIDEN,
+        NONE_CONFIRMED,
+        // "확인 안 된 곳도 보기"를 골랐을 때.
+        UNCONFIRMED_SHOWN,
+        JUDGMENT_UNAVAILABLE,
+        SEARCH_FAILED,
+        // 찾은 장소가 모두 조건에 맞지 않고 더 넓힐 수도 없을 때.
         NO_PLACE_MEETS_CONDITIONS,
         REPLY_UNAVAILABLE,
         // 하루 LLM 비용 상한에 닿았을 때.

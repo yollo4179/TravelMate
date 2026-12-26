@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -51,6 +52,9 @@ public class RecommendationSearch {
     /** 위치를 묻는 말에 역 이름으로만 한 답: "서울역", "음... 서울역이요". */
     private static final Pattern STATION_ANSWER = Pattern.compile(
             "(?:(?:음+|어+|아+|그럼|그러면)[\\s.,…~!]+)?(?<station>[가-힣A-Za-z0-9]{1,20}역)(?:\\s*(?:이요|요|이에요|예요|입니다|이야|쪽|근처|으로))*[\\s.!~]*");
+    /** 문장 어디에서든 "서울역 근처"라고 말한 것. "이 지역 근처"의 지역은 역 이름이 아니다. */
+    private static final Pattern NEAR_STATION = Pattern.compile(
+            "(?<![가-힣A-Za-z0-9])(?!(?:지역|구역|전역|영역|권역)\\s*(?:근처|주변|인근|쪽))(?<station>[가-힣A-Za-z0-9]{1,20}역)\\s*(?:근처|주변|인근|쪽)");
     private static final Pattern SAYS_HERE = Pattern.compile("(^|\\s)(내|나|제|저)(\\s|한테|랑)|지금|현재|여기|이\\s*(근처|주변)|^(근처|주변)");
 
     private final LocationQueryParser parser;
@@ -62,10 +66,14 @@ public class RecommendationSearch {
     private final PlaceCardRepository cards;
     private final ObjectMapper mapper;
 
-    /** @param location 위치로 찾지 않았으면 null */
+    /**
+     * @param location 위치로 찾지 않았으면 null
+     * @param outdatedSentences 장소마다 지금은 맞지 않는 소개 문장
+     */
     public record Found(
             Prepared prepared,
-            LocationGuide location
+            LocationGuide location,
+            Map<Long, String> outdatedSentences
     ) {}
 
     /**
@@ -118,7 +126,7 @@ public class RecommendationSearch {
     ) {
         if (wanted.location().type() == LocationType.NONE) {
             Prepared prepared = evidence.prepare(userUid, turnKey, request.withMessage(query), registry);
-            return new Found(withCardDetails(prepared), null);
+            return withCardDetails(prepared, null);
         }
         LocationSearchRequest locationRequest = locationRequest(request);
         String searchText = themes.query(request.withMessage(wanted.semanticQuery()));
@@ -126,12 +134,12 @@ public class RecommendationSearch {
                 new LocationQuery(searchText, wanted.location(), wanted.range(), wanted.excludePlaceNames()),
                 locationRequest
         );
-        return new Found(withCardDetails(prepared(searchText, locationRequest, response)), LocationGuide.of(response));
+        return withCardDetails(prepared(searchText, locationRequest, response), LocationGuide.of(response));
     }
 
     /**
      * 위치를 묻는 말에 "서울역"이라고만 답하면 위치 분석은 앞 대화를 몰라 위치가 없다고 본다. 그러면 전체 지역을 찾게 되므로
-     * 라우터가 앞 대화를 이어 만든 검색어에서 한 번 더 찾는다. "서울에서"처럼 시·도 전체를 말했으면 위치 없이 찾는 것이 맞다.
+     * 라우터가 앞 대화를 이어 만든 검색어에서 한 번 더 찾는다. 그래도 놓친 역 이름은 말에서 그대로 읽는다. "서울에서"처럼 시·도 전체를 말했으면 위치 없이 찾는 것이 맞다.
      */
     private LocationQuery spoken(
             ConversationRequest request,
@@ -142,13 +150,13 @@ public class RecommendationSearch {
         String message = request.message().strip();
         LocationQuery spoken = withoutWholeRegion(parser.execute(locationRequest));
         if (keepsAnchor(request, spoken, before)) return at(spoken, before.location());
-        if (spoken.location().type() != LocationType.NONE || request.history().isEmpty()
-                || Arrays.stream(message.split("\\s+")).anyMatch(locations::isWholeRegion)) return spoken;
+        if (spoken.location().type() != LocationType.NONE) return spoken;
+        Matcher near = NEAR_STATION.matcher(message);
+        if (near.find()) return at(spoken, station(near));
+        if (request.history().isEmpty() || Arrays.stream(message.split("\\s+")).anyMatch(locations::isWholeRegion)) return spoken;
         LocationQuery inContext = withoutWholeRegion(parser.execute(locationRequest.toBuilder().message(query).build()));
-        // 역 이름 하나만 말한 답은 LLM이 두 번 다 놓쳐도 위치로 본다.
-        Matcher station = STATION_ANSWER.matcher(message);
-        boolean stationOnly = inContext.location().type() == LocationType.NONE && station.matches();
-        return stationOnly ? at(inContext, new LocationQuery.Location(LocationType.NAMED_PLACE, station.group("station"), null)) : inContext;
+        Matcher answer = STATION_ANSWER.matcher(message);
+        return inContext.location().type() == LocationType.NONE && answer.matches() ? at(inContext, station(answer)) : inContext;
     }
 
     /**
@@ -174,6 +182,10 @@ public class RecommendationSearch {
         return Stream.of(location.name(), location.city()).filter(Objects::nonNull).reduce(message, (text, name) -> text.replace(name, " "));
     }
 
+    private static LocationQuery.Location station(Matcher said) {
+        return new LocationQuery.Location(LocationType.NAMED_PLACE, said.group("station"), null);
+    }
+
     private LocationQuery withoutWholeRegion(LocationQuery spoken) {
         var location = spoken.location();
         boolean wholeRegion = location.type() == LocationType.NAMED_PLACE && locations.isWholeRegion(location.name())
@@ -189,15 +201,19 @@ public class RecommendationSearch {
     }
 
     /** 카드에 보일 원본 소개와 방문 조건을 붙인다. LLM에 주는 modelData는 바꾸지 않는다. */
-    private Prepared withCardDetails(Prepared prepared) {
-        if (prepared.result() == null || prepared.result().type() != ResultType.PLACES) return prepared;
+    private Found withCardDetails(
+            Prepared prepared,
+            LocationGuide location
+    ) {
+        if (prepared.result() == null || prepared.result().type() != ResultType.PLACES) return new Found(prepared, location, Map.of());
         List<ObjectNode> shown = StreamSupport.stream(prepared.result().publicData().spliterator(), false).map(ObjectNode.class::cast).toList();
         Map<Long, PlaceCard> details = cards.findByIds(shown.stream().map(card -> card.path("placeId").asLong()).toList());
         shown.stream().filter(card -> details.containsKey(card.path("placeId").asLong())).forEach(card -> {
             PlaceCard detail = details.get(card.path("placeId").asLong());
             card.put("description", detail.introduction()).set("visitCondition", mapper.valueToTree(detail.visitCondition()));
         });
-        return prepared;
+        return new Found(prepared, location, details.values().stream().filter(detail -> detail.outdatedSentence() != null)
+                .collect(Collectors.toMap(PlaceCard::placeId, PlaceCard::outdatedSentence)));
     }
 
     /**

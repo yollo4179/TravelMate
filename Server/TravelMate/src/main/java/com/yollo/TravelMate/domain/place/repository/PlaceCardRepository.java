@@ -23,11 +23,13 @@ public class PlaceCardRepository {
 
     public Map<Long, PlaceCard> findByIds(Collection<Long> placeIds) {
         return jdbc.query("""
-                        SELECT p.id, p.category, p.source_category, p.description, v.type, v.quote, v.source, v.source_url
+                        SELECT p.id, p.category, p.source_category, p.description, v.type, v.quote, v.source, v.source_url,
+                               c.old_value AS outdated_sentence
                         FROM places p
                         LEFT JOIN LATERAL (
                             SELECT * FROM place_visit_conditions WHERE place_id = p.id ORDER BY type LIMIT 1
                         ) v ON true
+                        LEFT JOIN place_corrections c ON c.place_id = p.id AND c.field = 'outdated_sentence'
                         WHERE p.id = ANY(string_to_array(?, ',')::bigint[])
                         """,
                 (row, number) -> card(row),
@@ -37,15 +39,18 @@ public class PlaceCardRepository {
 
     private static PlaceCard card(ResultSet row) throws SQLException {
         String type = row.getString("type");
+        String outdated = row.getString("outdated_sentence");
+        String introduction = introduction(row.getString("description"), row.getString("category"), row.getString("source_category"));
         return new PlaceCard(
                 row.getLong("id"),
-                introduction(row.getString("description"), row.getString("category"), row.getString("source_category")),
+                outdated == null || introduction == null ? introduction : introduction.replace(outdated, "").strip(),
                 type == null ? null : new VisitCondition(
                         PlaceCard.Type.valueOf(type),
                         row.getString("quote"),
                         row.getString("source"),
                         row.getString("source_url")
-                )
+                ),
+                outdated
         );
     }
 

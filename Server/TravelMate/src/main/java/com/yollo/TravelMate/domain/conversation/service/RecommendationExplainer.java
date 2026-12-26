@@ -5,7 +5,6 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -15,38 +14,28 @@ import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.yollo.TravelMate.domain.conversation.data.CharacterEmotion;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Citation;
-import com.yollo.TravelMate.domain.conversation.data.DialogueCut;
 import com.yollo.TravelMate.domain.conversation.data.PlaceNote;
 import com.yollo.TravelMate.domain.conversation.data.PlaceNote.Kind;
 import com.yollo.TravelMate.domain.conversation.data.PlaceNote.Line;
-import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliPrompts;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationEvidence.Sentence;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.JudgedPlace;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.Verdict;
-import com.yollo.TravelMate.domain.place.data.result.PlaceCoverage;
 
 import lombok.RequiredArgsConstructor;
 
 /**
- * 2단계: 판정에 쓴 문장만 주고 사실 문장과 대화 한 문장을 받는다.
+ * 2단계: 판정에 쓴 문장만 주고 사실 문장을 받는다. LLM이 함께 쓰는 대화 한 문장(talk)은 쓰지 않고 정해진 대사로 답한다.
  * 확인하지 못한 조건과, LLM이 빠뜨린 이유·주의는 서버가 정해진 문장으로 채운다.
  */
 @Component
 @RequiredArgsConstructor
 public class RecommendationExplainer {
-    // "조계사(서울)"도 대사에서는 "조계사"로 부른다.
-    private static final Pattern NAME_QUALIFIER = Pattern.compile("\\([^)]*\\)|\\[[^\\]]*\\]");
     private final LiliTurns lili;
+    private final SupportCheck check;
     private final ObjectMapper mapper;
-
-    public record Explanation(
-            List<PlaceNote> notes,
-            DialogueCut talk
-    ) {}
 
     /** 사용자가 꼭 알아야 하는 근거. opposes 가운데 하나라도 인용한 주의 문장이 있어야 한다. */
     private record Notice(
@@ -60,11 +49,10 @@ public class RecommendationExplainer {
     }
 
     /** facts는 검색 상태, 실제 지역, 제외 결과처럼 서버가 확인한 실행 사실이다. */
-    public Explanation execute(
+    public List<PlaceNote> execute(
             ConversationRequest request,
             ObjectNode facts,
-            List<JudgedPlace> places,
-            PlaceCoverage coverage
+            List<JudgedPlace> places
     ) {
         var input = mapper.createObjectNode().put("message", request.message());
         input.setAll(facts);
@@ -73,10 +61,23 @@ public class RecommendationExplainer {
         JsonNode answer = lili.answer(LiliTurns.Stage.RECOMMENDATION, LiliPrompts.Prompt.RECOMMENDATION, request, input,
                 LiliTurnContract.RECOMMENDATION_NAME, LiliTurnContract.recommendationSchema());
         var written = StreamSupport.stream(answer.path("facts").spliterator(), false).toList();
-        return new Explanation(
-                places.stream().map(place -> note(place, written)).toList(),
-                talk(answer.path("talk"), places, coverage)
-        );
+        // 근거는 맞아도 옮긴 문장이 조건 말고 다른 장점만 말하면 이유로 쓰지 않고 원문을 인용한다.
+        var related = check.related(places, (place, condition) -> written.stream().filter(fact -> isReasonOf(place, fact)).map(fact -> fact.path("text").asText()).toList());
+        return places.stream().map(place -> note(place, written.stream()
+                .filter(fact -> !isReasonOf(place, fact) || place.met().stream()
+                        .anyMatch(condition -> related.get(condition.text()).containsKey(fact.path("text").asText()))).toList())).toList();
+    }
+
+    private static boolean isReasonOf(
+            JudgedPlace place,
+            JsonNode fact
+    ) {
+        return fact.path("placeId").asLong() == place.place().placeId() && Kind.valueOf(fact.path("kind").asText()) == Kind.REASON;
+    }
+
+    /** 이유나 주의로 쓸 문장이 하나도 없으면 LLM에 맡길 일이 없다. */
+    static boolean hasFacts(List<JudgedPlace> places) {
+        return places.stream().anyMatch(place -> !supports(place, Verdict.MET).isEmpty() || !notices(place).isEmpty());
     }
 
     /** LLM 설명을 쓸 수 없을 때. 판정은 이미 끝났으므로 원문 인용만으로 이유와 주의를 알린다. */
@@ -97,7 +98,17 @@ public class RecommendationExplainer {
         notices.stream().filter(notice -> lines.stream().noneMatch(notice::coveredBy)).toList()
                 .forEach(notice -> lines.add(fallback(notice)));
         unverified(place).forEach(lines::add);
-        return new PlaceNote(place.place().placeId(), lines.stream().sorted(Comparator.comparing(Line::kind)).toList());
+        return new PlaceNote(place.place().placeId(), lines.stream()
+                .sorted(Comparator.comparing(Line::kind).thenComparing(line -> closestSupport(line, met))).toList());
+    }
+
+    /** 사용자가 말한 조건을 가장 직접 말하는 근거가 첫 줄에 온다. */
+    private static int closestSupport(
+            Line line,
+            List<Sentence> met
+    ) {
+        return line.citations().stream().mapToInt(citation -> met.stream().map(Sentence::citation).toList().indexOf(citation))
+                .filter(index -> index >= 0).min().orElse(met.size());
     }
 
     /** 이유는 충족으로 판정한 문장만, 주의는 알려야 하는 문장만 인용할 수 있다. 다른 번호가 섞이면 그 문장을 버린다. */
@@ -113,6 +124,9 @@ public class RecommendationExplainer {
         var cited = allowed.stream().distinct().filter(sentence -> ids.contains(sentence.id())).toList();
         if (cited.isEmpty() || cited.size() != ids.size()) return Stream.empty();
         var line = new Line(kind, fact.path("text").asText().strip(), citations(cited));
+        // 방문 후기가 아닌 글을 후기라고 옮긴 문장은 쓰지 않는다.
+        if (line.text().contains(RecommendationEvidence.Kind.VISITOR_REVIEW.label())
+                && cited.stream().noneMatch(sentence -> sentence.kind() == RecommendationEvidence.Kind.VISITOR_REVIEW)) return Stream.empty();
         // 맞다는 쪽만 옮긴 문장은 주의가 아니다.
         return kind == Kind.CAUTION && notices.stream().noneMatch(notice -> notice.coveredBy(line)) ? Stream.empty() : Stream.of(line);
     }
@@ -148,25 +162,6 @@ public class RecommendationExplainer {
         // 근거 문장이 없는 장소는 판정하지 않아 조건이 없다. 문장이 있는데 조건이 없으면 말한 것이 거리와 지역뿐이라 모두 확인한 것이다.
         if (place.conditions().isEmpty() && place.place().sentences().isEmpty()) return Stream.of(new Line(Kind.UNVERIFIED, "말한 조건에 맞는지는 확인하지 못했어요.", List.of()));
         return conditions.isEmpty() ? Stream.empty() : Stream.of(new Line(Kind.UNVERIFIED, "확인하지 못했어요: " + conditions, List.of()));
-    }
-
-    /**
-     * 대사는 한 문장까지다. 장소나 지역 이름이 들어가면 장소 이야기를 한 것으로 보고 정해진 대사로 바꾼다.
-     * 확인하지 못한 조건이 하나라도 있으면 다 맞는 것처럼 들릴 수 있어 LLM의 대사를 쓰지 않는다.
-     */
-    private static DialogueCut talk(
-            JsonNode talk,
-            List<JudgedPlace> places,
-            PlaceCoverage coverage
-    ) {
-        if (places.stream().anyMatch(place -> unverified(place).findAny().isPresent())) {
-            return LiliFixedLines.line(LiliFixedLines.Line.PARTLY_CONFIRMED);
-        }
-        String sentence = RecommendationEvidence.split(talk.path("text").asText()).stream().findFirst().orElse("");
-        boolean namesPlace = places.stream().map(place -> NAME_QUALIFIER.matcher(place.place().name()).replaceAll("").strip())
-                .anyMatch(sentence::contains);
-        if (sentence.isBlank() || namesPlace || coverage.mentionsArea(sentence)) return LiliFixedLines.line(LiliFixedLines.Line.RECOMMENDATION_READY);
-        return new DialogueCut(sentence, CharacterEmotion.valueOf(talk.path("emotion").asText()));
     }
 
     private ObjectNode view(JudgedPlace place) {

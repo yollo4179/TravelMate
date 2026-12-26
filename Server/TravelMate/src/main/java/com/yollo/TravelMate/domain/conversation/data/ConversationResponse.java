@@ -24,7 +24,8 @@ public record ConversationResponse(
         List<DialogueCut> dialogue,
         List<String> choices,
         List<PlaceNote> placeNotes,
-        LocationGuide location
+        LocationGuide location,
+        Unconfirmed unconfirmed
 ) {
     public ConversationResponse {
         emotion = emotion == null ? CharacterEmotion.NEUTRAL : emotion;
@@ -53,6 +54,13 @@ public record ConversationResponse(
     public enum Termination { COMPLETED, MODEL_FAILED, INVALID_RESPONSE, MODEL_LIMIT, TOOL_LIMIT, TOOL_FAILED, BUDGET_REJECTED, COUNT_UNAVAILABLE, DAILY_LIMIT }
     public enum ToolStatus { SUCCEEDED, FAILED, CACHED }
     public enum MessageSource { LLM, SERVER_RECEIPT, SERVER_FALLBACK }
+
+    /** 확인된 곳이 없을 때 함께 보내는, 확인하지 못한 장소. 앱은 사용자가 보겠다고 할 때만 line과 함께 보여 준다. */
+    public record Unconfirmed(
+            List<JsonNode> items,
+            List<PlaceNote> placeNotes,
+            DialogueCut line
+    ) {}
 
     public record Citation(Long placeId, String evidenceId, String sourceId, String quote) {}
 

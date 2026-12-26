@@ -28,6 +28,7 @@ import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousUse;
 import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationRoutingModule.Turn;
 import com.yollo.TravelMate.domain.conversation.repository.RecommendationJobRepository;
+import com.yollo.TravelMate.domain.place.data.request.PlaceSearchContext;
 import com.yollo.TravelMate.domain.place.location.LocationQuery;
 import com.yollo.TravelMate.domain.place.location.LocationSearchService;
 import com.yollo.TravelMate.domain.place.location.LocationType;
@@ -46,7 +47,8 @@ class SearchFollowUpsTest {
     void aSearchCameBefore() {
         var wanted = new LocationQuery("조용한 곳", new LocationQuery.Location(LocationType.NAMED_PLACE, "홍대입구역", null),
                 new LocationQuery.Range(null, null, null, "근처"), List.of());
-        when(jobs.findMemory(jobId, OWNER)).thenReturn(Optional.of(new SearchMemory(ASKED, "홍대입구역 조용한 곳", List.of(9L), null, "21160803", wanted)));
+        when(jobs.findMemory(jobId, OWNER)).thenReturn(Optional.of(new SearchMemory(ASKED, "홍대입구역 조용한 곳",
+                new PlaceSearchContext(null, null, null, List.of(9L), null), null, "21160803", wanted)));
         when(locations.widerRadius(any())).thenReturn(OptionalInt.of(2000));
     }
 
@@ -91,6 +93,18 @@ class SearchFollowUpsTest {
         assertThat(followUp.turn().request().message()).isEqualTo("더 조용한 데");
         assertThat(followUp.turn().request().searchContext().excludePlaceIds()).containsExactlyInAnyOrder(1L, 2L, 3L, 9L);
         assertThat(followUp.turn().request().location().previous().use()).isEqualTo(PreviousUse.KEEP_LOCATION);
+    }
+
+    @Test
+    void whenNoCardWasShownThereIsNothingToDropAndTheSameSearchAnswersAgain() {
+        var asked = turn("여기는 빼고 다른 데", PreviousUse.CONTEXT, null).request();
+        var request = new ConversationRequest(asked.message(), null, List.of()).withLocation(asked.location());
+
+        var followUp = followUps.execute(new Turn(OWNER, UUID.randomUUID(), request));
+
+        assertThat(followUp.decision().searchQuery()).isEqualTo("홍대입구역 조용한 곳");
+        assertThat(followUp.turn().request().message()).isEqualTo(ASKED);
+        assertThat(followUp.turn().request().searchContext().excludePlaceIds()).containsExactly(9L);
     }
 
     @Test

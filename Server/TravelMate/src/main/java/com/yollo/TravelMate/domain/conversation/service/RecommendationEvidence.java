@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
@@ -23,12 +24,16 @@ public record RecommendationEvidence(
         List<Place> places,
         Map<Integer, Sentence> sentences
 ) {
-    static final int JUDGED_PLACES = 5;
+    static final int JUDGED_PLACES = 10;
     private static final String TOUR_API = "tourapi";
+    /** 다녀온 사람이 글을 쓰는 곳. 공식 안내나 기사를 "후기"라고 부르지 않으려고 아는 곳만 적는다. */
+    private static final Pattern REVIEW_SITE = Pattern.compile(
+            "https?://([^/]+\\.)?((blog|map|place)\\.naver\\.com|tistory\\.com|brunch\\.co\\.kr|tripadvisor\\.[a-z.]+|trip\\.com|google\\.[a-z.]+)(/.*)?");
 
     public enum Kind {
         PLACE_DESCRIPTION("장소 설명"),
-        VISITOR_REVIEW("후기");
+        VISITOR_REVIEW("후기"),
+        WEB_TEXT("웹 글");
 
         private final String label;
 
@@ -38,6 +43,11 @@ public record RecommendationEvidence(
 
         public String label() {
             return label;
+        }
+
+        private static Kind of(JsonNode document) {
+            if (document.path("source_type").asText().equals(TOUR_API)) return PLACE_DESCRIPTION;
+            return REVIEW_SITE.matcher(document.path("metadata").path("source_url").asText()).matches() ? VISITOR_REVIEW : WEB_TEXT;
         }
     }
 
@@ -57,7 +67,11 @@ public record RecommendationEvidence(
             List<Sentence> sentences
     ) {}
 
-    static RecommendationEvidence of(ConversationTool.Result result) {
+    /** @param outdated 장소마다 지금은 맞지 않는 문장. 근거로도 쓰지 않는다 */
+    static RecommendationEvidence of(
+            ConversationTool.Result result,
+            Map<Long, String> outdated
+    ) {
         Map<Long, JsonNode> candidates = stream(result.modelData().path("candidates"))
                 .collect(Collectors.toMap(candidate -> candidate.path("placeId").asLong(), Function.identity(), (first, second) -> first));
         List<Place> places = new ArrayList<>();
@@ -66,6 +80,7 @@ public record RecommendationEvidence(
             long placeId = card.path("placeId").asLong();
             List<Sentence> numbered = new ArrayList<>();
             for (Sentence sentence : sentencesOf(placeId, candidates.get(placeId), result)) {
+                if (outdated.containsKey(placeId) && sentence.text().contains(outdated.get(placeId))) continue;
                 numbered.add(new Sentence(nextId++, sentence.kind(), sentence.citation()));
             }
             places.add(new Place(placeId, card.path("name").asText(), List.copyOf(numbered)));
@@ -104,7 +119,7 @@ public record RecommendationEvidence(
             var source = result.sources().get(evidenceId);
             if (source == null || source.placeId() != placeId) continue;
             JsonNode document = source.evidence().toJson();
-            Kind kind = document.path("source_type").asText().equals(TOUR_API) ? Kind.PLACE_DESCRIPTION : Kind.VISITOR_REVIEW;
+            Kind kind = Kind.of(document);
             split(document.path("chunk_text").asText()).stream()
                     .map(sentence -> source.evidence().originalQuote(placeId, sentence))
                     .flatMap(Optional::stream)

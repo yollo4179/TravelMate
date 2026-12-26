@@ -110,6 +110,23 @@ class RecommendationSearchTest {
         assertThat(searched.getValue().location()).isEqualTo(new LocationQuery.Location(expected, expectedName, null));
     }
 
+    /** 첫 말에서도 위치 분석이 역 이름을 놓칠 때가 있다. */
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", textBlock = """
+            서울역 근처,                  서울역
+            오늘 삼각지역 주변 조용한 곳, 삼각지역
+            이 지역 근처 조용한 곳,       -
+            서울 전역에서 조용한 곳,      -
+            """)
+    void aStationSaidInTheFirstQuestionIsNotLost(
+            String message,
+            String station
+    ) {
+        when(parser.execute(any())).thenReturn(named(null));
+
+        assertThat(search.understand(new ConversationRequest(message, null, List.of()), "관광지", null).location().name()).isEqualTo(station);
+    }
+
     /** 위치만 바꾸거나 범위만 말하면 말하지 않은 조건과 범위는 앞 추천의 것을 쓴다. 새 질문에는 가져오지 않는다. */
     @ParameterizedTest
     @CsvSource(nullValues = "-", textBlock = """
@@ -178,7 +195,7 @@ class RecommendationSearchTest {
     }
 
     private static SearchMemory memory(LocationQuery wanted) {
-        return new SearchMemory("홍대입구역 근처에서 조용한 곳", "홍대입구역 조용한 곳", List.of(), null, null, wanted);
+        return new SearchMemory("홍대입구역 근처에서 조용한 곳", "홍대입구역 조용한 곳", null, null, null, wanted);
     }
 
     private static LocationQuery named(String name) {

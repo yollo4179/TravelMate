@@ -2,14 +2,13 @@ package com.yollo.TravelMate.domain.conversation.repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.domain.conversation.data.RecommendationJobResponse;
 import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
+import com.yollo.TravelMate.domain.place.data.request.PlaceSearchContext;
 import com.yollo.TravelMate.domain.place.location.LocationQuery;
 import com.yollo.TravelMate.domain.plan.data.response.PlanningResponse.JobStatus;
 import lombok.RequiredArgsConstructor;
@@ -78,11 +77,10 @@ public class RecommendationJobRepository {
     }
 
     private SearchMemory memory(JsonNode payload) {
-        JsonNode excluded = payload.path("searchContext").path("excludePlaceIds");
         return new SearchMemory(
                 payload.path("message").asText(),
                 payload.path("query").asText(),
-                excluded.isArray() ? mapper.convertValue(excluded, new TypeReference<List<Long>>() {}) : List.of(),
+                mapper.convertValue(payload.get("searchContext"), PlaceSearchContext.class),
                 mapper.convertValue(payload.get("selectedPlaceId"), Long.class),
                 mapper.convertValue(payload.get("kakaoPlaceId"), String.class),
                 mapper.convertValue(payload.get("wanted"), LocationQuery.class)

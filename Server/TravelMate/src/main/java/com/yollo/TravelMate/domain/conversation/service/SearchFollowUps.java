@@ -72,11 +72,13 @@ public class SearchFollowUps {
         ConversationRequest request = turn.request();
         String rest = FollowUpWords.rest(request.message());
         boolean nothingElse = FollowUpWords.saysNoCondition(rest);
-        boolean drops = request.displayedResult() != null && (FollowUpWords.dropsShown(request.message())
-                || nothingElse && FollowUpWords.asksElsewhere(request.message()));
+        boolean asksToDrop = FollowUpWords.dropsShown(request.message()) || nothingElse && FollowUpWords.asksElsewhere(request.message());
+        boolean drops = asksToDrop && request.displayedResult() != null;
         OptionalInt wider = FollowUpWords.asksWider(request.message()) && memory.wanted() != null
                 ? locations.widerRadius(memory.wanted())
                 : OptionalInt.empty();
+        // 확인된 곳이 없어 보인 카드가 없으면 뺄 것도 없다. 같은 조건으로 다시 찾아 결과와 고를 것을 그대로 알린다.
+        if (asksToDrop && !drops && nothingElse && wider.isEmpty()) return repeated(turn, memory, anchorOf(memory, request.location(), null), List.of());
         if (!drops && wider.isEmpty()) return new FollowUp(turn, null);
         ConversationRequest changed = drops ? request.withExcludedPlaces(dropped(request)) : request;
         SearchLocation location = anchorOf(memory, request.location(), wider.isPresent() ? wider.getAsInt() : null);

@@ -162,6 +162,17 @@ class LocationSearchServiceTest {
         assertThat(response.appliedLocation().radiusMeters()).isEqualTo(2000);
     }
 
+    /** 결과가 많아도 조건이 확인된 곳은 모자랄 수 있다. 넓히기를 물을지는 판정한 뒤에 정한다. */
+    @Test
+    void 결과가_충분해도_넓힐_수_있는_반경을_알려준다() {
+        returned(100, 200, 300, 400);
+        when(places.countCandidates(any(), eq(1000.0), any(), any())).thenReturn(4L);
+        when(places.countCandidates(any(), eq(2000.0), any(), any())).thenReturn(11L);
+        spoken("CURRENT_LOCATION", null, null, null, null, null, "근처");
+
+        assertThat(service.execute(request(HERE, null)).suggestedExpansion()).isEqualTo(new Expansion(2000, 11));
+    }
+
     @Test
     void 결과가_모자라면_있는_만큼_주고_한_단계_넓은_반경만_제안한다() {
         returned(300);

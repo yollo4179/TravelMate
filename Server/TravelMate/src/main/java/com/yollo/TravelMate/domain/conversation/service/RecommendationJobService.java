@@ -1,11 +1,14 @@
 package com.yollo.TravelMate.domain.conversation.service;
 
+import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
@@ -14,10 +17,12 @@ import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Result
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Termination;
 import com.yollo.TravelMate.domain.conversation.data.LocationGuide;
 import com.yollo.TravelMate.domain.conversation.data.RecommendationJobResponse;
+import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousUse;
 import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.conversation.repository.RecommendationJobRepository;
 import com.yollo.TravelMate.domain.conversation.tool.ConversationTool;
+import com.yollo.TravelMate.domain.place.location.LocationType;
 import com.yollo.TravelMate.domain.plan.data.response.PlanningResponse.JobStatus;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -104,8 +109,14 @@ public class RecommendationJobService {
         try {
             jobs.update(jobId, JobStatus.RUNNING, null, null);
             long started = System.nanoTime();
-            var wanted = searches.understand(request, query, previous(userUid, request));
+            var previous = previous(userUid, request);
+            var wanted = searches.understand(request, query, previous);
             jobs.remember(jobId, wanted);
+            var sameAnswer = sameAnswer(userUid, request, previous);
+            if (sameAnswer.isPresent()) {
+                jobs.update(jobId, JobStatus.SUCCEEDED, sameAnswer.get().toString(), null);
+                return;
+            }
             var found = searches.execute(userUid, turnKey, request, query, wanted);
             var prepared = found.prepared();
             var event = mapper.createObjectNode().put("state", prepared.state().name()).put("query", query)
@@ -140,6 +151,26 @@ public class RecommendationJobService {
         return jobs.findMemory(request.location().previous().jobId(), userUid).orElse(null);
     }
 
+    /**
+     * 확인된 곳이 없던 검색을 바뀐 조건 없이 다시 물으면 앞 답을 그대로 쓴다. 다시 판정하면 LLM의 답이 흔들려 방금 없다던 곳을 추천할 수 있다.
+     * 현재 위치에서 찾은 것은 사용자가 그새 움직였을 수 있어 다시 찾는다.
+     */
+    private Optional<JsonNode> sameAnswer(
+            String userUid,
+            ConversationRequest request,
+            SearchMemory previous
+    ) {
+        if (previous == null || previous.wanted() == null) return Optional.empty();
+        var location = request.location();
+        boolean unchanged = location.previous().use() == PreviousUse.REPEAT && location.radiusMeters() == null
+                && Objects.equals(location.kakaoPlaceId(), previous.kakaoPlaceId())
+                && Objects.equals(location.selectedPlaceId(), previous.selectedPlaceId())
+                && Objects.equals(request.searchContext(), previous.searchContext());
+        if (!unchanged || previous.wanted().location().type() == LocationType.CURRENT_LOCATION) return Optional.empty();
+        return jobs.get(location.previous().jobId(), userUid).map(RecommendationJobResponse::result)
+                .filter(result -> result.path("unconfirmed").isObject());
+    }
+
     private ConversationResponse answer(
             UUID jobId,
             ConversationRequest request,
@@ -147,14 +178,13 @@ public class RecommendationJobService {
             RecommendationSearch.Found found
     ) {
         if (found.location() != null && !found.location().hasPlaces()) return answers.withoutPlaces(found.location());
-        var response = answers.execute(
+        return answers.execute(
                 request,
                 query,
-                found.prepared(),
+                found,
                 AppliedConditions.of(request.searchContext(), found.location()),
                 selected -> preview(jobId, selected, found.location())
         );
-        return found.location() == null ? response : answers.located(response, found.location());
     }
 
     // 판정을 통과한 장소는 정해졌고 설명은 말만 더하므로, 카드는 설명을 기다리지 않는다.
