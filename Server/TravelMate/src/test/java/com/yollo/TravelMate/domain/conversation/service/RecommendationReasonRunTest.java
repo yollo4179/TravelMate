@@ -202,7 +202,8 @@ class RecommendationReasonRunTest {
                         .outputReservation(MAX_OUTPUT_TOKENS)
                         .build(),
                 new LlmCallGuard(mapper, new ExecutionRecorder(directory.toString()))
-        ).inputCountPolicy(InputCountPolicy.LOCAL_BOUND_FIRST);
+        ).inputCountPolicy(InputCountPolicy.LOCAL_BOUND_FIRST)
+                .temperatureByOutput(Map.of(LiliTurnContract.JUDGMENT_NAME, 0.0));
         // 설명 단계에 실제로 넣은 자료만 Faithfulness의 근거로 쓰려고 입력을 남긴다.
         LlmClient recorded = mock(LlmClient.class);
         when(recorded.chat(anyList(), anyList(), any(StructuredOutput.class))).thenAnswer(call -> {

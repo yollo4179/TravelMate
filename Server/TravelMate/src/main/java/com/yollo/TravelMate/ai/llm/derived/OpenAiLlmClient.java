@@ -37,6 +37,8 @@ public class OpenAiLlmClient implements LlmStrategy {
     // Per response kind (structured output name): reading LiLi's first turn gains from brief reasoning, while the
     // longer recommendation and plan calls, which users already wait for, stay without it.
     private Map<String, ReasoningMode> reasoningByOutput = Map.of();
+    // 같은 입력의 판정이 되도록 덜 흔들리게 한다. 추론을 켠 호출은 공급자가 temperature를 거절하므로 함께 쓰지 않는다.
+    private Map<String, Double> temperatureByOutput = Map.of();
     private InputCountPolicy inputCountPolicy = InputCountPolicy.PROVIDER_ALWAYS;
     /** 대화 호출(chat)을 스트리밍으로 보낼지. true면 도구 호출과 답변을 만들어지는 대로 받는다(openai.streaming-enabled). */
     private boolean streamingEnabled;
@@ -55,6 +57,7 @@ public class OpenAiLlmClient implements LlmStrategy {
             @Value("${openai.conversation-response-format:PROMPT_ONLY}") ConversationResponseFormat responseFormat,
             @Value("${openai.reasoning-mode:DISABLED}") ReasoningMode reasoningMode,
             @Value("${openai.reasoning-by-output:}") String reasoningByOutput,
+            @Value("${openai.temperature-by-output:}") String temperatureByOutput,
             @Value("${openai.evaluation-budget-requirement:OPTIONAL}") BatchBudgetRequirement budgetRequirement,
             @Value("${openai.input-count-policy:PROVIDER_ALWAYS}") InputCountPolicy inputCountPolicy,
             @Value("${openai.streaming-enabled:true}") boolean streamingEnabled,
@@ -65,7 +68,8 @@ public class OpenAiLlmClient implements LlmStrategy {
                 .provider(LlmProvider.OPENAI).model(model).contextTokens(contextTokens).outputReservation(maxOutputTokens)
                 .modelOutputLimit(modelOutputLimit).limitsModel(limitsModel).limitsSource(limitsSource).build(), guard, toolContractMode, batchBudget, responseFormat);
         this.reasoningMode = java.util.Objects.requireNonNull(reasoningMode);
-        this.reasoningByOutput = reasoningByOutput(reasoningByOutput);
+        this.reasoningByOutput = byOutput(reasoningByOutput, ReasoningMode::valueOf);
+        this.temperatureByOutput = byOutput(temperatureByOutput, Double::valueOf);
         this.budgetRequirement = java.util.Objects.requireNonNull(budgetRequirement);
         this.inputCountPolicy = java.util.Objects.requireNonNull(inputCountPolicy);
         this.streamingEnabled = streamingEnabled;
@@ -84,8 +88,16 @@ public class OpenAiLlmClient implements LlmStrategy {
         return this;
     }
 
+    public OpenAiLlmClient temperatureByOutput(Map<String, Double> temperatures) {
+        this.temperatureByOutput = Map.copyOf(temperatures);
+        return this;
+    }
+
     /** "lili_router_v1=LOW,recommendation_answer_v1=DISABLED"; blank means no override. */
-    static Map<String, ReasoningMode> reasoningByOutput(String setting) {
+    static <T> Map<String, T> byOutput(
+            String setting,
+            java.util.function.Function<String, T> parse
+    ) {
         if (setting == null || setting.isBlank()) return Map.of();
         return java.util.Arrays.stream(setting.split(","))
                 .map(String::strip)
@@ -93,7 +105,7 @@ public class OpenAiLlmClient implements LlmStrategy {
                 .map(entry -> entry.split("=", 2))
                 .collect(java.util.stream.Collectors.toUnmodifiableMap(
                         pair -> pair[0].strip(),
-                        pair -> ReasoningMode.valueOf(pair[1].strip())));
+                        pair -> parse.apply(pair[1].strip())));
     }
 
     public OpenAiLlmClient inputCountPolicy(InputCountPolicy policy) {
@@ -244,6 +256,7 @@ public class OpenAiLlmClient implements LlmStrategy {
                 ? maxOutputTokens : Math.min(maxOutputTokens, MAX_STREAM_OUTPUT_TOKENS));
         var mode = output == null ? reasoningMode : reasoningByOutput.getOrDefault(output.name(), reasoningMode);
         mode.effort().ifPresent(effort -> request.put("reasoning", Map.of("effort", effort)));
+        if (output != null && temperatureByOutput.containsKey(output.name())) request.put("temperature", temperatureByOutput.get(output.name()));
         if (jsonOutput) request.put("text", Map.of("format", responseFormat == ConversationResponseFormat.JSON_SCHEMA_V1
                 ? Map.of("type", "json_schema", "name", "draft_plan_v1", "strict", true,
                     "schema", com.yollo.TravelMate.domain.plan.prompts.GeneratedPlanOutputContract.schema())

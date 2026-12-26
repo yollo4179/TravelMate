@@ -122,17 +122,39 @@ class BudgetedProviderTest {
         var server = MockRestServiceServer.bindTo(builder).build();
         var client = new OpenAiLlmClient(builder.build(), "test-key", limits(10_000, 100),
                 new LlmCallGuard(mapper, mock(ExecutionRecorder.class))).inputCountPolicy(InputCountPolicy.LOCAL_BOUND_FIRST)
-                .reasoningByOutput(java.util.Map.of("lili_router_v1", com.yollo.TravelMate.ai.llm.derived.ReasoningMode.LOW));
+                .reasoningByOutput(java.util.Map.of("lili_router_v1", com.yollo.TravelMate.ai.llm.derived.ReasoningMode.LOW))
+                .temperatureByOutput(java.util.Map.of("recommendation_judgment_v1", 0.0));
         server.expect(requestTo("https://mock.invalid/v1/responses"))
                 .andExpect(jsonPath("$.prompt_cache_key").value("travelmate-lili_router_v1"))
                 // Only the router reasons briefly; other kinds keep the default (effort none).
                 .andExpect(jsonPath("$.reasoning.effort").value("low"))
+                .andExpect(jsonPath("$.temperature").doesNotExist())
                 .andRespond(withSuccess("""
                         {"status":"completed","id":"response-mock","usage":{"input_tokens":40,"output_tokens":5},
                          "output":[{"type":"message","content":[{"type":"output_text","text":"{}"}]}]}
                         """, MediaType.APPLICATION_JSON));
         try (var scope = ObservationContext.open(TokenBudgetGuardTest.context(new ArrayList<>()))) {
             client.chat(List.of(LlmMessage.text(LlmMessage.Role.USER, "고마워")), List.of(), router);
+        }
+        server.verify();
+    }
+
+    @Test
+    void sendsTheTemperatureConfiguredForTheOutput() {
+        var judgment = new StructuredOutput("recommendation_judgment_v1", mapper.createObjectNode().put("type", "object"));
+        var builder = RestClient.builder().baseUrl("https://mock.invalid/v1");
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var client = new OpenAiLlmClient(builder.build(), "test-key", limits(10_000, 100),
+                new LlmCallGuard(mapper, mock(ExecutionRecorder.class))).inputCountPolicy(InputCountPolicy.LOCAL_BOUND_FIRST)
+                .temperatureByOutput(java.util.Map.of("recommendation_judgment_v1", 0.0));
+        server.expect(requestTo("https://mock.invalid/v1/responses"))
+                .andExpect(jsonPath("$.temperature").value(0.0))
+                .andRespond(withSuccess("""
+                        {"status":"completed","id":"response-mock","usage":{"input_tokens":40,"output_tokens":5},
+                         "output":[{"type":"message","content":[{"type":"output_text","text":"{}"}]}]}
+                        """, MediaType.APPLICATION_JSON));
+        try (var scope = ObservationContext.open(TokenBudgetGuardTest.context(new ArrayList<>()))) {
+            client.chat(List.of(LlmMessage.text(LlmMessage.Role.USER, "조용한 곳")), List.of(), judgment);
         }
         server.verify();
     }
