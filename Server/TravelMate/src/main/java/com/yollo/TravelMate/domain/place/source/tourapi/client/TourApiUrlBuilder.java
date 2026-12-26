@@ -50,7 +50,6 @@ public class TourApiUrlBuilder {
             .build(true)
             .toUriString();
 
-        System.out.println("detailInfo2 TourAPI URL: " + url);  // 임시
         return url;
     }
 
@@ -63,7 +62,6 @@ public class TourApiUrlBuilder {
                 .build(true)
                 .toUriString();
 
-        System.out.println("detailCommon2 TourAPI URL: " + url);  // 임시
 
         return url;
     }
