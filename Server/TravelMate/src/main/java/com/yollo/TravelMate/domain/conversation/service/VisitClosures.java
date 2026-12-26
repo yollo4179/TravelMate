@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -49,16 +50,20 @@ public class VisitClosures {
     /**
      * @param placeIds 전체가 닫혀 후보에서 뺄 장소
      * @param sentences 일부 시설이 멈춘 장소마다 근거로 쓰지 않을 문장을 찾는 규칙
+     * @param notices 곧 전체가 닫힐 장소마다 카드에 보일 말
      */
     public record Closed(
             List<Long> placeIds,
-            Map<Long, Pattern> sentences
+            Map<Long, Pattern> sentences,
+            Map<Long, String> notices
     ) {}
 
     public Closed execute(ConversationRequest request) {
-        VisitPeriod visit = visit(request, LocalDate.now(clock));
+        LocalDate today = LocalDate.now(clock);
+        VisitPeriod visit = visit(request, today);
+        List<PlaceClosure> known = closures.findAll();
         // 자료마다 한 줄이라, 하나라도 닫는다고 한 날은 닫힌 날이다. 며칠을 말했으면 그동안 계속 닫힌 것만 뺀다.
-        List<PlaceClosure> closed = closures.findAll().stream()
+        List<PlaceClosure> closed = known.stream()
                 .collect(Collectors.groupingBy(closure -> List.of(closure.placeId(), closure.scope(), closure.facility())))
                 .values().stream()
                 .filter(sources -> visit.days().allMatch(day -> sources.stream().anyMatch(source -> source.covers(day))))
@@ -68,7 +73,19 @@ public class VisitClosures {
         log.info("방문일에 닫는 곳 제외: {}~{}, placeIds={}", visit.from(), visit.to(), places);
         return new Closed(places, closed.stream()
                 .filter(closure -> closure.scope() == Scope.FACILITY && closure.sentencePattern() != null)
-                .collect(Collectors.toMap(PlaceClosure::placeId, PlaceClosure::sentencePattern, VisitClosures::either)));
+                .collect(Collectors.toMap(PlaceClosure::placeId, PlaceClosure::sentencePattern, VisitClosures::either)),
+                notices(known, today));
+    }
+
+    /** 가려는 날에는 열어도 곧 닫으면 알린다. 후보에서 빼지는 않는다. */
+    private static Map<Long, String> notices(
+            List<PlaceClosure> known,
+            LocalDate today
+    ) {
+        Map<Long, String> notices = new HashMap<>();
+        known.stream().filter(closure -> closure.scope() == Scope.WHOLE).collect(Collectors.groupingBy(PlaceClosure::placeId))
+                .forEach((placeId, sources) -> ClosingNotice.of(sources, today).ifPresent(text -> notices.put(placeId, text)));
+        return Map.copyOf(notices);
     }
 
     static Pattern either(

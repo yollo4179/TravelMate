@@ -16,10 +16,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterAll;
@@ -46,6 +48,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
@@ -63,6 +66,7 @@ import com.yollo.TravelMate.grpc.search.v1.RecommendRequest;
 import com.yollo.TravelMate.grpc.search.v1.RecommendResponse;
 import com.yollo.TravelMate.grpc.search.v1.RecommendationSearchGrpc;
 import com.yollo.TravelMate.jwt.JwtTokenProvider;
+import com.yollo.TravelMate.redis.RedisKeyType;
 
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
@@ -117,6 +121,7 @@ class CurrentLocationPrivacyTest {
 
     @Autowired TestRestTemplate http;
     @Autowired JdbcTemplate jdbc;
+    @Autowired StringRedisTemplate redis;
     @Autowired JwtTokenProvider tokens;
     private final String userUid = UUID.randomUUID().toString();
 
@@ -197,6 +202,7 @@ class CurrentLocationPrivacyTest {
         assertThat(observed).contains("REDACTED", "EVIDENCE_PREPARATION", "\"locationType\":\"CURRENT_LOCATION\"");
         assertThat(output.getAll()).contains("위치 검색: type=CURRENT_LOCATION");
 
+        assertThat(repeatedQuestions()).as("라우터와 위치 분석이 받아 둔 답").hasSizeGreaterThanOrEqualTo(2);
         assertNowhere(output, accepted.getBody() + job);
         // 거리를 여러 개 저장하면 좌표를 되짚을 수 있다.
         assertThat(job.path("items").get(0).has("distanceMeters")).isFalse();
@@ -327,6 +333,7 @@ class CurrentLocationPrivacyTest {
             softly.assertThat(observed).as("실행 기록 파일").doesNotContain(TRACES);
             softly.assertThat(rowsWithCoordinates()).as("DB의 모든 표").isEmpty();
             softly.assertThat(String.join("\n", llmInputs)).as("LLM 입력").doesNotContain(TRACES);
+            softly.assertThat(repeatedQuestions().toString()).as("다시 쓰려고 받아 둔 답").doesNotContain(TRACES);
             softly.assertThat(responses).as("앱에 돌려준 응답").doesNotContain(TRACES);
         });
     }
@@ -336,9 +343,15 @@ class CurrentLocationPrivacyTest {
         assertSoftly(softly -> {
             softly.assertThat(output.getAll()).as("서버 로그").doesNotContain(KAKAO_TRACES);
             softly.assertThat(observed).as("실행 기록 파일").doesNotContain(KAKAO_TRACES);
+            softly.assertThat(repeatedQuestions().toString()).as("다시 쓰려고 받아 둔 답").doesNotContain(KAKAO_TRACES);
             softly.assertThat(rowsWith(KAKAO_TRACES)).as("DB의 모든 표").isEmpty();
             softly.assertThat(String.join("\n", llmInputs)).as("LLM 입력").doesNotContain(KAKAO_TRACES);
         });
+    }
+
+    private Map<String, String> repeatedQuestions() {
+        return redis.keys(RedisKeyType.REPEATED_QUESTION.make("*")).stream()
+                .collect(Collectors.toMap(key -> key, key -> Objects.requireNonNullElse(redis.opsForValue().get(key), "")));
     }
 
     private String storedResult() {

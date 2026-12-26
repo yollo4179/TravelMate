@@ -2,6 +2,7 @@ package com.yollo.TravelMate.domain.place.data.internal;
 
 import java.time.LocalDate;
 import java.time.MonthDay;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -23,6 +24,22 @@ public record PlaceClosure(
         boolean repeatsYearly
 ) {
     public enum Scope { WHOLE, FACILITY }
+
+    /** @param endsOn 다시 여는 날이 정해지지 않았으면 null */
+    public record Period(
+            LocalDate startsOn,
+            LocalDate endsOn
+    ) {}
+
+    /** 그날 뒤에 시작하는 가장 가까운 휴관. 이미 시작했거나 언제부터인지 모르면 비어 있다. */
+    public Optional<Period> nextAfter(LocalDate day) {
+        if (startsOn == null) return Optional.empty();
+        if (!repeatsYearly) return startsOn.isAfter(day) ? Optional.of(new Period(startsOn, endsOn)) : Optional.empty();
+        LocalDate thisYear = MonthDay.from(startsOn).atYear(day.getYear());
+        LocalDate first = thisYear.isAfter(day) ? thisYear : MonthDay.from(startsOn).atYear(day.getYear() + 1);
+        LocalDate last = MonthDay.from(endsOn).atYear(first.getYear());
+        return Optional.of(new Period(first, last.isBefore(first) ? MonthDay.from(endsOn).atYear(first.getYear() + 1) : last));
+    }
 
     public boolean covers(LocalDate day) {
         if (!repeatsYearly) return (startsOn == null || !day.isBefore(startsOn)) && (endsOn == null || !day.isAfter(endsOn));

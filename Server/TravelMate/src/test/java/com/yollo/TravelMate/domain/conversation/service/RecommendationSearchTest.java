@@ -52,12 +52,13 @@ class RecommendationSearchTest {
             new ConversationToolRegistry(List.of()),
             mock(PlaceCardRepository.class),
             closures,
+            mock(RepeatedQuestions.class),
             new ObjectMapper()
     );
 
     @BeforeEach
     void nothingIsClosed() {
-        when(closures.execute(any())).thenReturn(new VisitClosures.Closed(List.of(), Map.of()));
+        when(closures.execute(any())).thenReturn(new VisitClosures.Closed(List.of(), Map.of(), Map.of()));
     }
 
     @ParameterizedTest
@@ -105,13 +106,13 @@ class RecommendationSearchTest {
             String expectedName
     ) {
         when(locations.isWholeRegion(any())).thenAnswer(call -> List.of("서울", "서울에서").contains(String.valueOf(call.<Object>getArgument(0))));
-        when(parser.execute(any())).thenAnswer(call ->
+        when(parser.execute(any(), any())).thenAnswer(call ->
                 named(call.<LocationSearchRequest>getArgument(0).message().equals(message) ? parsedName : nameInContext));
         when(locations.search(any(), any())).thenThrow(new IllegalStateException("위치로 검색함"));
         when(evidence.prepare(any(), any(), any(), any())).thenThrow(new IllegalStateException("전체 지역에서 검색함"));
         var request = new ConversationRequest(message, null, List.of(new HistoryMessage(HistoryRole.ASSISTANT, "어디 근처에서 찾을까?")));
 
-        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳", search.understand(request, "조용한 곳", null)))
+        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳", search.understand("owner", request, "조용한 곳", null)))
                 .hasMessage(expected == LocationType.NONE ? "전체 지역에서 검색함" : "위치로 검색함");
         if (expected == LocationType.NONE) return;
         var searched = ArgumentCaptor.forClass(LocationQuery.class);
@@ -122,7 +123,7 @@ class RecommendationSearchTest {
     /** 위치로 찾든 전체에서 찾든 가려는 날 닫는 곳은 후보를 고르기 전에 뺀다. 사용자가 빼 달라고 한 곳과 섞지 않는다. */
     @Test
     void placesClosedOnTheVisitAreExcludedBeforeTheSearch() {
-        when(closures.execute(any())).thenReturn(new VisitClosures.Closed(List.of(34L), Map.of()));
+        when(closures.execute(any())).thenReturn(new VisitClosures.Closed(List.of(34L), Map.of(), Map.of()));
         when(locations.search(any(), any())).thenThrow(new IllegalStateException("위치로 검색함"));
         when(evidence.prepare(any(), any(), any(), any())).thenThrow(new IllegalStateException("전체 지역에서 검색함"));
         var request = new ConversationRequest("조용한 곳", null, List.of()).withExcludedPlaces(List.of(7L));
@@ -151,9 +152,9 @@ class RecommendationSearchTest {
             String message,
             String station
     ) {
-        when(parser.execute(any())).thenReturn(named(null));
+        when(parser.execute(any(), any())).thenReturn(named(null));
 
-        assertThat(search.understand(new ConversationRequest(message, null, List.of()), "관광지", null).location().name()).isEqualTo(station);
+        assertThat(search.understand("owner", new ConversationRequest(message, null, List.of()), "관광지", null).location().name()).isEqualTo(station);
     }
 
     /** 위치만 바꾸거나 범위만 말하면 말하지 않은 조건과 범위는 앞 추천의 것을 쓴다. 새 질문에는 가져오지 않는다. */
@@ -179,12 +180,12 @@ class RecommendationSearchTest {
             Integer expectedMeters
     ) {
         when(locations.canKeepRange(any())).thenReturn(true);
-        when(parser.execute(any())).thenReturn(new LocationQuery(parsedFeature, new LocationQuery.Location(parsedType, parsedName, null),
+        when(parser.execute(any(), any())).thenReturn(new LocationQuery(parsedFeature, new LocationQuery.Location(parsedType, parsedName, null),
                 new LocationQuery.Range(parsedMeters, null, null, null), List.of()));
         var before = new LocationQuery("조용한 곳", new LocationQuery.Location(LocationType.NAMED_PLACE, "홍대입구역", null),
                 LocationQuery.Range.within(2000), List.of());
 
-        var wanted = search.understand(after(message, use), "강남역 근처", memory(before));
+        var wanted = search.understand("owner", after(message, use), "강남역 근처", memory(before));
 
         assertThat(wanted.semanticQuery()).isEqualTo(expectedFeature);
         assertThat(wanted.location().name()).isEqualTo(expectedName);
@@ -194,12 +195,12 @@ class RecommendationSearchTest {
     /** 위치를 거절하고 장소로 답하면 앞에서 말한 조건으로 그 장소 근처를 찾는다. */
     @Test
     void anAnswerAfterTheDeniedPositionKeepsTheConditionSaidBefore() {
-        when(parser.execute(any())).thenReturn(new LocationQuery("가볼 만한 곳", new LocationQuery.Location(LocationType.NAMED_PLACE, "서울역", null),
+        when(parser.execute(any(), any())).thenReturn(new LocationQuery("가볼 만한 곳", new LocationQuery.Location(LocationType.NAMED_PLACE, "서울역", null),
                 new LocationQuery.Range(null, null, null, null), List.of()));
         var before = new LocationQuery("조용히 쉴 곳", new LocationQuery.Location(LocationType.CURRENT_LOCATION, null, null),
                 new LocationQuery.Range(null, null, null, "근처"), List.of());
 
-        var wanted = search.understand(after("음... 서울역이요", PreviousUse.CONTEXT), "서울역 근처", memory(before));
+        var wanted = search.understand("owner", after("음... 서울역이요", PreviousUse.CONTEXT), "서울역 근처", memory(before));
 
         assertThat(wanted.location().name()).isEqualTo("서울역");
         assertThat(wanted.semanticQuery()).isEqualTo("조용히 쉴 곳");
@@ -211,7 +212,7 @@ class RecommendationSearchTest {
         var before = new LocationQuery("조용히 쉴 곳", new LocationQuery.Location(LocationType.CURRENT_LOCATION, null, null),
                 new LocationQuery.Range(null, null, null, "근처"), List.of());
 
-        assertThat(search.understand(after("내 근처에서 조용히 쉴 곳", PreviousUse.REPEAT), "조용히 쉴 곳", memory(before))).isEqualTo(before);
+        assertThat(search.understand("owner", after("내 근처에서 조용히 쉴 곳", PreviousUse.REPEAT), "조용히 쉴 곳", memory(before))).isEqualTo(before);
         verifyNoInteractions(parser);
     }
 

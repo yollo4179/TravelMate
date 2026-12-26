@@ -4,7 +4,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.stream.IntStream;
 
 import org.slf4j.Logger;
@@ -19,6 +18,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.yollo.TravelMate.ai.llm.base.LlmClient;
 import com.yollo.TravelMate.ai.llm.base.LlmMessage;
+import com.yollo.TravelMate.ai.llm.base.ReusableAnswer;
 import com.yollo.TravelMate.ai.llm.base.StructuredOutput;
 import com.yollo.TravelMate.domain.conversation.pipeline.PromptTemplates;
 import com.yollo.TravelMate.domain.conversation.tool.ToolSchemas;
@@ -56,20 +56,45 @@ public class LocationQueryParser {
         this.systemPrompt = PromptTemplates.load(resources, PROMPT);
     }
 
-    /** 스키마에 맞지 않으면 한 번만 다시 부르고, 또 맞지 않으면 실패한다. */
     public LocationQuery execute(LocationSearchRequest request) {
+        return execute(request, ReusableAnswer.NONE);
+    }
+
+    public LocationQuery execute(
+            LocationSearchRequest request,
+            ReusableAnswer reusable
+    ) {
+        LocationQuery query = reusable.find().map(this::parse).orElseGet(() -> asked(request, reusable));
+        return LocationMisreads.corrected(request.message(), query);
+    }
+
+    /** LLM에 보내는 말. 현재 좌표는 넣지 않는다. */
+    public ObjectNode input(LocationSearchRequest request) {
+        return mapper.createObjectNode()
+                .put("message", request.message())
+                .put("selected_place_provided", request.selectedPlaceId() != null);
+    }
+
+    public String promptSha256() {
+        return PromptTemplates.sha256(systemPrompt);
+    }
+
+    /** 스키마에 맞지 않으면 한 번만 다시 부르고, 또 맞지 않으면 실패한다. */
+    private LocationQuery asked(
+            LocationSearchRequest request,
+            ReusableAnswer reusable
+    ) {
         List<LlmMessage> messages = List.of(
                 LlmMessage.text(LlmMessage.Role.SYSTEM, systemPrompt),
-                LlmMessage.text(LlmMessage.Role.USER, mapper.createObjectNode()
-                        .put("message", request.message())
-                        .put("selected_place_provided", request.selectedPlaceId() != null)
-                        .toString())
+                LlmMessage.text(LlmMessage.Role.USER, input(request).toString())
         );
-        return IntStream.range(0, MAX_ATTEMPTS)
-                .mapToObj(attempt -> parse(llm.chat(messages, List.of(), output).content()))
-                .filter(Objects::nonNull)
+        String content = IntStream.range(0, MAX_ATTEMPTS)
+                .mapToObj(attempt -> llm.chat(messages, List.of(), output).content())
+                .filter(answer -> parse(answer) != null)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("위치 조건을 형식에 맞게 받지 못했습니다."));
+        reusable.save(content);
+        return parse(content);
     }
 
     private LocationQuery parse(String content) {

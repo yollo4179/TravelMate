@@ -12,6 +12,7 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -120,6 +121,55 @@ class VisitClosuresTest {
         var april = on("2027-04-10", "산책할 곳").sentences().get(YEOUIDO_PARK);
         assertThat(april.matcher("밤에 물빛광장이 예쁘다.").find()).isFalse();
         assertThat(april.matcher("수상 분수가 있다.").find()).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", textBlock = """
+            2026-12-27, 2027년 1~3월은 휴관이에요.
+            2026-11-02, 2027년 1~3월은 휴관이에요.
+            2026-11-01, -
+            2026-12-31, 2027년 1~3월은 휴관이에요.
+            2027-01-01, -
+            2027-04-10, -
+            """)
+    void aPlaceThatClosesWithinSixtyDaysIsAnnouncedButStillShown(
+            String today,
+            String expected
+    ) {
+        assertThat(on(today, "5월 3일에 갈 전망대").notices().get(NAMSAN_TOWER)).isEqualTo(expected);
+        assertThat(on(today, "5월 3일에 갈 전망대").placeIds()).doesNotContain(NAMSAN_TOWER);
+    }
+
+    /** 해마다 닫는 곳은 다음에 오는 해의 날짜로, 안내가 둘이면 하나라도 닫는다고 한 날까지 알린다. */
+    @Test
+    void yearlyClosuresAreAnnouncedWithTheComingDates() {
+        assertThat(on("2026-10-20", "산책할 곳").notices()).containsExactlyInAnyOrderEntriesOf(Map.of(
+                GWANGJIN_BRIDGE_8, "2026년 12월~2027년 2월은 휴관이에요.",
+                BANPO_FOUNTAIN, "2026년 11월~2027년 3월은 휴관이에요.",
+                WATER_LIGHT_SQUARE, "2026년 11월~2027년 3월은 휴관이에요."
+        ));
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", textBlock = """
+            2027-01-05, 2027-03-14, 2027년 1월 5일~3월 14일은 휴관이에요.
+            2027-01-05, 2027-01-05, 2027년 1월 5일은 휴관이에요.
+            2027-01-01, 2027-01-31, 2027년 1월은 휴관이에요.
+            2027-01-01, -,          2027년 1월 1일부터 휴관이에요.
+            2026-12-30, 2027-01-02, 2026년 12월 30일~2027년 1월 2일은 휴관이에요.
+            """)
+    void theNoticeSaysTheExactPeriod(
+            LocalDate from,
+            LocalDate to,
+            String expected
+    ) {
+        assertThat(ClosingNotice.text(new PlaceClosure.Period(from, to))).isEqualTo(expected);
+    }
+
+    @Test
+    void separateClosuresAreNotJoinedIntoOne() {
+        var sources = List.of(once(NAMSAN_TOWER, "2027-02-10", "2027-02-12"), once(NAMSAN_TOWER, "2027-01-05", "2027-01-07"));
+        assertThat(ClosingNotice.of(sources, LocalDate.parse("2026-12-27"))).contains("2027년 1월 5일~1월 7일은 휴관이에요.");
     }
 
     /** 서버 시계가 UTC여도 한국 날짜로 본다. 한국은 이미 1월 1일이다. */

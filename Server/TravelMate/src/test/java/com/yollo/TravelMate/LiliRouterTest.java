@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.LlmClient;
 import com.yollo.TravelMate.ai.llm.base.LlmMessage;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
+import com.yollo.TravelMate.ai.llm.base.ReusableAnswer;
 import com.yollo.TravelMate.ai.llm.base.StructuredOutput;
 import com.yollo.TravelMate.domain.conversation.data.CharacterEmotion;
 import com.yollo.TravelMate.domain.conversation.data.ConversationIntent;
@@ -64,6 +65,8 @@ class LiliRouterTest {
     private final List<ConversationTool.Invocation> jobInvocations = new ArrayList<>();
     private final List<StructuredOutput> outputs = new ArrayList<>();
     private final List<List<LlmMessage>> prompts = new ArrayList<>();
+    private final RepeatedQuestions repeated = mock(RepeatedQuestions.class);
+    private String keptAnswer;
     private LiliRouterV1 router;
 
     @BeforeEach
@@ -81,7 +84,18 @@ class LiliRouterTest {
                 new LiliJobHandler(actions, renderer, mapper)), renderer, mapper,
                 coverage, List.of(new PlaceCoverageGate(coverage, renderer, mapper),
                         new SearchScopeGate(coverage, scope, renderer, mapper)),
-                new SearchFollowUps(mock(RecommendationJobRepository.class), mock(LocationSearchService.class)));
+                new SearchFollowUps(mock(RecommendationJobRepository.class), mock(LocationSearchService.class)), repeated);
+        when(repeated.answer(anyString(), any(), anyString(), any())).thenReturn(new ReusableAnswer() {
+            @Override
+            public Optional<String> find() {
+                return Optional.ofNullable(keptAnswer);
+            }
+
+            @Override
+            public void save(String content) {
+                keptAnswer = content;
+            }
+        });
         when(coverage.current()).thenReturn(new PlaceCoverage(List.of(Sido.SEOUL), List.of("관광지"),
                 Map.of(Sido.SEOUL, List.of("종로", "송파", "강남"))));
         var queued = mapper.createObjectNode().put("jobId", UUID.randomUUID().toString()).put("status", "QUEUED");
@@ -133,6 +147,35 @@ class LiliRouterTest {
                 .map(event -> event.payload().asText()).toList());
         assertEquals("천만에! 오늘도 즐거웠어.", response.dialogue().get(0).text());
         verify(llm, never()).chat(anyList(), anyList(), any(StructuredOutput.class));
+    }
+
+    @Test
+    void theSameQuestionSearchesWithTheSameSentenceWithoutAskingAgain() {
+        answer(decision("SEARCH_PLACES", "RECOMMENDATION", QUERY, "HAPPY", "찾아볼게!", List.of()));
+        var question = new ConversationRequest("종로에 궁궐 있어?", null, List.of());
+
+        assertEquals(ResultType.RECOMMENDATION_JOB, respond(question).type());
+        assertEquals(ResultType.RECOMMENDATION_JOB, respond(question).type());
+
+        verify(llm, times(1)).chat(anyList(), anyList(), any(StructuredOutput.class));
+        verify(recommendations, times(2)).submit(eq(OWNER), any(), any(), eq(QUERY));
+    }
+
+    @Test
+    void onlyAValidSearchDecisionIsKept() {
+        answer(decision("CHAT", "CONVERSATION", null, "HAPPY", "안녕!", List.of()), "{\"branch\":\"SEARCH_PLACES\"}");
+        respond(new ConversationRequest("안녕", null, List.of()));
+        assertNull(keptAnswer, "a greeting is answered anew every time");
+        assertEquals(Termination.INVALID_RESPONSE, respond(new ConversationRequest("궁궐", null, List.of())).termination());
+        assertNull(keptAnswer);
+    }
+
+    @Test
+    void aKeptAnswerThatNoLongerFitsTheContractIsAskedAgain() {
+        keptAnswer = "{\"branch\":\"OLD\"}";
+        answer(decision("SEARCH_PLACES", "RECOMMENDATION", QUERY, "HAPPY", "찾아볼게!", List.of()));
+        assertEquals(ResultType.RECOMMENDATION_JOB, respond(new ConversationRequest("궁궐", null, List.of())).type());
+        verify(recommendations).submit(eq(OWNER), any(), any(), eq(QUERY));
     }
 
     // The user answered "서울역" and saw "서울역 쪽이면 괜찮지" although the search never used that station.

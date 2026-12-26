@@ -344,7 +344,7 @@ class LocationSearchServiceTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"서울, true", "서울에서, true", "서울시, true", "서울특별시, true", "서울 전체에서, true", "서울역, false", "서울숲, false", "남산, false"})
+    @CsvSource({"서울, true", "서울에서, true", "서울시, true", "서울특별시, true", "서울 전체에서, true", "서울 도심에서, true", "도심공항터미널, false", "서울역, false", "서울숲, false", "남산, false"})
     void 시도_전체를_말한_것과_역_이름을_가른다(
             String spoken,
             boolean expected

@@ -37,7 +37,7 @@ public class LocationSearchService {
     /** 도보 시간을 넘긴 장소 대신 다음 순위를 봐야 하므로 검색 서버의 후보를 모두 받는다. */
     private static final int WALK_CANDIDATE_COUNT = 30;
     private static final int MAX_ROUTE_CALLS = 5;
-    private static final Pattern REGION_ENDING = Pattern.compile("(특별시|광역시|시)?\\s*(전체|시내|안)?(에서는|에서|에|의)?$");
+    private static final Pattern REGION_ENDING = Pattern.compile("(특별시|광역시|시)?\\s*(전체|시내|도심|안)?(에서는|에서|에|의)?$");
 
     private final LocationQueryParser parser;
     private final List<AnchorResolver> anchors;

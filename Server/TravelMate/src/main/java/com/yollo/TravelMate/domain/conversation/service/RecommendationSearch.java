@@ -65,6 +65,7 @@ public class RecommendationSearch {
     private final ConversationToolRegistry registry;
     private final PlaceCardRepository cards;
     private final VisitClosures closures;
+    private final RepeatedQuestions repeated;
     private final ObjectMapper mapper;
 
     /**
@@ -83,6 +84,7 @@ public class RecommendationSearch {
      * @param previous 앞 추천의 조건, 없으면 null
      */
     public LocationQuery understand(
+            String userUid,
             ConversationRequest request,
             String query,
             SearchMemory previous
@@ -90,7 +92,7 @@ public class RecommendationSearch {
         LocationQuery before = previous == null ? null : previous.wanted();
         Integer chosenRadius = request.location() == null ? null : request.location().radiusMeters();
         boolean repeated = before != null && request.location().previous().use() == PreviousUse.REPEAT;
-        LocationQuery wanted = repeated ? before : continued(request, spoken(request, locationRequest(request), query, before), query, before);
+        LocationQuery wanted = repeated ? before : continued(request, spoken(userUid, request, locationRequest(request), query, before), query, before);
         return chosenRadius == null ? wanted : new LocationQuery(
                 wanted.semanticQuery(),
                 wanted.location(),
@@ -145,21 +147,30 @@ public class RecommendationSearch {
      * 라우터가 앞 대화를 이어 만든 검색어에서 한 번 더 찾는다. 그래도 놓친 역 이름은 말에서 그대로 읽는다. "서울에서"처럼 시·도 전체를 말했으면 위치 없이 찾는 것이 맞다.
      */
     private LocationQuery spoken(
+            String userUid,
             ConversationRequest request,
             LocationSearchRequest locationRequest,
             String query,
             LocationQuery before
     ) {
         String message = request.message().strip();
-        LocationQuery spoken = withoutWholeRegion(parser.execute(locationRequest));
+        LocationQuery spoken = withoutWholeRegion(parsed(userUid, request, locationRequest));
         if (keepsAnchor(request, spoken, before)) return at(spoken, before.location());
         if (spoken.location().type() != LocationType.NONE) return spoken;
         Matcher near = NEAR_STATION.matcher(message);
         if (near.find()) return at(spoken, station(near));
         if (request.history().isEmpty() || Arrays.stream(message.split("\\s+")).anyMatch(locations::isWholeRegion)) return spoken;
-        LocationQuery inContext = withoutWholeRegion(parser.execute(locationRequest.toBuilder().message(query).build()));
+        LocationQuery inContext = withoutWholeRegion(parsed(userUid, request, locationRequest.toBuilder().message(query).build()));
         Matcher answer = STATION_ANSWER.matcher(message);
         return inContext.location().type() == LocationType.NONE && answer.matches() ? at(inContext, station(answer)) : inContext;
+    }
+
+    private LocationQuery parsed(
+            String userUid,
+            ConversationRequest request,
+            LocationSearchRequest asked
+    ) {
+        return parser.execute(asked, repeated.answer(userUid, request, parser.promptSha256(), parser.input(asked)));
     }
 
     /**
@@ -216,6 +227,7 @@ public class RecommendationSearch {
             PlaceCard detail = details.get(card.path("placeId").asLong());
             card.put("description", detail.introduction()).set("visitCondition", mapper.valueToTree(detail.visitCondition()));
         });
+        shown.forEach(card -> card.put("closingNotice", closed.notices().get(card.path("placeId").asLong())));
         Map<Long, Pattern> unusable = new HashMap<>(closed.sentences());
         details.values().stream().filter(detail -> detail.outdatedSentence() != null).forEach(detail ->
                 unusable.merge(detail.placeId(), Pattern.compile(Pattern.quote(detail.outdatedSentence())), VisitClosures::either));

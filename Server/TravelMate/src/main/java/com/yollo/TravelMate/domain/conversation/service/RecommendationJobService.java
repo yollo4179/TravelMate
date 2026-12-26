@@ -110,7 +110,7 @@ public class RecommendationJobService {
             jobs.update(jobId, JobStatus.RUNNING, null, null);
             long started = System.nanoTime();
             var previous = previous(userUid, request);
-            var wanted = searches.understand(request, query, previous);
+            var wanted = searches.understand(userUid, request, query, previous);
             jobs.remember(jobId, wanted);
             var sameAnswer = sameAnswer(userUid, request, previous);
             if (sameAnswer.isPresent()) {

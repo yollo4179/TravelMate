@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
+import com.yollo.TravelMate.ai.llm.base.ReusableAnswer;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Termination;
 import com.yollo.TravelMate.domain.conversation.data.LiliBranch;
@@ -33,6 +34,7 @@ public class LiliRouterV1 implements ConversationRoutingModule {
     private final PlaceCoverageService coverage;
     private final List<LiliDecisionGate> gates;
     private final SearchFollowUps followUps;
+    private final RepeatedQuestions repeated;
 
     @Override
     public boolean supports(Version version) {
@@ -57,7 +59,14 @@ public class LiliRouterV1 implements ConversationRoutingModule {
         // What the place data holds, read from the data: without it LiLi offered areas and kinds of places it cannot search.
         var covered = coverage.current();
         if (covered.known()) input.set("searchCoverage", mapper.valueToTree(covered.facts()));
+        ReusableAnswer reusable = repeated.answer(turn.userUid(), request, LiliPrompts.sha256(LiliPrompts.Prompt.ROUTER), input);
         long started = System.nanoTime();
+        var known = reusable.find().map(content -> LlmTurn.builder().content(content).build());
+        var knownDecision = known.flatMap(this::searchDecision);
+        if (knownDecision.isPresent()) {
+            lili.record(LiliTurns.Stage.ROUTER, LiliPrompts.Prompt.ROUTER, known.get(), elapsed(started));
+            return routed(turn, knownDecision.get());
+        }
         final LlmTurn completion;
         try {
             // 스트리밍 턴이면 LiLi의 첫 대사(JSON의 message)를 만들어지는 대로 화면에 보낸다. 최종 대사는 COMPLETE가 정한다.
@@ -77,6 +86,23 @@ public class LiliRouterV1 implements ConversationRoutingModule {
         } catch (Exception exception) {
             return renderer.liliFallback(null, Termination.INVALID_RESPONSE, 1, List.of());
         }
+        // 다시 쓰는 것은 검색 문장뿐이다. 인사 같은 대화는 물을 때마다 새로 답한다.
+        if (decision.branch() == LiliBranch.SEARCH_PLACES) reusable.save(completion.content());
+        return routed(turn, decision);
+    }
+
+    private Optional<LiliTurns.Decision> searchDecision(LlmTurn known) {
+        try {
+            return Optional.of(lili.decision(known.content()));
+        } catch (Exception exception) {
+            return Optional.empty();
+        }
+    }
+
+    private ConversationResponse routed(
+            Turn turn,
+            LiliTurns.Decision decision
+    ) {
         var stopped = gates.stream().map(gate -> gate.stop(turn, decision)).flatMap(Optional::stream).toList();
         // Gates check disjoint facts (a region the data lacks, a district the app's range leaves out), so two stops
         // mean the checks overlap and the user would get an arbitrary one of two lines.
