@@ -125,10 +125,10 @@ class VisitClosuresTest {
 
     @ParameterizedTest
     @CsvSource(nullValues = "-", textBlock = """
-            2026-12-27, 2027년 1~3월은 휴관이에요.
-            2026-11-02, 2027년 1~3월은 휴관이에요.
+            2026-12-27, 2027년 1~3월은 운영하지 않아요.
+            2026-11-02, 2027년 1~3월은 운영하지 않아요.
             2026-11-01, -
-            2026-12-31, 2027년 1~3월은 휴관이에요.
+            2026-12-31, 2027년 1~3월은 운영하지 않아요.
             2027-01-01, -
             2027-04-10, -
             """)
@@ -144,19 +144,19 @@ class VisitClosuresTest {
     @Test
     void yearlyClosuresAreAnnouncedWithTheComingDates() {
         assertThat(on("2026-10-20", "산책할 곳").notices()).containsExactlyInAnyOrderEntriesOf(Map.of(
-                GWANGJIN_BRIDGE_8, "2026년 12월~2027년 2월은 휴관이에요.",
-                BANPO_FOUNTAIN, "2026년 11월~2027년 3월은 휴관이에요.",
-                WATER_LIGHT_SQUARE, "2026년 11월~2027년 3월은 휴관이에요."
+                GWANGJIN_BRIDGE_8, "2026년 12월~2027년 2월은 운영하지 않아요.",
+                BANPO_FOUNTAIN, "2026년 11월~2027년 3월은 운영하지 않아요.",
+                WATER_LIGHT_SQUARE, "2026년 11월~2027년 3월은 운영하지 않아요."
         ));
     }
 
     @ParameterizedTest
     @CsvSource(nullValues = "-", textBlock = """
-            2027-01-05, 2027-03-14, 2027년 1월 5일~3월 14일은 휴관이에요.
-            2027-01-05, 2027-01-05, 2027년 1월 5일은 휴관이에요.
-            2027-01-01, 2027-01-31, 2027년 1월은 휴관이에요.
-            2027-01-01, -,          2027년 1월 1일부터 휴관이에요.
-            2026-12-30, 2027-01-02, 2026년 12월 30일~2027년 1월 2일은 휴관이에요.
+            2027-01-05, 2027-03-14, 2027년 1월 5일~3월 14일은 운영하지 않아요.
+            2027-01-05, 2027-01-05, 2027년 1월 5일은 운영하지 않아요.
+            2027-01-01, 2027-01-31, 2027년 1월은 운영하지 않아요.
+            2027-01-01, -,          2027년 1월 1일부터 운영하지 않아요.
+            2026-12-30, 2027-01-02, 2026년 12월 30일~2027년 1월 2일은 운영하지 않아요.
             """)
     void theNoticeSaysTheExactPeriod(
             LocalDate from,
@@ -169,7 +169,7 @@ class VisitClosuresTest {
     @Test
     void separateClosuresAreNotJoinedIntoOne() {
         var sources = List.of(once(NAMSAN_TOWER, "2027-02-10", "2027-02-12"), once(NAMSAN_TOWER, "2027-01-05", "2027-01-07"));
-        assertThat(ClosingNotice.of(sources, LocalDate.parse("2026-12-27"))).contains("2027년 1월 5일~1월 7일은 휴관이에요.");
+        assertThat(ClosingNotice.of(sources, LocalDate.parse("2026-12-27"))).contains("2027년 1월 5일~1월 7일은 운영하지 않아요.");
     }
 
     /** 서버 시계가 UTC여도 한국 날짜로 본다. 한국은 이미 1월 1일이다. */

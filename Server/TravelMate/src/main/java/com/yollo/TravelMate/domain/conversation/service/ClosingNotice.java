@@ -44,13 +44,13 @@ final class ClosingNotice {
         LocalDate first = period.startsOn();
         LocalDate last = period.endsOn();
         String year = first.getYear() + "년 ";
-        if (last == null) return year + day(first) + "부터 휴관이에요.";
+        if (last == null) return year + day(first) + "부터 운영하지 않아요.";
         String lastYear = first.getYear() == last.getYear() ? "" : last.getYear() + "년 ";
         boolean wholeMonths = first.getDayOfMonth() == 1 && last.equals(YearMonth.from(last).atEndOfMonth());
-        if (!wholeMonths) return year + day(first) + (first.equals(last) ? "" : "~" + lastYear + day(last)) + "은 휴관이에요.";
-        if (YearMonth.from(first).equals(YearMonth.from(last))) return year + first.getMonthValue() + "월은 휴관이에요.";
+        if (!wholeMonths) return year + day(first) + (first.equals(last) ? "" : "~" + lastYear + day(last)) + "은 운영하지 않아요.";
+        if (YearMonth.from(first).equals(YearMonth.from(last))) return year + first.getMonthValue() + "월은 운영하지 않아요.";
         String firstMonth = first.getMonthValue() + (lastYear.isEmpty() ? "" : "월");
-        return year + firstMonth + "~" + lastYear + last.getMonthValue() + "월은 휴관이에요.";
+        return year + firstMonth + "~" + lastYear + last.getMonthValue() + "월은 운영하지 않아요.";
     }
 
     private static String day(LocalDate date) {
