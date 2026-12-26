@@ -1,0 +1,56 @@
+{
+  "source": {
+    "path": "Evaluation/datasets/v1.3.0/golden.jsonl",
+    "sha256": "a78586859b6010dca40b5b68c3c98cbbec3834c863f620d0b3e919fb605eaac3",
+    "answerable_queries": 80
+  },
+  "created_on": "2026-12-26",
+  "compared_queries": 76,
+  "excluded": [
+    {
+      "id": "TM-family_parks-01",
+      "query": "청담도로공원을 찾아줘.",
+      "inactive_answer_place_ids": [
+        394
+      ],
+      "reason": "유일한 정답이 비활성"
+    },
+    {
+      "id": "TM-future_technology-01",
+      "query": "G밸리 4차산업체험관을 검색해줘.",
+      "inactive_answer_place_ids": [
+        448
+      ],
+      "reason": "유일한 정답이 비활성"
+    },
+    {
+      "id": "TM-future_technology-03",
+      "query": "서울에서 코딩이나 로봇, 가상현실 같은 미래 기술을 직접 체험하는 곳을 알려줘.",
+      "inactive_answer_place_ids": [
+        448
+      ],
+      "reason": "정답 230, 448, 223 가운데 448만 비활성"
+    },
+    {
+      "id": "TM-future_technology-04",
+      "query": "강서 쪽은 빼줘. 이번에는 구로에서 코딩이나 드론을 체험할 곳을 원해.",
+      "inactive_answer_place_ids": [
+        448
+      ],
+      "reason": "유일한 정답이 비활성"
+    }
+  ],
+  "excluded_because_answer_was_merged": [],
+  "kept_with_note": [
+    {
+      "id": "TM-hanok_neighborhoods-01",
+      "query": "익선동 한옥거리를 찾아줘.",
+      "note": "정답 355 익선동 한옥거리는 contentid만 바뀌고 place_id는 같다"
+    },
+    {
+      "id": "TM-hanok_neighborhoods-03",
+      "query": "서울에서 한옥이 모인 마을이나 골목을 구경하고 싶어.",
+      "note": "정답 355 익선동 한옥거리는 contentid만 바뀌고 place_id는 같다"
+    }
+  ]
+}

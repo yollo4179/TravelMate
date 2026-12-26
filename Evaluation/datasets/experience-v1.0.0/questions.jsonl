@@ -1,0 +1,30 @@
+{"id": "A1", "group": "분위기·혼잡", "query": "혼자 조용히 생각하면서 쉴 곳 없을까?", "filters": {"region": "서울"}, "conditions": ["조용하거나 한적함", "앉거나 머물 공간이 있음"]}
+{"id": "A2", "group": "분위기·혼잡", "query": "사람 많은 데는 지쳤어. 붐비지 않는 곳으로 가고 싶어.", "filters": {"region": "서울"}, "conditions": ["붐비지 않음"]}
+{"id": "A3", "group": "분위기·혼잡", "query": "활기차고 사람 구경하는 재미가 있는 곳 추천해줘.", "filters": {"region": "서울"}, "conditions": ["활기찬 분위기임"]}
+{"id": "A4", "group": "분위기·혼잡", "query": "옛날 동네 느낌이 남아 있는 정겨운 곳을 걷고 싶어.", "filters": {"region": "서울"}, "conditions": ["옛 정취가 있음", "걸어서 둘러볼 수 있음"]}
+{"id": "A5", "group": "분위기·혼잡", "query": "도시 소음에서 벗어난 느낌이 드는 곳 있어?", "filters": {"region": "서울"}, "conditions": ["조용하거나 자연에 둘러싸여 있음"]}
+{"id": "A6", "group": "분위기·혼잡", "query": "주말에 가도 비교적 여유로운 곳이 어디야?", "filters": {"region": "서울"}, "conditions": ["주말에도 덜 붐빈다는 근거가 있음"]}
+{"id": "A7", "group": "분위기·혼잡", "query": "볼거리가 많아서 두세 시간 있어도 안 지루한 곳 알려줘.", "filters": {"region": "서울"}, "conditions": ["볼거리나 활동이 다양함"]}
+{"id": "A8", "group": "분위기·혼잡", "query": "안 유명해도 괜찮으니까 가본 사람들이 만족한 곳으로 골라줘.", "filters": {"region": "서울"}, "conditions": ["방문자가 만족했다는 근거가 있음"]}
+{"id": "B1", "group": "동반자", "query": "유치원생 아이가 마음껏 뛰어놀 만한 곳 있을까?", "filters": {"region": "서울"}, "conditions": ["어린아이에게 적합함", "뛰어놀 공간이 있음"]}
+{"id": "B2", "group": "동반자", "query": "초등학생이 직접 해보면서 재미있어할 곳 추천해줘.", "filters": {"region": "서울"}, "conditions": ["초등학생이 이용할 수 있음", "직접 하는 체험이 있음"]}
+{"id": "B3", "group": "동반자", "query": "유모차 끌고 다니기 편한 곳을 찾고 있어.", "filters": {"region": "서울"}, "conditions": ["유모차로 다닐 수 있음"]}
+{"id": "B4", "group": "동반자", "query": "무릎이 안 좋은 엄마랑 갈 건데 많이 안 걷는 곳이면 좋겠어.", "filters": {"region": "서울"}, "conditions": ["걷는 부담이 적음", "쉴 곳이 있음"]}
+{"id": "B5", "group": "동반자", "query": "부모님이 옛날 추억을 떠올리실 만한 곳 있어?", "filters": {"region": "서울"}, "conditions": ["과거의 생활이나 추억을 느낄 수 있음"]}
+{"id": "B6", "group": "동반자", "query": "아직 어색한 사이라 천천히 걸으면서 이야기할 데이트 장소가 필요해.", "filters": {"region": "서울"}, "conditions": ["산책할 수 있음", "대화하기 좋은 차분한 분위기임"]}
+{"id": "B7", "group": "동반자", "query": "저녁에 분위기 좋은 데이트 장소 추천해줘.", "filters": {"region": "서울"}, "conditions": ["저녁에 이용할 수 있음", "야경이나 분위기가 좋음"]}
+{"id": "B8", "group": "동반자", "query": "연인이랑 같이 뭔가 만들어보고 싶어.", "filters": {"region": "서울"}, "conditions": ["만들기 체험이 있음", "성인이 참여할 수 있음"]}
+{"id": "C1", "group": "걷기·접근", "query": "계단이 거의 없는 평평한 산책길 알려줘.", "filters": {"region": "서울"}, "conditions": ["산책로가 있음", "계단이나 경사가 적음"]}
+{"id": "C2", "group": "걷기·접근", "query": "등산 초보도 갈 만한데 전망은 좋은 산이 있을까?", "filters": {"region": "서울"}, "conditions": ["초보자도 오를 수 있음", "전망이 좋음"]}
+{"id": "C3", "group": "걷기·접근", "query": "휠체어를 타고도 둘러볼 수 있는 곳을 찾아줘.", "filters": {"region": "서울"}, "conditions": ["휠체어로 이용할 수 있음"]}
+{"id": "C4", "group": "걷기·접근", "query": "지하철역에서 내려서 조금만 걸으면 되는 곳이 좋아.", "filters": {"region": "서울"}, "conditions": ["지하철역에서 도보 10분 이내임"]}
+{"id": "C5", "group": "걷기·접근", "query": "운동이 좀 되게 오르막이 있는 숲길을 걷고 싶어.", "filters": {"region": "서울"}, "conditions": ["숲길이 있음", "오르막이 있음"]}
+{"id": "C6", "group": "걷기·접근", "query": "차 가져갈 건데 주차 스트레스 없는 곳 있어?", "filters": {"region": "서울"}, "conditions": ["주차할 수 있음", "주차가 편하다는 근거가 있음"]}
+{"id": "D1", "group": "경치·사진", "query": "사진 찍으면 예쁘게 나오는 곳 가고 싶어.", "filters": {"region": "서울"}, "conditions": ["사진 찍기 좋거나 경관이 아름다움"]}
+{"id": "D2", "group": "경치·사진", "query": "서울이 시원하게 내려다보이는 곳 있을까?", "filters": {"region": "서울"}, "conditions": ["높은 곳에서 서울을 조망할 수 있음"]}
+{"id": "D3", "group": "경치·사진", "query": "계절 꽃이나 단풍을 즐기기 좋은 곳 알려줘.", "filters": {"region": "서울"}, "conditions": ["꽃이나 단풍을 볼 수 있음"]}
+{"id": "D4", "group": "경치·사진", "query": "물 보면서 멍하니 앉아 있을 곳이 필요해.", "filters": {"region": "서울"}, "conditions": ["강, 호수, 하천 등이 보임", "앉을 공간이 있음"]}
+{"id": "E1", "group": "날씨·시간대", "query": "비 오는데 실내에서 오래 있을 만한 곳 있어?", "filters": {"region": "서울"}, "conditions": ["실내임", "볼거리나 활동이 충분함"]}
+{"id": "E2", "group": "날씨·시간대", "query": "너무 더워. 시원하게 있을 수 있는 곳 추천해줘.", "filters": {"region": "서울"}, "conditions": ["냉방, 물, 그늘 등으로 더위를 피할 수 있음"]}
+{"id": "E3", "group": "날씨·시간대", "query": "해 질 때 노을 보기 좋은 곳이 어디야?", "filters": {"region": "서울"}, "conditions": ["노을이나 해 질 녘 풍경이 좋음"]}
+{"id": "E4", "group": "날씨·시간대", "query": "추운 날 따뜻하게 구경할 곳을 찾고 있어.", "filters": {"region": "서울"}, "conditions": ["실내임", "구경할 거리가 있음"]}

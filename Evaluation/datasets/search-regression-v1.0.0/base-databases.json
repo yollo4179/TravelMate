@@ -1,0 +1,153 @@
+{
+  "created_on": "2026-12-26",
+  "container": "travelmate-postgis-test",
+  "before": "travel_search_before",
+  "after": {
+    "database": "travel_search_after",
+    "review_quotes": 801,
+    "review_places": 280,
+    "review_bundles": 487,
+    "table_fingerprints": {
+      "place_active_chunks": {
+        "rows": 1723,
+        "md5": "dded31014badf0bca68b3ec17040bda5"
+      },
+      "place_corrections": {
+        "rows": 24,
+        "md5": "611d40f8f11b4deb619f64f7a402ba28"
+      },
+      "place_embeddings": {
+        "rows": 886,
+        "md5": "b9dc018fe2ea151e0659f2b1ea97d0ca"
+      },
+      "place_enrichment_snapshots": {
+        "rows": 0,
+        "md5": "-"
+      },
+      "place_index_jobs": {
+        "rows": 1491,
+        "md5": "4ba4cd20a8622cbcb8aa39bda3ad71c8"
+      },
+      "place_original_field_evidence": {
+        "rows": 0,
+        "md5": "-"
+      },
+      "recommendation_requests": {
+        "rows": 1,
+        "md5": "6730727809ff8ca7c9fb45becd049816"
+      },
+      "recommendation_result_outbox": {
+        "rows": 1,
+        "md5": "8ae4d7807bbf14b07a712c4c46494a68"
+      },
+      "retrieval_chunk_bundles": {
+        "rows": 0,
+        "md5": "-"
+      },
+      "retrieval_chunk_contexts": {
+        "rows": 1728,
+        "md5": "cb387edc1838a983350767f0bef5e6eb"
+      },
+      "retrieval_chunks": {
+        "rows": 1728,
+        "md5": "d7393074fbae76d6e15d2a7d887ecc0e"
+      },
+      "retrieval_excerpt_bundles": {
+        "rows": 487,
+        "md5": "54c11b94663c805df444827ccf184f60"
+      },
+      "retrieval_relation_embeddings": {
+        "rows": 0,
+        "md5": "-"
+      },
+      "retrieval_source_versions": {
+        "rows": 1378,
+        "md5": "b2c879cf337c0125045917d59fe590f5"
+      }
+    }
+  },
+  "template": "travel_search_db",
+  "place_database": "travel_db_test",
+  "rule": "후기는 after에만 적용한다. 후기 외에는 모든 표가 같아야 한다.",
+  "ready_places": 774,
+  "active_chunks": 922,
+  "table_fingerprints": {
+    "place_active_chunks": {
+      "rows": 922,
+      "md5": "b065d4f21c82b1665301d726d7802e49"
+    },
+    "place_corrections": {
+      "rows": 24,
+      "md5": "eb40b582f4529dcdafa84edd91041eb1"
+    },
+    "place_embeddings": {
+      "rows": 886,
+      "md5": "2aef8f9ff496a4af54bbdaec44da8bc0"
+    },
+    "place_enrichment_snapshots": {
+      "rows": 0,
+      "md5": "-"
+    },
+    "place_index_jobs": {
+      "rows": 1004,
+      "md5": "92e4348d0356e611ebe4845bb227a437"
+    },
+    "place_original_field_evidence": {
+      "rows": 0,
+      "md5": "-"
+    },
+    "recommendation_requests": {
+      "rows": 1,
+      "md5": "6730727809ff8ca7c9fb45becd049816"
+    },
+    "recommendation_result_outbox": {
+      "rows": 1,
+      "md5": "8ae4d7807bbf14b07a712c4c46494a68"
+    },
+    "retrieval_chunk_bundles": {
+      "rows": 0,
+      "md5": "-"
+    },
+    "retrieval_chunk_contexts": {
+      "rows": 927,
+      "md5": "16a0202caca41fc4636163ef2c1b16fe"
+    },
+    "retrieval_chunks": {
+      "rows": 927,
+      "md5": "22963ae0c10deb3b4c0a97573fe95530"
+    },
+    "retrieval_excerpt_bundles": {
+      "rows": 0,
+      "md5": "-"
+    },
+    "retrieval_relation_embeddings": {
+      "rows": 0,
+      "md5": "-"
+    },
+    "retrieval_source_versions": {
+      "rows": 891,
+      "md5": "fc62e0f849f50205d6bed839b95269f4"
+    }
+  },
+  "dumps": [
+    {
+      "file": "eval-base-travel_search_db-20261226-153610.dump",
+      "sha256": "ff218ffe3a59276095a94cad771d8ca1791683d780d42a75eeccc9a61c8924ef"
+    },
+    {
+      "file": "eval-base-travel_db_test-20261226-153610.dump",
+      "sha256": "a97e357ad3e629cb4a26cbd1a4b64e284b7ddd900afa6c4335ecd9703df67ed0"
+    }
+  ],
+  "dump_folder": "C:/SSAFY/backups",
+  "replaces": "search-db-before-enrichment-20261226-111018.dump",
+  "rerank_settings_for_both": {
+    "CONTEXTUAL_RERANK_INPUT": "base-and-review",
+    "CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE": "1",
+    "RERANK_MAX_LENGTH": "1024"
+  },
+  "note": "이전 방식(nearest-chunk)으로 잰 순위와 비교하지 않는다. 표시만 붙여도 76개 중 5개의 1위가 바뀐다.",
+  "changes": [
+    "2026-12-26 구로거리공원(38)을 거리공원(9)에 합침: 두 DB와 장소 DB에 Docker/data-fixes/20261226-merge-guro-street-park.sql 적용"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "questions": "final",
+  "configurations": [
+    {"name": "before", "database": "travel_search_before", "review_min_similarity": 0, "port": 50061},
+    {"name": "always", "database": "travel_search_after", "review_min_similarity": 0, "port": 50062},
+    {"name": "related", "database": "travel_search_after", "review_min_similarity": 0.54, "port": 50063},
+    {"name": "guaranteed", "database": "travel_search_after", "review_min_similarity": 0.54, "candidates": "base-then-review", "port": 50064}
+  ]
+}
