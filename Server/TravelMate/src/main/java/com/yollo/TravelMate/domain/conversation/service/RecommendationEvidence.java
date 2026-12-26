@@ -67,10 +67,10 @@ public record RecommendationEvidence(
             List<Sentence> sentences
     ) {}
 
-    /** @param outdated 장소마다 지금은 맞지 않는 문장. 근거로도 쓰지 않는다 */
+    /** @param unusable 장소마다 근거로 쓰지 않을 문장을 찾는 규칙 */
     static RecommendationEvidence of(
             ConversationTool.Result result,
-            Map<Long, String> outdated
+            Map<Long, Pattern> unusable
     ) {
         Map<Long, JsonNode> candidates = stream(result.modelData().path("candidates"))
                 .collect(Collectors.toMap(candidate -> candidate.path("placeId").asLong(), Function.identity(), (first, second) -> first));
@@ -80,7 +80,7 @@ public record RecommendationEvidence(
             long placeId = card.path("placeId").asLong();
             List<Sentence> numbered = new ArrayList<>();
             for (Sentence sentence : sentencesOf(placeId, candidates.get(placeId), result)) {
-                if (outdated.containsKey(placeId) && sentence.text().contains(outdated.get(placeId))) continue;
+                if (unusable.containsKey(placeId) && unusable.get(placeId).matcher(sentence.text()).find()) continue;
                 numbered.add(new Sentence(nextId++, sentence.kind(), sentence.citation()));
             }
             places.add(new Place(placeId, card.path("name").asText(), List.copyOf(numbered)));

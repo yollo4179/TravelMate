@@ -223,9 +223,11 @@ class RecommendationJobServiceTest {
         var parser = mock(LocationQueryParser.class);
         when(parser.execute(any())).thenReturn(new LocationQuery("왕실 가족이 살던 궁",
                 new LocationQuery.Location(LocationType.NONE, null, null), new LocationQuery.Range(null, null, null, null), List.of()));
+        var closures = mock(VisitClosures.class);
+        when(closures.execute(any())).thenReturn(new VisitClosures.Closed(List.of(), Map.of()));
         var searches = new RecommendationSearch(parser, mock(LocationSearchService.class), evidence,
                 mock(PlaceConversationEvidence.class), mock(ConversationSearchPipeline.class), new ConversationToolRegistry(List.of()),
-                mock(PlaceCardRepository.class), mapper);
+                mock(PlaceCardRepository.class), closures, mapper);
         var service = new RecommendationJobService(jobs, searches,
                 new RecommendationAnswer(new RecommendationJudge(lili, mapper), check, new RecommendationExplainer(lili, check, mapper),
                         new ConversationAnswerRenderer(mapper), coverage, mapper),

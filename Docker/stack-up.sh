@@ -36,6 +36,7 @@ cp "$repo_dir/Docker/migrations/20261105c_planning_job_failure_dialogue.sql" "$s
 cp "$repo_dir/Docker/migrations/20261226_place_districts_and_status.sql" "$state_dir/init/07-place-districts-and-status.sql"
 cp "$repo_dir/Docker/migrations/20261226b_place_visit_conditions.sql" "$state_dir/init/08-place-visit-conditions.sql"
 cp "$repo_dir/Docker/migrations/20261226c_place_corrections.sql" "$state_dir/init/09-place-corrections.sql"
+cp "$repo_dir/Docker/migrations/20261227_place_closures.sql" "$state_dir/init/10-place-closures.sql"
 cat > "$state_dir/init/02-local-user-column.sql" <<'SQL'
 ALTER TABLE users ADD COLUMN IF NOT EXISTS provider_id VARCHAR(255);
 SQL

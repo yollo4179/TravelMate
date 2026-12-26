@@ -10,8 +10,10 @@ import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -40,6 +42,7 @@ class RecommendationSearchTest {
     private final LocationQueryParser parser = mock(LocationQueryParser.class);
     private final LocationSearchService locations = mock(LocationSearchService.class);
     private final ConversationEvidencePreparation evidence = mock(ConversationEvidencePreparation.class);
+    private final VisitClosures closures = mock(VisitClosures.class);
     private final RecommendationSearch search = new RecommendationSearch(
             parser,
             locations,
@@ -48,8 +51,14 @@ class RecommendationSearchTest {
             mock(ConversationSearchPipeline.class),
             new ConversationToolRegistry(List.of()),
             mock(PlaceCardRepository.class),
+            closures,
             new ObjectMapper()
     );
+
+    @BeforeEach
+    void nothingIsClosed() {
+        when(closures.execute(any())).thenReturn(new VisitClosures.Closed(List.of(), Map.of()));
+    }
 
     @ParameterizedTest
     @CsvSource(nullValues = "-", textBlock = """
@@ -108,6 +117,26 @@ class RecommendationSearchTest {
         var searched = ArgumentCaptor.forClass(LocationQuery.class);
         verify(locations).search(searched.capture(), any());
         assertThat(searched.getValue().location()).isEqualTo(new LocationQuery.Location(expected, expectedName, null));
+    }
+
+    /** 위치로 찾든 전체에서 찾든 가려는 날 닫는 곳은 후보를 고르기 전에 뺀다. 사용자가 빼 달라고 한 곳과 섞지 않는다. */
+    @Test
+    void placesClosedOnTheVisitAreExcludedBeforeTheSearch() {
+        when(closures.execute(any())).thenReturn(new VisitClosures.Closed(List.of(34L), Map.of()));
+        when(locations.search(any(), any())).thenThrow(new IllegalStateException("위치로 검색함"));
+        when(evidence.prepare(any(), any(), any(), any())).thenThrow(new IllegalStateException("전체 지역에서 검색함"));
+        var request = new ConversationRequest("조용한 곳", null, List.of()).withExcludedPlaces(List.of(7L));
+
+        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳", named(null))).hasMessage("전체 지역에서 검색함");
+        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳", named("창경궁"))).hasMessage("위치로 검색함");
+
+        var everywhere = ArgumentCaptor.forClass(ConversationRequest.class);
+        var nearby = ArgumentCaptor.forClass(LocationSearchRequest.class);
+        verify(evidence).prepare(any(), any(), everywhere.capture(), any());
+        verify(locations).search(any(), nearby.capture());
+        assertThat(everywhere.getValue().searchContext().excludePlaceIds()).containsExactly(7L, 34L);
+        assertThat(nearby.getValue().excludePlaceIds()).containsExactly(7L, 34L);
+        assertThat(request.searchContext().excludePlaceIds()).containsExactly(7L);
     }
 
     /** 첫 말에서도 위치 분석이 역 이름을 놓칠 때가 있다. */

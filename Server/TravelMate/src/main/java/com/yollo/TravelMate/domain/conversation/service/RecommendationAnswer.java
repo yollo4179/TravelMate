@@ -60,7 +60,7 @@ public class RecommendationAnswer {
         RecommendationSelection selection;
         try {
             selection = RecommendationSelection.of(supports.execute(
-                    judge.execute(request, query, applied, RecommendationEvidence.of(result, found.outdatedSentences()))));
+                    judge.execute(request, query, applied, RecommendationEvidence.of(result, found.unusableSentences()))));
         } catch (Exception exception) {
             log.warn("추천 판정 실패: {}", FailureCause.of(exception));
             // 조건에 맞는지 모르는 장소를 추천으로 내보내지 않는다.

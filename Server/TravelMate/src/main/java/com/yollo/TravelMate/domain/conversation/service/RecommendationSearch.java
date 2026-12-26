@@ -1,13 +1,13 @@
 package com.yollo.TravelMate.domain.conversation.service;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -64,16 +64,17 @@ public class RecommendationSearch {
     private final ConversationSearchPipeline pipeline;
     private final ConversationToolRegistry registry;
     private final PlaceCardRepository cards;
+    private final VisitClosures closures;
     private final ObjectMapper mapper;
 
     /**
      * @param location 위치로 찾지 않았으면 null
-     * @param outdatedSentences 장소마다 지금은 맞지 않는 소개 문장
+     * @param unusableSentences 장소마다 근거로 쓰지 않을 문장을 찾는 규칙. 지금은 맞지 않는 소개와 가려는 날 멈춘 시설
      */
     public record Found(
             Prepared prepared,
             LocationGuide location,
-            Map<Long, String> outdatedSentences
+            Map<Long, Pattern> unusableSentences
     ) {}
 
     /**
@@ -124,17 +125,19 @@ public class RecommendationSearch {
             String query,
             LocationQuery wanted
     ) {
+        VisitClosures.Closed closed = closures.execute(request);
+        ConversationRequest open = request.withExcludedPlaces(closed.placeIds());
         if (wanted.location().type() == LocationType.NONE) {
-            Prepared prepared = evidence.prepare(userUid, turnKey, request.withMessage(query), registry);
-            return withCardDetails(prepared, null);
+            Prepared prepared = evidence.prepare(userUid, turnKey, open.withMessage(query), registry);
+            return withCardDetails(prepared, null, closed);
         }
-        LocationSearchRequest locationRequest = locationRequest(request);
+        LocationSearchRequest locationRequest = locationRequest(open);
         String searchText = themes.query(request.withMessage(wanted.semanticQuery()));
         LocationSearchResponse response = locations.search(
                 new LocationQuery(searchText, wanted.location(), wanted.range(), wanted.excludePlaceNames()),
                 locationRequest
         );
-        return withCardDetails(prepared(searchText, locationRequest, response), LocationGuide.of(response));
+        return withCardDetails(prepared(searchText, locationRequest, response), LocationGuide.of(response), closed);
     }
 
     /**
@@ -203,7 +206,8 @@ public class RecommendationSearch {
     /** 카드에 보일 원본 소개와 방문 조건을 붙인다. LLM에 주는 modelData는 바꾸지 않는다. */
     private Found withCardDetails(
             Prepared prepared,
-            LocationGuide location
+            LocationGuide location,
+            VisitClosures.Closed closed
     ) {
         if (prepared.result() == null || prepared.result().type() != ResultType.PLACES) return new Found(prepared, location, Map.of());
         List<ObjectNode> shown = StreamSupport.stream(prepared.result().publicData().spliterator(), false).map(ObjectNode.class::cast).toList();
@@ -212,8 +216,10 @@ public class RecommendationSearch {
             PlaceCard detail = details.get(card.path("placeId").asLong());
             card.put("description", detail.introduction()).set("visitCondition", mapper.valueToTree(detail.visitCondition()));
         });
-        return new Found(prepared, location, details.values().stream().filter(detail -> detail.outdatedSentence() != null)
-                .collect(Collectors.toMap(PlaceCard::placeId, PlaceCard::outdatedSentence)));
+        Map<Long, Pattern> unusable = new HashMap<>(closed.sentences());
+        details.values().stream().filter(detail -> detail.outdatedSentence() != null).forEach(detail ->
+                unusable.merge(detail.placeId(), Pattern.compile(Pattern.quote(detail.outdatedSentence())), VisitClosures::either));
+        return new Found(prepared, location, Map.copyOf(unusable));
     }
 
     /**

@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -54,7 +55,7 @@ class RecommendationAnswerTest {
     private String unrelated;
     private boolean rerankerDown;
     private LocationGuide location;
-    private Map<Long, String> outdated = Map.of();
+    private Map<Long, Pattern> unusable = Map.of();
     private String reviewSource = "https://blog.naver.com/visitor/1";
 
     @BeforeEach
@@ -186,8 +187,8 @@ class RecommendationAnswerTest {
     }
 
     @Test
-    void anOutdatedSentenceIsNeverEvidence() {
-        outdated = Map.of(1L, "장소1 소개 문장이다.");
+    void anUnusableSentenceIsNeverEvidence() {
+        unusable = Map.of(1L, Pattern.compile("소개\\s*문장"));
         run(1, judgment(place(1, null, null, "NO_EVIDENCE")));
         assertThat(sent.get(0)).doesNotContain("장소1 소개 문장이다.").contains("장소1 다녀온 글이다.");
     }
@@ -328,7 +329,7 @@ class RecommendationAnswerTest {
                 new ConversationRequest("조용한 곳 찾아줘", null, List.of()),
                 "조용한 곳",
                 new RecommendationSearch.Found(new ConversationEvidencePreparation.Prepared(ConversationEvidencePreparation.State.READY,
-                        ConversationTool.Name.SEARCH_PLACES, found(places)), location, outdated),
+                        ConversationTool.Name.SEARCH_PLACES, found(places)), location, unusable),
                 applied,
                 shownFirst::add
         );

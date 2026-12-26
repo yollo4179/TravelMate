@@ -2,6 +2,8 @@ package com.yollo.TravelMate.domain.place.repository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
@@ -9,18 +11,21 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 import com.yollo.TravelMate.domain.place.data.internal.AnchorPlace;
 import com.yollo.TravelMate.domain.place.data.internal.LegalDistrict;
 import com.yollo.TravelMate.domain.place.data.internal.PlaceCard;
+import com.yollo.TravelMate.domain.place.data.internal.PlaceClosure;
 import com.yollo.TravelMate.domain.route.data.internal.GeoPoint;
 
 /** 임시 스키마에 마이그레이션을 적용해 검사하고 되돌린다. PLACE_TEST_JDBC_URL(사용자·비밀번호 포함)이 있을 때만 돈다. */
@@ -120,6 +125,26 @@ class PlaceRepositoriesPostgresTest {
         assertEquals(new PlaceCard(3, "조선의 궁이다.", null, null), cards.get(3L));
         assertEquals(new PlaceCard(4, "작은 영화관이다.", null, "위치는 옛 동네다."), cards.get(4L));
         assertEquals(3, cards.size());
+    }
+
+    @Test
+    void closuresKeepOpenEndsAndOnlyFacilitiesHaveASentenceRule() throws Exception {
+        addAnchorPlaces();
+        jdbc.execute(Files.readString(Path.of("../../Docker/migrations/20261227_place_closures.sql")));
+        jdbc.update("""
+                INSERT INTO place_closures VALUES
+                    (1, 'WHOLE', '전체', NULL, '2026-12-01', '2028-02-29', true, 'https://example.test', '2026-12-26'),
+                    (3, 'FACILITY', '분수', '바닥\\s*분수', NULL, NULL, false, 'https://example.test', '2026-12-26')
+                """);
+
+        var closures = new PlaceClosureRepository(jdbc).findAll();
+
+        assertEquals(new PlaceClosure(1, PlaceClosure.Scope.WHOLE, "전체", null, LocalDate.of(2026, 12, 1), LocalDate.of(2028, 2, 29), true), closures.get(0));
+        assertNull(closures.get(1).startsOn());
+        assertNull(closures.get(1).endsOn());
+        assertTrue(closures.get(1).sentencePattern().matcher("바닥 분수가 있다.").find());
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "INSERT INTO place_closures VALUES (4, 'WHOLE', '전체', NULL, '2026-12-01', NULL, true, 'https://example.test', '2026-12-26')"));
     }
 
     /** 1과 하위 장소 2는 기준점, 3은 약 900m, 4는 약 1,100m, 5는 비활성. */
