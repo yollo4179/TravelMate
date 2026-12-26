@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 설정 파일의 방식마다 검색 결과를 만들고 코드로 검사한다. 유료 호출은 없다.
 # 사용법: DB_PASSWORD=... bash Evaluation/tracks/search/review_comparison/run.sh <development|final|reasons> <결과 폴더>
-# reasons는 채택한 방식의 추천 이유를 만든다. OPENAI_API_KEY와 REASON_RUN_MODEL을 주면 유료로 부르고, 없으면 입력만 만든다.
+# reasons는 채택한 방식의 상위 5곳으로 추천을 만든다. REASON_RUN_QUESTIONS=DEVELOPMENT|EVALUATION을 준다.
+# OPENAI_API_KEY와 REASON_RUN_MODEL을 주면 유료로 부르고, 없으면 상위 5곳만 만든다. REASON_RUN_IDS=C1,L1처럼 일부만 돌릴 수 있다.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 root="$(cd "$(dirname "$0")/../../../.." && (pwd -W 2>/dev/null || pwd))"

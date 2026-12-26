@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 import random
 import sys
-from typing import Any
+from typing import Any, Callable
 
 import tiktoken
 
@@ -129,30 +129,36 @@ def usage_cost(completion: dict[str, Any]) -> float:
 
 
 class Judge:
-    def __init__(self, control: RunControl, client: Any, material: dict[int, dict[str, Any]], spent_usd: float) -> None:
+    def __init__(self, control: RunControl, client: Any, material: dict[int, dict[str, Any]], spent_usd: float,
+                 budget_usd: float = BUDGET_USD) -> None:
         self.control = control
         self.client = client
         self.material = material
         self.spent_usd = spent_usd
+        self.budget_usd = budget_usd
         self.retries = 0
         self.tokens = tiktoken.get_encoding("o200k_base")
 
     async def ask(self, question: dict[str, Any], places: list[int]) -> list[dict[str, Any]]:
-        request = request_for(question, self.material, places)
+        return await self.complete(question["id"], request_for(question, self.material, places),
+                                   lambda completion: verdicts_from(completion, question, self.material))
+
+    async def complete(self, case_id: str, request: dict[str, Any],
+                       check: Callable[[dict[str, Any]], list[dict[str, Any]]]) -> list[dict[str, Any]]:
         # 어림한 입력에 여유 20%와 스키마 몫을 더하고, 출력은 상한까지 다 쓴다고 본다.
         reserve = (sum(len(self.tokens.encode(message["content"])) for message in request["messages"]) * 1.2 + 1000) * INPUT_USD + MAX_OUTPUT_TOKENS * OUTPUT_USD
         for last_attempt in (False, True):
-            if self.spent_usd + reserve > BUDGET_USD:
-                raise ExecutionBlocked(f"상한 ${BUDGET_USD}을 넘을 수 있어 멈춥니다. 지금까지 ${self.spent_usd:.4f}")
-            completion = await bounded_completion(self.control, question["id"], request, client=self.client)
+            if self.spent_usd + reserve > self.budget_usd:
+                raise ExecutionBlocked(f"상한 ${self.budget_usd}을 넘을 수 있어 멈춥니다. 지금까지 ${self.spent_usd:.4f}")
+            completion = await bounded_completion(self.control, case_id, request, client=self.client)
             self.spent_usd += usage_cost(completion)
             try:
-                return verdicts_from(completion, question, self.material)
+                return check(completion)
             except (ValueError, KeyError) as exception:
                 if last_attempt:
                     raise
                 self.retries += 1
-                print("다시 부름", question["id"], exception, flush=True)
+                print("다시 부름", case_id, exception, flush=True)
         raise AssertionError("도달할 수 없습니다")
 
 
