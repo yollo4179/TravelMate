@@ -17,9 +17,11 @@ flowchart TD
     LOC -->|위치를 말함| NEAR[LocationSearchService: 원이나 구 안에서 검색 1회]
     LOC -->|위치가 필요함·이름이 여러 곳 등| GUIDE[고정 대사 + location 안내, LLM 없음]
     NEAR --> JUDGE
-    RETR --> JUDGE[recommendation_judgment_v1: 상위 5곳을 조건마다 판정]
-    JUDGE --> PICK[서버: 불충족 장소를 빼고 최대 3곳]
-    PICK --> REC[recommendation_explanation_v2: 사실 문장 + 대화 한 문장]
+    RETR --> JUDGE[recommendation_judgment_v1: 상위 10곳을 조건마다 판정]
+    JUDGE --> CHECK[SupportCheck: 근거가 조건을 말하는지 리랭커로 확인]
+    CHECK --> PICK[서버: 조건이 모두 확인된 곳만 0~3곳]
+    PICK -->|1곳 이상| REC[recommendation_explanation_v2: 사실 문장]
+    PICK -->|0곳| NONE[고정 대사 + 넓히기, 확인 안 된 곳 최대 3곳]
     PLAN --> DRAFT[draft_plan_v1: 일정 + 컷 2~4개]
     LOOKUP -->|접수·실행 중·완료| FIXED[라우터 컷 + 고정 상태 대사 또는 초안 컷]
     LOOKUP -->|실패| FOLLOW[lili_reply_v1 후속 대사: 사용자용 사유만]
@@ -47,26 +49,30 @@ flowchart TD
   내부 원인은 생성 응답 본문, 후보 ID와 함께 `PLAN_DRAFT` 이벤트로 작업에 연결해 기록한다.
 - 도구는 LiLi의 분기에 따라 서버가 실행한다(`TOOL_RESULT.initiator = LILI`). 모델이 도구 호출을 직접 내지 않는다.
 - 페르소나는 `conversation/persona/lili-v1.txt` 한 곳에 있고 라우터·후속·추천·계획 프롬프트가 같은 파일을 쓴다.
-- 추천은 **판정 후 설명**이다(`RecommendationAnswer`). LLM을 두 번 부른다.
-  - 리랭킹 상위 5곳의 근거를 문장으로 나눠 번호를 붙이고(`RecommendationEvidence`), 조건마다 맞는 문장과 반대되는 문장의 번호를 받는다.
+- 추천은 **판정 후 설명**이다(`RecommendationAnswer`). LLM을 두 번 부른다. 추천할 곳이 없거나 쓸 이유가 없으면 설명은 부르지 않는다.
+  - 리랭킹 상위 10곳의 근거를 문장으로 나눠 번호를 붙이고(`RecommendationEvidence`), 조건마다 맞는 문장과 반대되는 문장의 번호를 받는다.
   - 서버가 번호로 판정을 정한다(`RecommendationJudge`): 양쪽 문장이 다 있으면 엇갈림, 없는 번호나 다른 장소의 번호가 섞이면 그 판정을 버리고 근거 없음.
-  - 불충족이 하나라도 있는 장소를 빼고 원래 순위대로 최대 3곳을 남긴다. 모자라면 있는 만큼만, 하나도 없으면 설명을 부르지 않고 고정 대사로 답한다.
-  - 사실 문장은 `placeNotes[{placeId, lines[{kind, text, citations}]}]`에, 대화는 `dialogue` 한 컷 한 문장에 둔다(`RecommendationExplainer`). 인용문은 서버가 번호로 원문에서 꺼낸다.
+  - LLM이 충족이라고 해도 고른 문장이 조건과 관계없으면 근거 없음으로 바꾼다(`SupportCheck`). 조건과 문장의 리랭커 점수가 `travelmate.conversation.judgment.min-support-score`(0.01) 이상인 문장만 남긴다.
+  - 말한 조건이 **모두 충족**된 장소만 원래 순위대로 최대 3곳 추천한다(`RecommendationSelection`). 모자라도 채우지 않는다. 위치만 말해 확인할 조건이 없으면 상위 3곳을 보여 준다.
+  - 0곳이면 카드를 보내지 않고 `unconfirmed {items, placeNotes, line}`에 확인하지 못한 곳을 최대 3곳 담는다(일부 충족 → 엇갈림 → 근거 없음). 앱은 "확인 안 된 곳도 보기"를 누를 때만 보여 주고 서버를 다시 부르지 않는다. 불충족은 담지 않는다.
+  - `widerRadiusMeters`는 3곳을 채우지 못했고 넓히면 장소가 늘 때만 보낸다.
+  - 사실 문장은 `placeNotes[{placeId, lines[{kind, text, citations}]}]`에 둔다(`RecommendationExplainer`). 조건을 가장 직접 말하는 근거가 첫 줄이고, 옮긴 문장이 조건을 빠뜨리면 원문 인용으로 바꾼다. 인용문은 서버가 번호로 원문에서 꺼낸다.
   - "확인하지 못했어요"는 서버가 쓴다. LLM이 엇갈림이나 불편을 빠뜨리면 서버가 원문으로 채운다.
   - 먼저 보여 주는 카드(`preview`)는 판정을 통과한 장소다.
-  - 추천한 장소 가운데 확인하지 못한 조건이 하나라도 있으면 대화 문장은 고정 대사(`PARTLY_CONFIRMED`)를 쓴다. 지역이나 장소 이름이 든 대화 문장도 고정 대사로 바꾼다.
+  - "후기"는 블로그·리뷰·지도처럼 다녀온 사람이 글을 쓰는 사이트의 글에만 쓴다. 나머지는 "웹 글"이나 "장소 설명"이다(`RecommendationEvidence.Kind`).
+  - 대화 문장은 결과의 수와 범위로 고른 고정 대사다(`RecommendationLines`). LLM이 함께 쓰는 `talk`는 쓰지 않는다.
   - 거리와 지역은 LLM이 판정하지 않는다(`AppliedConditions`). 판정에는 사용자의 원래 말을 넣고, 코드가 확인한 내용을 `appliedByServer`로 표시한다. LLM이 그래도 조건으로 적으면 서버가 그 판정을 버린다.
-  - 판정을 받지 못하면 검색 결과 상위 3곳을 고정 대사와 함께 보여 주고, 맞다는 말은 하지 않는다.
+  - 판정을 받지 못하면 추천하지 않고 다시 말해 달라고 한다. 설명만 실패하면 원문 인용으로 이유를 알린다.
 - 말로 한 위치는 `RecommendationSearch`가 처리한다. 앱은 `location {current, selectedPlaceId, kakaoPlaceId, radiusMeters}`를 이번 요청 본문에만 담고, 응답의 `location {status, applied, choices, widerRadiusMeters, kakaoAnchor}`를 보고 이어서 묻는다.
   - 기준 위치의 이름은 장소 DB의 이름과 별칭에서 먼저 찾고, 없으면 카카오 키워드 검색을 그때 부른다(`KakaoAnchorFinder`). 비슷한 이름은 후보로만 보이고 사용자가 골라야 쓴다. 카카오가 실패하거나 서울 밖이면 검색하지 않고 멈춘다.
   - 카카오에서 온 값은 말한 이름과 장소 ID만 저장한다. 거리와 후보 이름은 앱이 작업 결과를 읽을 때 카카오를 다시 불러 응답에만 채운다(`KakaoAnchorDetails`). Kafka 방식은 요청을 저장하므로 카카오 기준 위치를 쓰지 않는다.
-  - "서울역"처럼 위치만 답하면 위치 분석이 앞 대화를 몰라 놓친다. 그때만 라우터의 검색어로 한 번 더 분석하고, 그래도 놓친 역 이름은 위치로 본다. 전체 지역을 찾는 것은 위치를 말하지 않았거나 "서울에서"처럼 시·도를 말했을 때뿐이다.
+  - "서울역"처럼 위치만 답하면 위치 분석이 앞 대화를 몰라 놓친다. 그때만 라우터의 검색어로 한 번 더 분석하고, 그래도 놓친 역 이름은 위치로 본다. "서울역 근처"라고 말했는데 놓치면 첫 말이라도 역 이름을 위치로 본다. 전체 지역을 찾는 것은 위치를 말하지 않았거나 "서울에서"처럼 시·도를 말했을 때뿐이다.
   - 끝난 추천은 `recommendation_jobs.request_payload`에 실제로 적용한 조건(`wanted`)을 남긴다. 좌표는 없다. 앱은 `location.previous {jobId, use}`로 앞 추천을 가리키고, 서버가 거기서 범위와 조건을 읽어 잇는다(`SearchFollowUps`).
-    - "여기는 빼고 다른 데", "더 넓게 찾아줘"처럼 새 조건이 없는 말과 위치 허락·선택 뒤의 같은 질문은 라우터와 위치 분석을 다시 부르지 않는다. 판정과 설명만 부른다.
+    - "여기는 빼고 다른 데", "더 넓게 찾아줘"처럼 새 조건이 없는 말과 위치 허락·선택 뒤의 같은 질문은 라우터와 위치 분석을 다시 부르지 않는다. 판정과 설명만 부른다. 0곳이던 검색을 바뀐 것 없이 다시 물으면 앞 답을 그대로 쓴다.
     - "강남역 쪽은?"처럼 위치만 바꾸면 앞의 범위와 찾던 조건을 쓴다. 새 조건을 말하면 새로 분석한 값이 앞선다.
     - "더 넓게"는 사용자가 말한 것이므로 다음 단계 반경으로 찾는다. 서버가 스스로 넓히는 것은 아니다.
   - 장소를 찾는 갈래의 첫 대사는 `SEARCH_STARTED` 고정 문구다. LiLi의 대사는 위치를 확인하기 전에 쓰여 "서울역 쪽"처럼 틀린 말을 할 수 있어 스트리밍에서도 보내지 않는다(`SearchLineFilter`).
-  - 카드의 소개와 방문 조건은 장소 DB에서 읽어 붙인다(`PlaceCardRepository`). 방문 조건은 공식 자료에 적힌 곳만 `place_visit_conditions`에 출처와 함께 넣는다. LLM 입력에는 들어가지 않는다.
+  - 카드의 소개와 방문 조건은 장소 DB에서 읽어 붙인다(`PlaceCardRepository`). 방문 조건은 공식 자료에 적힌 곳만 `place_visit_conditions`에 출처와 함께 넣는다. LLM 입력에는 들어가지 않는다. 공식 자료로 지금은 맞지 않다고 확인한 소개 문장은 `place_corrections`(`outdated_sentence`)에 넣으면 소개와 근거에서 모두 빠진다.
   - 서버는 범위를 스스로 넓히지 않는다. 넓히면 장소가 늘 때만 `widerRadiusMeters`를 주고, 사용자가 고르면 앱이 `radiusMeters`로 다시 보낸다.
   - 현재 좌표는 검색 서버(gRPC)까지만 간다. 로그, 실행 기록, DB, LLM 입력, 외부 URL에는 넣지 않는다(`CurrentLocationPrivacyTest`). 그래서 현재 위치에서 잰 거리는 저장하지 않고 앱이 계산하며, Kafka 전송 방식에서는 현재 위치 검색을 거절한다.
 - 일정 초안 대사는 `dialogue: [{text, emotion}]` 컷 2~4개, 컷당 1~2문장이다. 장소·일정 정보는 카드(`items`/`data`)에 두고 대사에 나열하지 않는다.
