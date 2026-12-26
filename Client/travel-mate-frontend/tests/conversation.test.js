@@ -13,6 +13,7 @@ import {
   districtLabel,
   searchLocation,
   appliedLabel,
+  scopeLabel,
   placeDistance,
   locationChoices,
   placeTexts,
@@ -191,6 +192,16 @@ test('the applied range is shown the way the user would say it', () => {
   assert.equal(appliedLabel({ status: 'NEED_LOCATION', applied: null }), '')
   assert.equal(appliedLabel(undefined), '')
 })
+test('the search scope is the range the server applied, or the chosen filters', () => {
+  const chosen = { region: '', city: '', useArea: false, radius: 2000 }
+  const station = { applied: { type: 'NAMED_PLACE', label: '홍대입구역', radiusMeters: 1000 } }
+  assert.equal(scopeLabel(chosen, null), '모든 지역')
+  assert.equal(scopeLabel(chosen, station), '홍대입구역에서 1km 안')
+  const seoul = { ...chosen, region: '서울', useArea: true }
+  assert.equal(scopeLabel(seoul, null), '서울 전체 · 지도 핀 반경 2.0km 안')
+  assert.equal(scopeLabel(seoul, station), '서울 전체 · 홍대입구역에서 1km 안')
+  assert.equal(scopeLabel(seoul, { applied: { type: 'ADMIN_AREA', label: '중' } }), '중구 안')
+})
 test('distance comes from the server, or from the coordinates only the app keeps', () => {
   const named = { applied: { type: 'NAMED_PLACE' } }
   assert.equal(
@@ -209,7 +220,7 @@ test('distance comes from the server, or from the coordinates only the app keeps
 })
 test('a wider range and same-named places are choices, never applied by themselves', () => {
   assert.deepEqual(locationChoices({ choices: [], widerRadiusMeters: 2000 }), [
-    { label: '2km로 넓히기', location: { radiusMeters: 2000 } },
+    { label: '2km로 넓혀서 찾기', location: { radiusMeters: 2000 } },
   ])
   assert.deepEqual(
     locationChoices({
@@ -238,11 +249,20 @@ test('the same sentence is shown once: reason first, then introduction, then quo
     line(
       '숲이 우거진 조용한 길이에요.',
       '숲이 우거진 조용한 길이다.',
-      '연못이 있다.',
       '벤치가 많아 쉬기 좋았다.',
     ),
   ])
   assert.equal(texts.introduction, '연못이 있다.')
+  // 이유가 인용한 소개 문장은 이유에만 남고, 인용문이 그대로 든 이유에는 원문을 또 붙이지 않는다.
+  const quoted = placeTexts('숲길이 조용하다. 연못이 있다.', [
+    line('숲이 있어 조용해요.', '숲길이 조용하다.'),
+    line('장소 설명에 이렇게 나와 있어요: “연못이 있다.”', '연못이 있다.'),
+  ])
+  assert.equal(quoted.introduction, '')
+  assert.deepEqual(
+    quoted.lines.map((shown) => shown.citations.length),
+    [1, 0],
+  )
   assert.deepEqual(
     texts.lines[0].citations.map((citation) => citation.quote),
     ['벤치가 많아 쉬기 좋았다.'],

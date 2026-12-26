@@ -48,18 +48,6 @@ watch(() => texts.value.introduction, measure)
     <button type="button" class="pick" :aria-pressed="selected" @click="$emit('pick', place)">
       {{ selected ? '기준으로 고름' : '여기를 기준으로' }}
     </button>
-    <template v-if="texts.introduction">
-      <p ref="introduction" class="introduction" :class="{ expanded }">{{ texts.introduction }}</p>
-      <button
-        v-if="cut"
-        type="button"
-        class="more"
-        :aria-expanded="expanded"
-        @click="expanded = !expanded"
-      >
-        {{ expanded ? '접기' : '더 보기' }}
-      </button>
-    </template>
     <ul v-if="texts.lines.length" class="place-notes">
       <li v-for="line in texts.lines" :key="line.kind + line.text" :class="line.kind.toLowerCase()">
         {{ line.text }}
@@ -74,6 +62,18 @@ watch(() => texts.value.introduction, measure)
         </details>
       </li>
     </ul>
+    <template v-if="texts.introduction">
+      <p ref="introduction" class="introduction" :class="{ expanded }">{{ texts.introduction }}</p>
+      <button
+        v-if="cut"
+        type="button"
+        class="more"
+        :aria-expanded="expanded"
+        @click="expanded = !expanded"
+      >
+        {{ expanded ? '접기' : '더 보기' }}
+      </button>
+    </template>
   </article>
 </template>
 <style scoped>

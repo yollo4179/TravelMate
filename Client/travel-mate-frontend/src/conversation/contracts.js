@@ -193,6 +193,22 @@ export function appliedLabel(location) {
   return `${applied.label}에서 ${range} 안`
 }
 
+// 입력창 위에 보이는 "찾는 범위". 말로 정한 위치로 찾았으면 서버가 실제로 적용한 범위를, 아니면 왼쪽에서 고른 지역을 보인다.
+export function scopeLabel(filters, location) {
+  const area = filters.region
+    ? `${filters.region} ${districtLabel(filters.city) || '전체'}`
+    : '모든 지역'
+  const applied = appliedLabel(location)
+  if (!applied)
+    return filters.useArea
+      ? `${area} · 지도 핀 반경 ${(filters.radius / 1000).toFixed(1)}km 안`
+      : area
+  // 말한 구는 왼쪽에서 고른 구를 대신한다. 지도 핀 반경은 말한 위치와 함께 쓰지 않는다.
+  return filters.region && location.applied.type !== LocationType.ADMIN_AREA
+    ? `${area} · ${applied}`
+    : applied
+}
+
 // 서버의 StraightLineWalkTimeProvider와 같은 추정값: 우회 1.3배, 1분에 67m.
 const WALK_DETOUR = 1.3
 const WALK_METERS_PER_MINUTE = 67
@@ -239,7 +255,7 @@ export function locationChoices(location) {
   }))
   const wider = location?.widerRadiusMeters
   return wider
-    ? [...places, { label: `${distanceLabel(wider)}로 넓히기`, location: { radiusMeters: wider } }]
+    ? [...places, { label: `${distanceLabel(wider)}로 넓혀서 찾기`, location: { radiusMeters: wider } }]
     : places
 }
 
@@ -273,23 +289,29 @@ export function plainText(text) {
     .trim()
 }
 
-// 카드에 보일 글. 이유, 소개, 원문 순서로 보고 앞에 이미 나온 문장은 뺀다.
+// 카드에 보일 글. 이유, 소개, 원문 순서로 보고 앞에 이미 나온 문장은 뺀다. 이유는 말한 조건의 근거라서 소개와 겹치면 소개에서 뺀다.
 export function placeTexts(description, notes) {
   const lines = notes.map((line) => ({
     ...line,
     text: plainText(line.text),
     citations: line.citations.map((citation) => ({ ...citation, quote: plainText(citation.quote) })),
   }))
+  const reasons = lines.flatMap((line) => [
+    line.text,
+    ...(line.kind === 'REASON' ? line.citations.map((citation) => citation.quote) : []),
+  ])
   const introduction = plainText(description)
     .split(SENTENCE_END)
-    .filter((sentence) => !lines.some((line) => sameSentence(sentence, line.text)))
+    .filter((sentence) => !reasons.some((reason) => sameSentence(sentence, reason)))
   const shown = [...introduction, ...lines.map((line) => line.text)]
   return {
     introduction: introduction.join(' ').trim(),
     lines: lines.map((line) => ({
       ...line,
       citations: line.citations.filter(
-        (citation) => !shown.some((sentence) => sameSentence(sentence, citation.quote)),
+        (citation) =>
+          !line.text.includes(citation.quote) &&
+          !shown.some((sentence) => sameSentence(sentence, citation.quote)),
       ),
     })),
   }

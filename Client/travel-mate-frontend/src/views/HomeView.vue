@@ -22,6 +22,7 @@ import {
   plainText,
   locationChoices,
   appliedLabel,
+  scopeLabel,
 } from '@/conversation/contracts'
 import { TurnMilestone, startTurn, reached } from '@/conversation/turnTiming'
 import { EmotionAssets, EmotionTags } from '@/conversation/character'
@@ -109,10 +110,21 @@ const avatar = computed(
 )
 const places = computed(() => (reply.value?.type === 'PLACES' ? reply.value.items : []))
 // What the next search is limited to, shown by the chat because a range set on the map was easy to miss.
-const searchScope = computed(() => {
-  const area = filters.region ? `${filters.region} ${districtLabel(filters.city) || '전체'}` : '모든 지역'
-  return filters.useArea ? `${area} · 지도 핀 반경 ${(filters.radius / 1000).toFixed(1)}km 안` : area
-})
+const searchedLocation = ref(null)
+const searchScope = computed(() => scopeLabel(filters, searchedLocation.value))
+// 왼쪽에서 범위를 바꾸면 앞 검색의 범위가 아니라 바꾼 범위를 보인다.
+watch(
+  () => [scopeLabel(filters, null), filters.useArea && [filters.latitude, filters.longitude]].join(),
+  () => {
+    searchedLocation.value = null
+  },
+)
+// 위치를 찾지 못해 검색하지 않았으면 앞에서 찾은 범위가 그대로다.
+function rememberScope(location) {
+  if (!location || location.applied) searchedLocation.value = location || null
+}
+const UNCONFIRMED_LABEL = '확인 안 된 곳도 보기'
+const hasUnconfirmed = computed(() => !busy.value && reply.value?.unconfirmed?.items.length > 0)
 const followUps = computed(() => (busy.value ? [] : locationChoices(reply.value?.location)))
 const applied = computed(() => appliedLabel(reply.value?.location))
 const plans = computed(() => (reply.value?.type === 'DRAFT' ? reply.value.items : []))
@@ -144,6 +156,21 @@ function choose(choice) {
     // 카카오가 알려준 지점 이름과 구는 화면에만 보이고, 다음 대화에는 사용자가 말한 이름만 보낸다.
     choice.location.kakaoPlaceId ? reply.value.location.kakaoAnchor.name : choice.label,
   )
+}
+// 이미 받아 둔 장소를 보여 주기만 한다. 서버에 다시 묻지 않는다.
+function showUnconfirmed() {
+  const { unconfirmed, ...before } = reply.value
+  messages.value.push(
+    { role: 'USER', text: UNCONFIRMED_LABEL },
+    { role: 'ASSISTANT', text: unconfirmed.line.text },
+  )
+  reply.value = {
+    ...before,
+    items: unconfirmed.items,
+    placeNotes: unconfirmed.placeNotes,
+    emotion: unconfirmed.line.emotion,
+  }
+  shown.value = displayedResult(lastJobId, unconfirmed.items)
 }
 // 같은 질문을 위치만 바꿔 다시 보낼 때. 서버가 말을 다시 분석하지 않는다.
 function sameQuestion() {
@@ -254,6 +281,7 @@ function showReply(result, resultId = null) {
 // The cards arrive while LiLi is still explaining them; her words follow when the job ends.
 function showCards(preview, resultId) {
   reply.value = { type: preview.type, items: preview.items, location: preview.location }
+  rememberScope(preview.location)
   if (preview.type === ReplyType.PLACES) shown.value = displayedResult(resultId, preview.items)
   reached(TurnMilestone.CARDS)
 }
@@ -271,6 +299,7 @@ async function followRecommendation(jobId) {
       }
       lastJobId = jobId
       showReply(validateReply(job.result, EmotionTags), jobId)
+      rememberScope(job.result.location)
       if (!cardsShown && job.result.items.length) reached(TurnMilestone.CARDS)
       return job.result
     }
@@ -495,7 +524,7 @@ onMounted(loadOptions)
             </article>
             <p v-if="progress" class="turn-progress" role="status">{{ progress }}<i /><i /><i /></p>
           </div>
-          <div v-if="followUps.length" class="follow-ups">
+          <div v-if="followUps.length || hasUnconfirmed" class="follow-ups">
             <button
               v-for="choice in followUps"
               :key="choice.label"
@@ -503,6 +532,9 @@ onMounted(loadOptions)
               @click="choose(choice)"
             >
               {{ choice.label }}
+            </button>
+            <button v-if="hasUnconfirmed" type="button" @click="showUnconfirmed">
+              {{ UNCONFIRMED_LABEL }}
             </button>
           </div>
           <p v-if="places.length && applied" class="applied-range">⌖ {{ applied }}</p>
