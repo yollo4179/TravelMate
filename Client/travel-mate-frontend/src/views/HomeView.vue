@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/piniaStores/AuthStore'
 import {
@@ -16,10 +16,16 @@ import {
   validateReply,
   cardPreview,
   districtLabel,
+  LocationStatus,
+  searchLocation,
+  locationChoices,
+  appliedLabel,
+  placeDistance,
 } from '@/conversation/contracts'
 import { TurnMilestone, startTurn, reached } from '@/conversation/turnTiming'
 import { EmotionAssets, EmotionTags } from '@/conversation/character'
 import { conversationTurnStream, conversationOptions, recommendationJob } from '@/conversation/service'
+import { currentPosition, PositionFailure } from '@/conversation/currentPosition'
 import RangeMap from '@/conversation/RangeMap.vue'
 import KakaoRangeMap from '@/conversation/KakaoRangeMap.vue'
 import {
@@ -76,6 +82,19 @@ const reply = ref(null)
 // The recommendation the user is looking at; LiLi's "첫 번째" refers to this list, never to a new search.
 const shown = ref(null)
 const conversationId = crypto.randomUUID()
+// "여기"라고 말할 때 기준이 되는, 카드에서 고른 장소.
+const selectedPlace = ref(null)
+// 현재 좌표는 이 화면의 메모리에만 둔다. 저장소에 쓰거나 지도 핀으로 옮기지 않는다.
+const here = ref(null)
+// 선택지를 골랐을 때 다시 보낼 질문.
+let lastQuestion = null
+const progress = ref('')
+const PositionGuides = Object.freeze({
+  [PositionFailure.DENIED]:
+    '알겠어, 위치는 쓰지 않을게. 대신 어디를 기준으로 찾을까? "창경궁 근처"나 "종로에서"처럼 장소나 구 이름을 넣어서 말해 줘.',
+  [PositionFailure.UNAVAILABLE]:
+    '지금 위치를 확인하지 못했어. 어디를 기준으로 찾을까? "창경궁 근처"나 "종로에서"처럼 장소나 구 이름을 넣어서 말해 줘.',
+})
 // The job's result is read this often; at 2 s users waited about a second longer on average after it was ready.
 const RECOMMENDATION_POLL_MS = 500
 const RECOMMENDATION_WAIT_MS = 180000
@@ -88,37 +107,81 @@ const searchScope = computed(() => {
   const area = filters.region ? `${filters.region} ${districtLabel(filters.city) || '전체'}` : '모든 지역'
   return filters.useArea ? `${area} · 지도 핀 반경 ${(filters.radius / 1000).toFixed(1)}km 안` : area
 })
+const followUps = computed(() => (busy.value ? [] : locationChoices(reply.value?.location)))
+const applied = computed(() => appliedLabel(reply.value?.location))
 const plans = computed(() => (reply.value?.type === 'DRAFT' ? reply.value.items : []))
 async function send() {
-  if (busy.value || !draft.value.trim()) return
+  const text = draft.value.trim()
+  if (busy.value || !text) return
+  draft.value = ''
+  const question = {
+    text,
+    history: messages.value.slice(-20).map((item) => ({ role: item.role, content: item.text })),
+    location: { selectedPlaceId: selectedPlace.value?.placeId },
+  }
+  const answered = await ask(question, text)
+  // 실패했거나 위치를 쓰지 않기로 하면 적은 글을 고쳐서 다시 보낼 수 있게 돌려놓는다.
+  if (!answered) draft.value = text
+}
+// 서버가 준 선택지를 고르면 같은 질문을 위치 정보만 바꿔 다시 보낸다. 범위는 여기서 고를 때만 넓어진다.
+function choose(choice) {
+  if (busy.value || !lastQuestion) return
+  ask({ ...lastQuestion, location: { ...lastQuestion.location, ...choice.location } }, choice.label)
+}
+// said는 화면에 보일 사용자의 말이다. 추천이나 안내가 끝까지 나왔으면 true를 돌려준다.
+async function ask(question, said) {
   if (!auth.accessToken) {
     error.value = '로그인 후 여행 메이트와 이야기할 수 있어요.'
-    return
+    return false
   }
   error.value = ''
   busy.value = true
   startTurn()
-  const text = draft.value.trim()
+  messages.value.push({ role: 'USER', text: said })
+  const answerStart = messages.value.length
+  lastQuestion = question
+  try {
+    const answer = await requestTurn(question)
+    if (answer?.location?.status !== LocationStatus.NEED_LOCATION) return answer !== null
+    progress.value = '위치를 써도 되는지 기다리고 있어요'
+    const { current, failure } = await currentPosition()
+    if (failure) {
+      messages.value.push({ role: 'ASSISTANT', text: PositionGuides[failure] })
+      return false
+    }
+    here.value = current
+    question.location = { ...question.location, current }
+    // 같은 질문을 다시 보내므로 위치를 묻던 말은 지운다.
+    messages.value.splice(answerStart)
+    return (await requestTurn(question)) !== null
+  } catch (failure) {
+    // 실패한 턴은 화면에서 지워, 입력창에 돌려놓은 글을 그대로 다시 보낼 수 있게 한다.
+    messages.value.splice(answerStart - 1)
+    error.value =
+      failure.response?.data?.message || failure.message || '요청을 완료하지 못했습니다.'
+    return false
+  } finally {
+    progress.value = ''
+    busy.value = false
+  }
+}
+// 한 번 보내고 마지막 응답을 돌려준다. 추천이면 카드와 설명이 끝날 때까지 기다린다.
+async function requestTurn(question) {
+  progress.value = '질문을 읽고 있어요'
   // 스트리밍 중 LiLi 말풍선. 최종 응답이 오면 검증된 대사로 바꾼다.
   let live = null
+  const bounds = radiusLoaded.value ? radiusBounds : null
   try {
-    const bounds = radiusLoaded.value ? radiusBounds : null
-    const context = searchContext(filters, bounds)
-    const planning = planningRequest(filters, plan, bounds)
-    const history = messages.value
-      .slice(-20)
-      .map((item) => ({ role: item.role, content: item.text }))
-    // 보낸 말은 바로 보여 주고, LiLi의 대사는 만들어지는 대로 채운다.
-    messages.value.push({ role: 'USER', text })
     const result = await conversationTurnStream(
       {
-        message: text,
-        history,
-        filters: context,
+        message: question.text,
+        history: question.history,
+        filters: searchContext(filters, bounds),
         intentHint: intent.value,
-        plan: planning,
+        plan: planningRequest(filters, plan, bounds),
         conversationId,
         displayed: shown.value,
+        location: searchLocation(question.location),
       },
       {
         accessToken: auth.accessToken,
@@ -136,19 +199,15 @@ async function send() {
     removeLiveBubble(live)
     showReply(result)
     if (!live) reached(TurnMilestone.FIRST_LINE)
-    draft.value = ''
     if (result.messageSource === 'SERVER_FALLBACK')
       error.value = '서버 대체 응답입니다. 모델 설명은 생성되지 않았습니다.'
-    if (result.type === ReplyType.RECOMMENDATION_JOB) await followRecommendation(result.data.jobId)
+    if (result.type !== ReplyType.RECOMMENDATION_JOB) return result
+    const recommended = await followRecommendation(result.data.jobId)
     reached(TurnMilestone.DONE)
+    return recommended
   } catch (failure) {
-    // 실패한 턴은 화면에서 지워, 입력창에 남은 글을 그대로 다시 보낼 수 있게 한다.
     removeLiveBubble(live)
-    if (messages.value.at(-1)?.role === 'USER' && messages.value.at(-1).text === text) messages.value.pop()
-    error.value =
-      failure.response?.data?.message || failure.message || '요청을 완료하지 못했습니다.'
-  } finally {
-    busy.value = false
+    throw failure
   }
 }
 // 스트리밍으로 채우던 말풍선을 지운다. 최종 대사는 showReply가 검증된 응답으로 다시 그린다.
@@ -178,6 +237,7 @@ function showCards(preview, resultId) {
 }
 // LiLi's first line is already on screen; the cards come after the search and her explanation after that.
 async function followRecommendation(jobId) {
+  progress.value = '장소를 찾고 조건에 맞는지 확인하고 있어요'
   const deadline = Date.now() + RECOMMENDATION_WAIT_MS
   let cardsShown = false
   while (Date.now() < deadline) {
@@ -185,20 +245,22 @@ async function followRecommendation(jobId) {
     if (TerminalJobStatuses.has(job.status)) {
       if (job.status === JobStatus.FAILED || !job.result) {
         error.value = job.errorMessage || '추천 결과를 만들지 못했어요. 잠시 후 다시 물어봐 줘.'
-        return
+        return null
       }
       showReply(validateReply(job.result, EmotionTags), jobId)
       if (!cardsShown && job.result.items.length) reached(TurnMilestone.CARDS)
-      return
+      return job.result
     }
     const preview = cardsShown ? null : cardPreview(job)
     if (preview) {
       showCards(preview, jobId)
       cardsShown = true
+      progress.value = '추천 이유를 정리하고 있어요'
     }
     await new Promise((resolve) => setTimeout(resolve, RECOMMENDATION_POLL_MS))
   }
   error.value = '추천 결과가 늦어지고 있어요. 잠시 후 다시 물어봐 줘.'
+  return null
 }
 // Moving the pin changes only the basis; the range limit stays as the user set it. A map click used to turn it on,
 // and a search for 종로 then returned only places around a pin left in 송파.
@@ -247,17 +309,22 @@ function transportSummary(result) {
   return minutes === null ? `대중교통 경로 없음 (${result.value.status})` : `대중교통 ${minutes}분`
 }
 watch(places, clearRoute)
-function currentLocation() {
-  navigator.geolocation?.getCurrentPosition(
-    (position) => {
-      filters.latitude = position.coords.latitude
-      filters.longitude = position.coords.longitude
-      filters.useArea = true
-    },
-    () => {
-      error.value = '현재 위치를 받지 못했어요. 좌표나 지도에서 기준 핀을 선택해 주세요.'
-    },
-  )
+// 진행 표시와 새 말풍선이 스크롤 아래에 가려지지 않게 한다.
+const chatArea = ref(null)
+watch([() => messages.value.length, progress], async () => {
+  await nextTick()
+  const area = chatArea.value
+  if (!area) return
+  // 답이 끝나면 카드에 밀려 마지막 말(예: "2km로 넓힐까?")이 가려지지 않게 그 말부터 보여준다.
+  const lastLine = [...area.querySelectorAll('.bubble')].at(-1)
+  const top =
+    progress.value || !lastLine
+      ? area.scrollHeight
+      : area.scrollTop + lastLine.getBoundingClientRect().top - area.getBoundingClientRect().top - 16
+  area.scrollTo({ top })
+})
+function toggleSelected(place) {
+  selectedPlace.value = selectedPlace.value?.placeId === place.placeId ? null : place
 }
 function checkJob() {
   if (!reply.value?.data?.jobId || busy.value) return
@@ -329,7 +396,6 @@ onMounted(loadOptions)
           {{ Number(filters.longitude).toFixed(5) }}
           <small>지도를 눌러 핀을 옮겨요</small>
         </p>
-        <button class="location" @click="currentLocation">⌖ 내 위치를 기준으로</button>
         <label class="gauge"
           >여행 범위 <b>{{ filters.radius.toLocaleString() }}m</b
           ><input
@@ -389,7 +455,7 @@ onMounted(loadOptions)
           </div>
         </div>
         <div class="chat-column">
-          <div class="chat-area" aria-live="polite">
+          <div ref="chatArea" class="chat-area" aria-live="polite">
             <p v-if="!messages.length" class="welcome">
               안녕! 원하는 여행지나 조건을 알려줘요.<br />추천 이유와 확인한 원문을 함께
               보여드릴게요.
@@ -411,13 +477,36 @@ onMounted(loadOptions)
                 </blockquote>
               </details>
             </article>
+            <p v-if="progress" class="turn-progress" role="status">{{ progress }}<i /><i /><i /></p>
           </div>
+          <div v-if="followUps.length" class="follow-ups">
+            <button
+              v-for="choice in followUps"
+              :key="choice.label"
+              type="button"
+              @click="choose(choice)"
+            >
+              {{ choice.label }}
+            </button>
+          </div>
+          <p v-if="places.length && applied" class="applied-range">⌖ {{ applied }}</p>
           <div v-if="places.length" class="result-strip">
             <article v-for="place in places" :key="place.placeId" class="place-card">
               <img v-if="place.imageUrl" :src="place.imageUrl" :alt="place.name" /><b>{{
                 place.name
               }}</b
               ><span>{{ place.region }} {{ place.city }}</span>
+              <span v-if="placeDistance(place, reply.location, here)" class="distance">{{
+                placeDistance(place, reply.location, here)
+              }}</span>
+              <button
+                type="button"
+                class="pick"
+                :aria-pressed="selectedPlace?.placeId === place.placeId"
+                @click="toggleSelected(place)"
+              >
+                {{ selectedPlace?.placeId === place.placeId ? '기준으로 고름' : '여기를 기준으로' }}
+              </button>
               <p>{{ place.description }}</p>
               <ul v-if="placeNoteLines(reply, place.placeId).length" class="place-notes">
                 <li
@@ -460,6 +549,10 @@ onMounted(loadOptions)
               <button v-if="filters.useArea" type="button" @click="filters.useArea = false">
                 반경 제한 끄기
               </button>
+            </p>
+            <p v-if="selectedPlace" class="search-scope">
+              <span>고른 장소 · {{ selectedPlace.name }} ("여기서 1km 안"처럼 말할 수 있어요)</span>
+              <button type="button" @click="selectedPlace = null">해제</button>
             </p>
             <div class="intent-buttons">
               <button
@@ -600,14 +693,6 @@ input[type='range'] {
   align-items: center;
   gap: 7px;
 }
-.location {
-  border: 0;
-  border-radius: 14px;
-  padding: 8px 14px;
-  background: #ecf5ff;
-  color: #2772b5;
-  font-size: 12px;
-}
 label b {
   float: right;
 }
@@ -713,8 +798,7 @@ summary {
 }
 .chat-area {
   padding: 18px 22px;
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 130px;
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -842,9 +926,9 @@ summary {
   gap: 12px;
   padding: 10px 22px 20px;
   overflow: auto;
-  flex-shrink: 0;
 }
 .place-card {
+  min-height: max-content;
   min-width: 170px;
   max-width: 210px;
   border: 1px solid #e4edf1;
@@ -866,6 +950,62 @@ summary {
 .place-card span {
   font-size: 10px;
   color: #8ba0ad;
+}
+.place-card .distance {
+  color: #2772b5;
+  margin-top: 3px;
+}
+.pick {
+  margin-top: 7px;
+  border: 1px solid #cfe0ee;
+  border-radius: 10px;
+  padding: 4px 9px;
+  background: white;
+  color: #2772b5;
+  font-size: 11px;
+}
+.pick[aria-pressed='true'] {
+  background: #2772b5;
+  color: white;
+}
+.applied-range {
+  margin: 8px 22px 0;
+  font-size: 12px;
+  color: #537390;
+}
+.follow-ups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 22px 0;
+}
+.follow-ups button {
+  border: 1px solid #86b9e4;
+  border-radius: 14px;
+  padding: 7px 13px;
+  background: #e8f4ff;
+  color: #156caf;
+  font-size: 13px;
+}
+.turn-progress {
+  margin: 0;
+  font-size: 13px;
+  color: #5f7d93;
+}
+.turn-progress i {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: caret-blink 1s steps(2, start) infinite;
+}
+.turn-progress i:nth-of-type(2) {
+  animation-delay: 0.2s;
+}
+.turn-progress i:nth-of-type(3) {
+  animation-delay: 0.4s;
 }
 .place-notes {
   margin: 8px 0 0;
@@ -930,7 +1070,7 @@ summary {
   .character-scene img {
     top: 0;
     bottom: auto;
-    height: 78%;
+    height: 530px;
     object-position: center top;
   }
   .character-caption {
@@ -939,7 +1079,7 @@ summary {
   .chat-column {
     position: relative;
     z-index: 1;
-    height: 100%;
+    min-height: 680px;
     padding-top: 250px;
     border-left: 0;
     background: linear-gradient(to bottom, transparent 200px, #ffffffd9 320px);
@@ -947,8 +1087,12 @@ summary {
   h1 {
     font-size: 34px;
   }
+  /* 높이를 묶어 두면 대화 칸과 카드가 서로 눌려 가려진다. 좁은 화면에서는 카드만큼 늘린다. */
   .conversation-panel {
-    height: 680px;
+    height: auto;
+  }
+  .chat-area {
+    flex-basis: 190px;
   }
   .sky-note {
     font-size: 25px;

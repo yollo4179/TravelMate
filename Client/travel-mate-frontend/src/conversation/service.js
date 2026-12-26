@@ -6,7 +6,7 @@ import { ConversationEvent, readConversationEvents } from './stream'
 import { partialAnswerMessage } from './partialAnswer'
 
 // 일반 호출과 스트리밍 호출이 같은 요청 본문을 보내도록 한곳에서 만든다.
-function turnBody({ message, history, filters, intentHint, plan, displayed }) {
+function turnBody({ message, history, filters, intentHint, plan, displayed, location }) {
   return {
     message,
     history,
@@ -14,6 +14,8 @@ function turnBody({ message, history, filters, intentHint, plan, displayed }) {
     intentHint,
     planningRequest: plan,
     displayedResult: displayed,
+    // 현재 좌표는 URL이나 헤더가 아니라 이 본문에만 담는다.
+    location,
   }
 }
 export async function conversationTurn({
@@ -24,10 +26,11 @@ export async function conversationTurn({
   plan,
   conversationId,
   displayed,
+  location,
 }) {
   const response = await axios.post(
     '/api/v1/conversation/turns',
-    turnBody({ message, history, filters, intentHint, plan, displayed }),
+    turnBody({ message, history, filters, intentHint, plan, displayed, location }),
     {
       timeout: Number(import.meta.env.VITE_CONVERSATION_TIMEOUT_MS || 120000),
       skipAuthRetry: true,

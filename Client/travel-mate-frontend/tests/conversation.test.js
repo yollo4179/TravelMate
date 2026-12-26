@@ -11,6 +11,10 @@ import {
   cardPreview,
   placeNoteLines,
   districtLabel,
+  searchLocation,
+  appliedLabel,
+  placeDistance,
+  locationChoices,
   MAX_DISPLAYED_PLACES,
   Intent,
 } from '../src/conversation/contracts.js'
@@ -139,4 +143,55 @@ test('a one-letter district is shown with its suffix, longer ones as stored', ()
   assert.equal(districtLabel('중'), '중구')
   assert.equal(districtLabel('종로'), '종로')
   assert.equal(districtLabel(''), '')
+})
+test('no location is sent unless the turn needs one', () => {
+  assert.equal(searchLocation({}), null)
+  assert.equal(searchLocation({ selectedPlaceId: undefined }), null)
+  assert.deepEqual(searchLocation({ selectedPlaceId: 7 }), {
+    current: null,
+    selectedPlaceId: 7,
+    radiusMeters: null,
+  })
+})
+test('the applied range is shown the way the user would say it', () => {
+  const applied = (value) => appliedLabel({ applied: { walkMinutes: null, ...value } })
+  assert.equal(
+    applied({ type: 'NAMED_PLACE', label: '창경궁', radiusMeters: 1000 }),
+    '창경궁에서 1km 안',
+  )
+  assert.equal(
+    applied({ type: 'CURRENT_LOCATION', label: '현재 위치', radiusMeters: 670, walkMinutes: 10 }),
+    '현재 위치에서 걸어서 10분 안',
+  )
+  assert.equal(applied({ type: 'ADMIN_AREA', label: '중', radiusMeters: null }), '중구 안')
+  assert.equal(appliedLabel({ status: 'NEED_LOCATION', applied: null }), '')
+  assert.equal(appliedLabel(undefined), '')
+})
+test('distance comes from the server, or from the coordinates only the app keeps', () => {
+  const named = { applied: { type: 'NAMED_PLACE' } }
+  assert.equal(
+    placeDistance({ distanceMeters: 320, walkMinutes: 7 }, named, null),
+    '320m · 걸어서 약 7분',
+  )
+  const current = { applied: { type: 'CURRENT_LOCATION' } }
+  const place = { latitude: 37.57, longitude: 126.98 }
+  assert.equal(
+    placeDistance(place, current, { latitude: 37.56, longitude: 126.98 }),
+    '1.1km · 걸어서 약 22분',
+  )
+  assert.equal(placeDistance(place, current, null), '')
+})
+test('a wider range and same-named places are choices, never applied by themselves', () => {
+  assert.deepEqual(locationChoices({ choices: [], widerRadiusMeters: 2000 }), [
+    { label: '2km로 넓히기', location: { radiusMeters: 2000 } },
+  ])
+  assert.deepEqual(
+    locationChoices({ choices: [{ placeId: 9, name: '미타사', city: '중' }], widerRadiusMeters: null }),
+    [{ label: '미타사 (중구)', location: { selectedPlaceId: 9 } }],
+  )
+  assert.equal(
+    locationChoices({ choices: [{ placeId: 135, name: '미타사(성동)', city: '성동' }] })[0].label,
+    '미타사(성동)',
+  )
+  assert.deepEqual(locationChoices(undefined), [])
 })

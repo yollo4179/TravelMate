@@ -150,3 +150,77 @@ export function dialogueCuts(reply) {
     ? reply.dialogue
     : [{ text: reply.message, emotion: reply.emotion }]
 }
+
+export const LocationStatus = Object.freeze({
+  OK: 'OK',
+  NEED_LOCATION: 'NEED_LOCATION',
+})
+export const LocationType = Object.freeze({
+  CURRENT_LOCATION: 'CURRENT_LOCATION',
+  ADMIN_AREA: 'ADMIN_AREA',
+})
+
+// 이번 턴에만 보내는 위치 정보. 보낼 것이 없으면 null이다.
+export function searchLocation({ current = null, selectedPlaceId = null, radiusMeters = null }) {
+  if (!current && !selectedPlaceId && !radiusMeters) return null
+  return { current, selectedPlaceId, radiusMeters }
+}
+
+export function distanceLabel(meters) {
+  return meters < 1000 ? `${Math.round(meters)}m` : `${Number((meters / 1000).toFixed(1))}km`
+}
+
+// 서버가 실제로 적용한 기준과 범위. 말한 것과 다르게 이해했으면 사용자가 바로 알아챌 수 있다.
+export function appliedLabel(location) {
+  const applied = location?.applied
+  if (!applied) return ''
+  if (applied.type === LocationType.ADMIN_AREA) return `${districtLabel(applied.label)} 안`
+  const range = applied.walkMinutes
+    ? `걸어서 ${applied.walkMinutes}분`
+    : distanceLabel(applied.radiusMeters)
+  return `${applied.label}에서 ${range} 안`
+}
+
+// 서버의 StraightLineWalkTimeProvider와 같은 추정값: 우회 1.3배, 1분에 67m.
+const WALK_DETOUR = 1.3
+const WALK_METERS_PER_MINUTE = 67
+const EARTH_RADIUS_METERS = 6371008.8
+
+function metersBetween(from, to) {
+  const radians = (degrees) => (degrees * Math.PI) / 180
+  const latitude = radians(to.latitude - from.latitude)
+  const longitude = radians(to.longitude - from.longitude)
+  const chord =
+    Math.sin(latitude / 2) ** 2 +
+    Math.cos(radians(from.latitude)) *
+      Math.cos(radians(to.latitude)) *
+      Math.sin(longitude / 2) ** 2
+  return 2 * EARTH_RADIUS_METERS * Math.asin(Math.sqrt(chord))
+}
+
+// 현재 위치에서 잰 거리는 서버가 저장하지 않으려고 보내지 않는다. 그때는 앱이 가진 좌표로 계산한다.
+export function placeDistance(place, location, here) {
+  let meters = place.distanceMeters
+  let minutes = place.walkMinutes
+  if (location?.applied?.type === LocationType.CURRENT_LOCATION && here) {
+    meters = metersBetween(here, place)
+    minutes = Math.ceil((meters * WALK_DETOUR) / WALK_METERS_PER_MINUTE)
+  }
+  return Number.isFinite(meters) ? `${distanceLabel(meters)} · 걸어서 약 ${minutes}분` : ''
+}
+
+// 서버가 이어서 고르라고 준 것. 고르면 같은 질문을 location만 바꿔 다시 보낸다.
+export function locationChoices(location) {
+  const places = (location?.choices || []).map((place) => ({
+    // 이름에 이미 구가 들어 있으면(미타사(성동)) 한 번 더 붙이지 않는다.
+    label:
+      place.city && !place.name.includes(place.city)
+        ? `${place.name} (${districtLabel(place.city)})`
+        : place.name,
+    location: { selectedPlaceId: place.placeId },
+  }))
+  const wider = location?.widerRadiusMeters
+  return wider
+    ? [...places, { label: `${distanceLabel(wider)}로 넓히기`, location: { radiusMeters: wider } }]
+    : places
+}
