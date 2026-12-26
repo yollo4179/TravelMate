@@ -57,6 +57,6 @@ throw new ErrorCodeException(XxxErrorCode.Y)
 
 | code | HTTP | 만드는 곳 | 언제 |
 |---|---|---|---|
-| `ERR_BAD_REQUEST` | 400 | `GlobalExceptionHandler` | DTO 검증 실패, `IllegalArgumentException`, 매핑이 없는 검사 애너테이션 위반 |
+| `ERR_BAD_REQUEST` | 400 | `GlobalExceptionHandler` | DTO 검증 실패, 형식이 틀린 본문·요청 값, `IllegalArgumentException`, 매핑이 없는 검사 애너테이션 위반. 거절한 값과 trace는 응답과 로그에 싣지 않습니다 |
 | `ERR_OAUTH_SETUP` | 503 | `GlobalExceptionHandler` (`OAuthSetupException`) | 소셜 로그인 서버 설정이 빠졌을 때 (예: `KAKAO_CLIENT_SECRET` 미설정) |
 | `ERR_UNKNOWN_401` | - | 안드로이드 `AuthInterceptor` | 서버 응답이 아님. 위 토큰 코드가 아닌 401을 받으면 안드로이드가 붙이는 값 |

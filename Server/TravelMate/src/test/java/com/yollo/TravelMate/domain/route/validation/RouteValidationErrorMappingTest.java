@@ -36,12 +36,12 @@ class RouteValidationErrorMappingTest {
         assertThat(mappings.find(latitude)).get()
                 .satisfies(mapping -> {
                     assertThat(mapping.errorCode()).isEqualTo(RouteErrorCode.INVALID_REQUEST);
-                    assertThat(mapping.detail(latitude)).isEqualTo("latitude=95.0 (허용 -90~90)");
+                    assertThat(mapping.detail(latitude)).isEqualTo("latitude (허용 -90~90)");
                 });
 
         ConstraintViolation<Coordinate> longitude = onlyViolation(new Coordinate(37.5, -180.5));
         assertThat(mappings.find(longitude).map(mapping -> mapping.detail(longitude)))
-                .contains("longitude=-180.5 (허용 -180~180)");
+                .contains("longitude (허용 -180~180)");
         assertThat(VALIDATOR.validate(new Coordinate(90, -180))).isEmpty();
     }
 

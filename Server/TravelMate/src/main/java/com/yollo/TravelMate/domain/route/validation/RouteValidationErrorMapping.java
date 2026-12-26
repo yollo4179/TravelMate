@@ -30,13 +30,12 @@ public class RouteValidationErrorMapping implements ValidationErrorMapping {
         return RouteErrorCode.INVALID_REQUEST;
     }
 
-    /** 예: "originLatitude=95.0 (허용 -90~90)". 범위는 애너테이션 안의 @DecimalMin/@DecimalMax에서 읽어 한곳에서만 정한다. */
+    /** 예: "originLatitude (허용 -90~90)". 거절한 좌표는 응답과 로그에 남기지 않는다. 범위는 애너테이션 안의 @DecimalMin/@DecimalMax에서 읽어 한곳에서만 정한다. */
     @Override
     public String detail(ConstraintViolation<?> violation) {
         ConstraintDescriptor<?> descriptor = violation.getConstraintDescriptor();
-        return "%s=%s (허용 %s~%s)".formatted(
+        return "%s (허용 %s~%s)".formatted(
                 parameterName(violation.getPropertyPath()),
-                violation.getInvalidValue(),
                 bound(descriptor, DecimalMin.class),
                 bound(descriptor, DecimalMax.class));
     }
