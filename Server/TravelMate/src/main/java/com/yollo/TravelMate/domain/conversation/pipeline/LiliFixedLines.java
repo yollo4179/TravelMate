@@ -32,6 +32,8 @@ public final class LiliFixedLines {
         // 상위 장소가 모두 조건에 맞지 않아 추천할 곳이 없을 때.
         NO_PLACE_MEETS_CONDITIONS,
         REPLY_UNAVAILABLE,
+        // 하루 LLM 비용 상한에 닿았을 때.
+        DAILY_LIMIT,
         PLAN_UNAVAILABLE,
         // A template: the server fills in the regions the place data holds.
         OUTSIDE_COVERAGE,

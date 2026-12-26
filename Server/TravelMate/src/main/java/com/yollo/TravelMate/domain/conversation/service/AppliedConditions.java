@@ -30,7 +30,7 @@ record AppliedConditions(
     // "미타사(성동)"를 조건에는 "미타사"로 적을 수 있다.
     private static final Pattern NAME_QUALIFIER = Pattern.compile("\\([^)]*\\)|\\[[^\\]]*\\]");
     // "높이 100m 산"처럼 거리가 아닌 숫자는 남기려고 범위를 뜻하는 말이 붙은 숫자만 찾는다.
-    private static final Pattern RANGE = Pattern.compile(
+    static final Pattern RANGE = Pattern.compile(
             "(?:반경\\s*)?\\d+(?:\\.\\d+)?\\s*(?:km|킬로미터|킬로|m|미터)\\s*(?:이내|안|내|거리)"
                     + "|(?:도보|걸어서)\\s*(?:로\\s*)?(?:약\\s*)?\\d+\\s*분(?:\\s*(?:이내|안|내|거리))?");
     // "창경궁처럼 한적함"은 창경궁과 견준 조건이라 남기고, 위치를 뜻하는 말이 붙거나 이름만 있을 때만 뺀다.

@@ -11,14 +11,19 @@ import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ResultType;
+import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Termination;
 import com.yollo.TravelMate.domain.conversation.data.LocationGuide;
 import com.yollo.TravelMate.domain.conversation.data.RecommendationJobResponse;
+import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
+import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.conversation.repository.RecommendationJobRepository;
 import com.yollo.TravelMate.domain.conversation.tool.ConversationTool;
 import com.yollo.TravelMate.domain.plan.data.response.PlanningResponse.JobStatus;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -27,6 +32,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 @RequiredArgsConstructor
 public class RecommendationJobService {
+    private static final Logger log = LoggerFactory.getLogger(RecommendationJobService.class);
     private static final int WORKERS = 2;
     private static final int QUEUE_CAPACITY = 10;
     private final RecommendationJobRepository jobs;
@@ -61,6 +67,9 @@ public class RecommendationJobService {
         UUID jobId = UUID.randomUUID();
         var payload = mapper.createObjectNode().put("query", query).put("message", request.message());
         payload.set("searchContext", mapper.valueToTree(request.searchContext()));
+        if (request.location() != null) {
+            payload.put("selectedPlaceId", request.location().selectedPlaceId()).put("kakaoPlaceId", request.location().kakaoPlaceId());
+        }
         if (!jobs.insert(jobId, userUid, turnKey, payload.toString())) {
             return result(jobs.findByTurn(userUid, turnKey).orElseThrow());
         }
@@ -73,6 +82,7 @@ public class RecommendationJobService {
                 }
             });
         } catch (RejectedExecutionException exception) {
+            log.warn("추천 실패: jobId={}, 대기열이 가득 참", jobId);
             jobs.update(jobId, JobStatus.FAILED, null, "추천 요청이 많습니다. 잠시 후 다시 요청해 주세요.");
         }
         return result(jobs.get(jobId, userUid).orElseThrow());
@@ -94,7 +104,9 @@ public class RecommendationJobService {
         try {
             jobs.update(jobId, JobStatus.RUNNING, null, null);
             long started = System.nanoTime();
-            var found = searches.execute(userUid, turnKey, request, query);
+            var wanted = searches.understand(request, query, previous(userUid, request));
+            jobs.remember(jobId, wanted);
+            var found = searches.execute(userUid, turnKey, request, query, wanted);
             var prepared = found.prepared();
             var event = mapper.createObjectNode().put("state", prepared.state().name()).put("query", query)
                     .put("sourceTool", prepared.source() == null ? null : prepared.source().wireName())
@@ -113,8 +125,19 @@ public class RecommendationJobService {
             ObservationContext.record(ObservationContext.Event.EVIDENCE_PREPARATION, event);
             jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answer(jobId, request, query, found)), null);
         } catch (Exception exception) {
-            jobs.update(jobId, JobStatus.FAILED, null, "추천 결과를 만들지 못했습니다.");
+            log.warn("추천 실패: jobId={}, 원인={}", jobId, FailureCause.of(exception));
+            jobs.update(jobId, JobStatus.FAILED, null, LiliTurns.termination(exception) == Termination.DAILY_LIMIT
+                    ? LiliFixedLines.line(LiliFixedLines.Line.DAILY_LIMIT).text()
+                    : "추천 결과를 만들지 못했습니다.");
         }
+    }
+
+    private SearchMemory previous(
+            String userUid,
+            ConversationRequest request
+    ) {
+        if (request.location() == null || request.location().previous() == null) return null;
+        return jobs.findMemory(request.location().previous().jobId(), userUid).orElse(null);
     }
 
     private ConversationResponse answer(

@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -17,6 +18,8 @@ import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ResultType;
 import com.yollo.TravelMate.domain.conversation.data.LocationGuide;
 import com.yollo.TravelMate.domain.conversation.data.SearchLocation;
+import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousUse;
+import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationSearchPipeline;
 import com.yollo.TravelMate.domain.conversation.pipeline.SearchModule;
 import com.yollo.TravelMate.domain.conversation.service.ConversationEvidencePreparation.Prepared;
@@ -45,7 +48,10 @@ import lombok.RequiredArgsConstructor;
 public class RecommendationSearch {
 
     private static final PlaceSearchContext NO_FILTERS = new PlaceSearchContext(null, null, null, List.of(), null);
-    private static final Pattern STATION_NAME = Pattern.compile("[가-힣A-Za-z0-9]{1,20}역");
+    /** 위치를 묻는 말에 역 이름으로만 한 답: "서울역", "음... 서울역이요". */
+    private static final Pattern STATION_ANSWER = Pattern.compile(
+            "(?:(?:음+|어+|아+|그럼|그러면)[\\s.,…~!]+)?(?<station>[가-힣A-Za-z0-9]{1,20}역)(?:\\s*(?:이요|요|이에요|예요|입니다|이야|쪽|근처|으로))*[\\s.!~]*");
+    private static final Pattern SAYS_HERE = Pattern.compile("(^|\\s)(내|나|제|저)(\\s|한테|랑)|지금|현재|여기|이\\s*(근처|주변)|^(근처|주변)");
 
     private final LocationQueryParser parser;
     private final LocationSearchService locations;
@@ -62,21 +68,62 @@ public class RecommendationSearch {
             LocationGuide location
     ) {}
 
+    /**
+     * 말을 위치, 범위, 찾을 조건으로 나눈다. 말하지 않은 것은 이어지는 말일 때만 앞 추천에서 가져온다.
+     *
+     * @param previous 앞 추천의 조건, 없으면 null
+     */
+    public LocationQuery understand(
+            ConversationRequest request,
+            String query,
+            SearchMemory previous
+    ) {
+        LocationQuery before = previous == null ? null : previous.wanted();
+        Integer chosenRadius = request.location() == null ? null : request.location().radiusMeters();
+        boolean repeated = before != null && request.location().previous().use() == PreviousUse.REPEAT;
+        LocationQuery wanted = repeated ? before : continued(request, spoken(request, locationRequest(request), query, before), query, before);
+        return chosenRadius == null ? wanted : new LocationQuery(
+                wanted.semanticQuery(),
+                wanted.location(),
+                LocationQuery.Range.within(chosenRadius),
+                wanted.excludePlaceNames()
+        );
+    }
+
+    private LocationQuery continued(
+            ConversationRequest request,
+            LocationQuery spoken,
+            String query,
+            LocationQuery before
+    ) {
+        // "강남역 쪽은?"처럼 위치만 바꾼 말이면 찾을 조건과 범위는 앞에서 말한 그대로다.
+        boolean onlyLocation = before != null && FollowUpWords.saysNoCondition(without(request.message(), spoken.location()));
+        boolean sameAnchor = before != null && before.location().equals(spoken.location());
+        boolean keepsRange = (onlyLocation || sameAnchor) && !spoken.range().isSpoken() && locations.canKeepRange(before);
+        return new LocationQuery(
+                onlyLocation ? before.semanticQuery() : wantedPlace(spoken, query),
+                spoken.location(),
+                keepsRange ? before.range() : spoken.range(),
+                spoken.excludePlaceNames()
+        );
+    }
+
+    /** @param wanted understand가 나눠 담은 조건 */
     public Found execute(
             String userUid,
             UUID turnKey,
             ConversationRequest request,
-            String query
+            String query,
+            LocationQuery wanted
     ) {
-        LocationSearchRequest locationRequest = locationRequest(request);
-        LocationQuery spoken = spoken(request, locationRequest, query);
-        if (spoken.location().type() == LocationType.NONE) {
+        if (wanted.location().type() == LocationType.NONE) {
             Prepared prepared = evidence.prepare(userUid, turnKey, request.withMessage(query), registry);
             return new Found(withCardDetails(prepared), null);
         }
-        String searchText = themes.query(request.withMessage(wantedPlace(spoken, query)));
+        LocationSearchRequest locationRequest = locationRequest(request);
+        String searchText = themes.query(request.withMessage(wanted.semanticQuery()));
         LocationSearchResponse response = locations.search(
-                new LocationQuery(searchText, spoken.location(), spoken.range(), spoken.excludePlaceNames()),
+                new LocationQuery(searchText, wanted.location(), wanted.range(), wanted.excludePlaceNames()),
                 locationRequest
         );
         return new Found(withCardDetails(prepared(searchText, locationRequest, response)), LocationGuide.of(response));
@@ -89,16 +136,42 @@ public class RecommendationSearch {
     private LocationQuery spoken(
             ConversationRequest request,
             LocationSearchRequest locationRequest,
-            String query
+            String query,
+            LocationQuery before
     ) {
         String message = request.message().strip();
         LocationQuery spoken = withoutWholeRegion(parser.execute(locationRequest));
+        if (keepsAnchor(request, spoken, before)) return at(spoken, before.location());
         if (spoken.location().type() != LocationType.NONE || request.history().isEmpty()
                 || Arrays.stream(message.split("\\s+")).anyMatch(locations::isWholeRegion)) return spoken;
         LocationQuery inContext = withoutWholeRegion(parser.execute(locationRequest.toBuilder().message(query).build()));
         // 역 이름 하나만 말한 답은 LLM이 두 번 다 놓쳐도 위치로 본다.
-        boolean stationOnly = inContext.location().type() == LocationType.NONE && STATION_NAME.matcher(message).matches();
-        return stationOnly ? at(inContext, new LocationQuery.Location(LocationType.NAMED_PLACE, message, null)) : inContext;
+        Matcher station = STATION_ANSWER.matcher(message);
+        boolean stationOnly = inContext.location().type() == LocationType.NONE && station.matches();
+        return stationOnly ? at(inContext, new LocationQuery.Location(LocationType.NAMED_PLACE, station.group("station"), null)) : inContext;
+    }
+
+    /**
+     * 앞 추천에서 일부만 바꾸는 말은 위치를 말하지 않으면 앞 기준을 쓴다. "1.5km 안으로 찾아줘"처럼 범위만 말하면
+     * 위치 분석은 현재 위치로 보는데, 앞에 기준이 있으면 그곳에서 잰 거리다.
+     */
+    private static boolean keepsAnchor(
+            ConversationRequest request,
+            LocationQuery spoken,
+            LocationQuery before
+    ) {
+        if (before == null || spoken.excludePlaceNames().stream().anyMatch(name -> name.equals(before.location().name()))) return false;
+        boolean keepsLocation = request.location().previous().use() == PreviousUse.KEEP_LOCATION;
+        if (spoken.location().type() == LocationType.NONE) return keepsLocation;
+        return spoken.location().type() == LocationType.CURRENT_LOCATION && before.location().type().hasRadius()
+                && !SAYS_HERE.matcher(request.message()).find();
+    }
+
+    private static String without(
+            String message,
+            LocationQuery.Location location
+    ) {
+        return Stream.of(location.name(), location.city()).filter(Objects::nonNull).reduce(message, (text, name) -> text.replace(name, " "));
     }
 
     private LocationQuery withoutWholeRegion(LocationQuery spoken) {
@@ -136,10 +209,7 @@ public class RecommendationSearch {
             String routedQuery
     ) {
         if (!spoken.semanticQuery().equals(LocationQueryParser.NO_FEATURE)) return spoken.semanticQuery();
-        String wanted = Stream.of(spoken.location().name(), spoken.location().city())
-                .filter(Objects::nonNull)
-                .reduce(routedQuery, (query, anchor) -> query.replace(anchor, ""))
-                .strip();
+        String wanted = FollowUpWords.withoutNear(without(routedQuery, spoken.location()));
         return wanted.isEmpty() ? LocationQueryParser.NO_FEATURE : wanted;
     }
 

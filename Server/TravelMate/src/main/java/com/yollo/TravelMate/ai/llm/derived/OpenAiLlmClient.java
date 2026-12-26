@@ -353,7 +353,7 @@ public class OpenAiLlmClient implements LlmStrategy {
         } catch (org.springframework.web.client.RestClientResponseException exception) {
             // 공급자 오류 본문이나 인증 헤더를 외부 응답·작업 실패 사유에 노출하지 않는다.
             // 상태 코드와 오류 type·code만 남긴다. message는 입력 일부를 담을 수 있어 제외한다.
-            throw new IllegalStateException("OpenAI 서버 호출에 실패했습니다. status=" + exception.getStatusCode().value()
+            throw new ProviderRejectedException("OpenAI 서버 호출에 실패했습니다. status=" + exception.getStatusCode().value()
                     + " type=" + providerErrorField(exception, "type") + " code=" + providerErrorField(exception, "code"));
         } catch (RuntimeException exception) {
             throw new IllegalStateException("OpenAI 서버 호출에 실패했습니다. " + exception.getClass().getSimpleName());

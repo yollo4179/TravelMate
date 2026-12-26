@@ -5,7 +5,8 @@ public enum RedisKeyType {
 
 	
 	REFRESH_TOKEN("travel_mate:auth:refresh:"),
-	BLACKLIST("travel_mate:auth:blacklist:");
+	BLACKLIST("travel_mate:auth:blacklist:"),
+	LLM_DAILY_COST("travel_mate:llm:daily_cost_micros:");
 	
 	private final String keyName ; 
 	

@@ -75,7 +75,11 @@ public class LiliTurns {
     static Termination termination(Exception exception) {
         if (exception instanceof InvalidAnswerException) return Termination.INVALID_RESPONSE;
         if (!(exception instanceof TokenBudgetException budget)) return Termination.MODEL_FAILED;
-        return budget.reason() == TokenBudgetException.Reason.COUNT_UNAVAILABLE ? Termination.COUNT_UNAVAILABLE : Termination.BUDGET_REJECTED;
+        return switch (budget.reason()) {
+            case COUNT_UNAVAILABLE -> Termination.COUNT_UNAVAILABLE;
+            case DAILY_COST_LIMIT -> Termination.DAILY_LIMIT;
+            default -> Termination.BUDGET_REJECTED;
+        };
     }
 
     /** 한 번 부르고, 성공과 실패를 모두 기록하고, 형식을 확인한 답을 돌려준다. */

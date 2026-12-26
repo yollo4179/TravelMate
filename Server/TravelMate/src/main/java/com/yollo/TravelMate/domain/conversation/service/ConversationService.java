@@ -10,7 +10,6 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.*;
-import com.yollo.TravelMate.ai.llm.budget.TokenBudgetException;
 import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.ConversationAnswerKind;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
@@ -250,10 +249,7 @@ public class ConversationService {
                 observedTurn.set("toolCalls", mapper.valueToTree(completion.toolCalls()));
                 ObservationContext.record(ObservationContext.Event.MODEL_TURN, observedTurn);
             } catch (RuntimeException exception) {
-                Termination termination = exception instanceof TokenBudgetException budget
-                        ? (budget.reason() == TokenBudgetException.Reason.COUNT_UNAVAILABLE
-                            ? Termination.COUNT_UNAVAILABLE : Termination.BUDGET_REJECTED) : Termination.MODEL_FAILED;
-                return renderer.render(primary, null, termination, turn, observations);
+                return renderer.render(primary, null, LiliTurns.termination(exception), turn, observations);
             }
             if (completion.toolCalls().isEmpty()) {
                 try {

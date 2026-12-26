@@ -1,0 +1,24 @@
+package com.yollo.TravelMate.domain.conversation.data;
+
+import java.util.List;
+
+import com.yollo.TravelMate.domain.place.location.LocationQuery;
+
+/**
+ * 추천 작업에 저장해 둔 검색 조건. 다음 말이 이어지는 말이면 여기서 범위와 조건을 가져온다. 좌표는 없다.
+ *
+ * @param message 조건을 말한 원래 문장. "더 넓게" 같은 말은 조건이 아니어서 앞 문장을 그대로 둔다
+ * @param query 라우터가 만든 검색어
+ * @param excludedPlaceIds 지금까지 빼 달라고 한 장소
+ * @param selectedPlaceId 같은 이름의 장소 가운데 사용자가 고른 곳, 없으면 null
+ * @param kakaoPlaceId 카카오 후보 가운데 사용자가 고른 곳, 없으면 null
+ * @param wanted 말을 나눠 담은 조건과 실제로 쓴 범위. 분석하기 전에 끝난 작업이면 null
+ */
+public record SearchMemory(
+        String message,
+        String query,
+        List<Long> excludedPlaceIds,
+        Long selectedPlaceId,
+        String kakaoPlaceId,
+        LocationQuery wanted
+) {}

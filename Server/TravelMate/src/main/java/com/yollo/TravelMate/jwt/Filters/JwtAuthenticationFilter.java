@@ -75,42 +75,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter{
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
 			throws ServletException, IOException {
 		
-				
-		
-		System.out.println("\n========== [CCTV 가동] ==========");
-	    System.out.println("1. 요청 URL: " + request.getRequestURI());
-	            
-	    // 토큰 추출
 	    String token = tokenProvider.resolveToken(request);
-	    System.out.println("2. 추출된 토큰: " + token);
-	    
 	    try {
-	        if (token != null) {
-	            boolean isValid = tokenProvider.validateToken(token);
-	            System.out.println("3. 토큰 검증 통과 여부: " + isValid);
-	            
-	            if (isValid) {
-	            	 // DB 조회를 거친 인증 정보를 받아와 보관소(SecurityContextHolder)에 넣습니다.
-	            	Authentication auth = getAuthentication(token);
-	            	
-	            	
-	            	SecurityContextHolder.getContext().setAuthentication(auth);
-	            	/* 2. 이 인증 객체(principal)를 스프링 보관함에 보관 
-	            	 * @AuthenticationPrincipal으로 헤더에 액세스 or refresh 토큰을 보냈다면 유저정보 받아올 수 있습니다.
-	            	 * 아님 말구...
-	            	 * */
-	            	//AuthorizeFilter(마지막 관문)에게 허용되기 위해 Authentication 세팅 
-	                System.out.println("4. [성공] 인증 객체 저장 완료: " + auth.getName());
-	            }
-	        } else {
-	            System.out.println("3. [실패] 헤더에 토큰이 아예 없습니다.");
+	        if (token != null && tokenProvider.validateToken(token)) {
+	            // AuthorizationFilter가 허용하고 @AuthenticationPrincipal로 사용자를 받을 수 있게 인증 객체를 보관한다.
+	            SecurityContextHolder.getContext().setAuthentication(getAuthentication(token));
 	        }
 	    } catch (Exception e) {
-	       
-	        System.out.println("🚨 [에러 발생] 토큰 파싱/검증 중 예외 터짐: " + e.getClass().getSimpleName() + " - " + e.getMessage());
+	        // 토큰과 예외 문구(토큰 일부가 들어갈 수 있다)는 남기지 않는다.
+	        log.warn("토큰 인증 실패: {}", e.getClass().getSimpleName());
 	    }
-	    
-	    System.out.println("=================================\n");
+
 	    filterChain.doFilter(request, response);
 	}
 

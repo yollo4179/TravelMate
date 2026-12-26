@@ -48,6 +48,11 @@ class LocationRangePolicy {
         return new SearchRange(radius, range.walkMinutes());
     }
 
+    /** 더 넓게 찾아 달라고 말했을 때의 반경. 제안하는 단계를 모두 지났으면 두 배로 넓힌다. */
+    int wider(int radiusMeters) {
+        return nextStep(radiusMeters).orElse(Math.min(radiusMeters * 2, MAX_RADIUS_METERS));
+    }
+
     OptionalInt nextStep(int radiusMeters) {
         return expansionSteps.stream().mapToInt(Integer::intValue).filter(step -> step > radiusMeters).findFirst();
     }

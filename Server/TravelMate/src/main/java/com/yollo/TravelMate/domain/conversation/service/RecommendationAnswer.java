@@ -8,6 +8,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -33,6 +35,7 @@ import lombok.RequiredArgsConstructor;
 @Component
 @RequiredArgsConstructor
 public class RecommendationAnswer {
+    private static final Logger log = LoggerFactory.getLogger(RecommendationAnswer.class);
     private static final int JUDGMENT_ONLY = 1;
     private static final int JUDGMENT_AND_EXPLANATION = 2;
     private final RecommendationJudge judge;
@@ -54,6 +57,7 @@ public class RecommendationAnswer {
         try {
             judged = searched ? judge.execute(request, query, applied, RecommendationEvidence.of(prepared.result())) : List.of();
         } catch (Exception exception) {
+            log.warn("추천 판정 실패: {}", FailureCause.of(exception));
             // 판정하지 못한 장소를 추천으로 내보내지 않도록 설명 없이 검색 결과만 상위 3곳까지 보여 준다.
             var unjudged = searched ? cards(prepared.result(), top(prepared.result())) : prepared.result();
             return renderer.liliFallback(unjudged, LiliTurns.termination(exception), JUDGMENT_ONLY, List.of());
@@ -70,6 +74,7 @@ public class RecommendationAnswer {
                     new ConversationEvidencePreparation.Prepared(prepared.state(), prepared.source(), selected)), places, coverage.current());
             return answer(selected, explanation.notes(), explanation.talk(), JUDGMENT_AND_EXPLANATION);
         } catch (Exception exception) {
+            log.warn("추천 설명 실패: {}", FailureCause.of(exception));
             // 판정은 끝났으므로 LiLi의 말 없이도 원문 인용으로 이유와 주의를 알린다.
             return renderer.liliFallback(selected, LiliTurns.termination(exception), JUDGMENT_AND_EXPLANATION, List.of())
                     .toBuilder().placeNotes(RecommendationExplainer.quotedNotes(places)).build();

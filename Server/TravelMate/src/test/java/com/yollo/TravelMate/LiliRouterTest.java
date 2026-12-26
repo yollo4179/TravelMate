@@ -39,6 +39,8 @@ import com.yollo.TravelMate.domain.conversation.tool.ConversationToolRegistry;
 import com.yollo.TravelMate.domain.conversation.tool.GeneratePlanTool;
 import com.yollo.TravelMate.domain.conversation.tool.GetPlanningJobTool;
 import com.yollo.TravelMate.domain.plan.data.request.GeneratePlanRequest;
+import com.yollo.TravelMate.domain.conversation.repository.RecommendationJobRepository;
+import com.yollo.TravelMate.domain.place.location.LocationSearchService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -78,7 +80,8 @@ class LiliRouterTest {
                 new LiliPlanHandler(actions, renderer, mapper),
                 new LiliJobHandler(actions, renderer, mapper)), renderer, mapper,
                 coverage, List.of(new PlaceCoverageGate(coverage, renderer, mapper),
-                        new SearchScopeGate(coverage, scope, renderer, mapper)));
+                        new SearchScopeGate(coverage, scope, renderer, mapper)),
+                new SearchFollowUps(mock(RecommendationJobRepository.class), mock(LocationSearchService.class)));
         when(coverage.current()).thenReturn(new PlaceCoverage(List.of(Sido.SEOUL), List.of("관광지"),
                 Map.of(Sido.SEOUL, List.of("종로", "송파", "강남"))));
         var queued = mapper.createObjectNode().put("jobId", UUID.randomUUID().toString()).put("status", "QUEUED");

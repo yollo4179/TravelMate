@@ -36,5 +36,14 @@ public record LocationQuery(
             Integer walkMinutes,
             TravelMode travelMode,
             String phrase
-    ) {}
+    ) {
+        public static Range within(int meters) {
+            return new Range(meters, null, null, null);
+        }
+
+        /** "강남역 쪽은?"의 "쪽"은 어디인지를 말할 뿐 범위가 아니다. */
+        public boolean isSpoken() {
+            return distanceMeters != null || walkMinutes != null || travelMode != null || phrase != null && !phrase.strip().equals("쪽");
+        }
+    }
 }

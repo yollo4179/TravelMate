@@ -146,6 +146,7 @@ class CurrentLocationPrivacyTest {
                 Map.entry("kakao.local.base-url", "http://127.0.0.1:" + llmServer.getAddress().getPort()),
                 Map.entry("kakao.rest-api-key", "test-kakao-key"),
                 Map.entry("openai.model", "gpt-mock"),
+                Map.entry("travelmate.llm.daily-cost.prices", "gpt-mock=0.01/0.01"),
                 Map.entry("openai.limits-model", "gpt-mock"),
                 Map.entry("openai.limits-source", "MOCK limits"),
                 Map.entry("openai.context-tokens", "400000"),
@@ -235,6 +236,33 @@ class CurrentLocationPrivacyTest {
         assertThat(finishedJob().path("location").path("applied").path("label").asText()).isEqualTo("시험카페");
         assertThat(searchedCenters).hasSize(1);
         assertKakaoNowhere(output);
+    }
+
+    /** 위치를 허락한 뒤에는 라우터와 위치 분석을 다시 부르지 않고, 이어지는 말도 저장한 조건으로 찾는다. 저장한 조건에도 좌표는 없다. */
+    @Test
+    void theSearchGoesOnFromTheStoredConditionsWithoutStoringCoordinates(CapturedOutput output) throws Exception {
+        send(TURN_PATHS.get(0), "null");
+        assertThat(finishedJob().path("location").path("status").asText()).isEqualTo("NEED_LOCATION");
+        assertThat(llmInputs).as("라우터와 위치 분석").hasSize(2);
+
+        String position = "{\"latitude\": %s, \"longitude\": %s}".formatted(LATITUDE, LONGITUDE);
+        send(TURN_PATHS.get(0), "내 근처에서 걸어서 10분 안에 조용히 쉴 곳", "{\"current\": %s, %s}".formatted(position, previous("REPEAT")));
+        assertThat(finishedJob().path("items")).hasSize(1);
+        assertThat(llmInputs).as("판정과 설명만 더 불렀다").hasSize(4);
+
+        send(TURN_PATHS.get(0), "더 넓게 찾아줘", "{\"current\": %s, %s}".formatted(position, previous("CONTEXT")));
+        assertThat(finishedJob().path("location").path("applied").path("radiusMeters").asInt()).isEqualTo(1000);
+        assertThat(llmInputs).hasSize(6);
+        assertThat(searchedCenters).hasSize(2);
+        assertNowhere(output, "");
+    }
+
+    private String previous(String use) {
+        return "\"previous\": {\"jobId\": \"%s\", \"use\": \"%s\"}".formatted(latestJobId(), use);
+    }
+
+    private String latestJobId() {
+        return jdbc.queryForObject("SELECT job_id::text FROM recommendation_jobs WHERE user_uid = ? ORDER BY created_at DESC LIMIT 1", String.class, userUid);
     }
 
     static Stream<Arguments> rejectedPositions() {
@@ -349,7 +377,7 @@ class CurrentLocationPrivacyTest {
     }
 
     private JsonNode finishedJob() throws Exception {
-        String jobId = jdbc.queryForObject("SELECT job_id::text FROM recommendation_jobs WHERE user_uid = ?", String.class, userUid);
+        String jobId = latestJobId();
         Instant deadline = Instant.now().plus(JOB_TIMEOUT);
         while (Instant.now().isBefore(deadline)) {
             JsonNode job = MAPPER.readTree(http.exchange(

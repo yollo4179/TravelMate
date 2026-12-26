@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -11,15 +12,36 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
 import com.yollo.TravelMate.ai.llm.observation.*;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import static com.yollo.TravelMate.ai.llm.budget.TokenBudgetException.Reason;
 
 @Component
-@RequiredArgsConstructor
 public class LlmCallGuard {
     private final ObjectMapper mapper;
     private final ExecutionRecorder recorder;
+    private final Optional<DailyCostLimit> dailyCost;
+
+    @Autowired
+    public LlmCallGuard(
+            ObjectMapper mapper,
+            ExecutionRecorder recorder,
+            DailyCostLimit dailyCost
+    ) {
+        this.mapper = mapper;
+        this.recorder = recorder;
+        this.dailyCost = Optional.of(dailyCost);
+    }
+
+    /** 비용을 세지 않는 가드. 모의 공급자로 돌리는 테스트에서 쓴다. */
+    public LlmCallGuard(
+            ObjectMapper mapper,
+            ExecutionRecorder recorder
+    ) {
+        this.mapper = mapper;
+        this.recorder = recorder;
+        this.dailyCost = Optional.empty();
+    }
 
     public LlmTurn call(
             TokenBudget.Limits limits,
@@ -62,12 +84,20 @@ public class LlmCallGuard {
                 event.set("count", mapper.valueToTree(count));
                 // 관측 저장이 실패하면 추론을 시작하지 않는다.
                 ObservationContext.record(ObservationContext.Event.MODEL_CALL, event.deepCopy().put("stage", "PREFLIGHT_ACCEPTED"));
+                final TokenBudget.Count counted = count;
+                DailyCostLimit.Reservation reserved = dailyCost.map(limit -> limit.reserve(limits, counted)).orElse(null);
                 long inferenceStarted = System.nanoTime();
                 dispatched = true;
                 final JsonNode response;
                 try { response = inference.get(); }
+                catch (ProviderRejectedException exception) {
+                    dailyCost.ifPresent(limit -> limit.release(reserved));
+                    throw exception;
+                }
                 finally { inferenceDuration = elapsed(inferenceStarted); }
                 if (response != null) observed = receipt.apply(response);
+                TokenBudget.Usage used = observed.usage();
+                dailyCost.ifPresent(limit -> limit.settle(reserved, used));
                 var decoded = decoder.apply(response);
                 status = TokenBudget.Status.SUCCEEDED;
                 return decoded;

@@ -64,6 +64,7 @@ class LlmStrategyTest {
     void springSelectsOnePrimaryClientWithoutStartingAnyProviderRequest(LlmProvider provider) {
         new ApplicationContextRunner()
                 .withBean(ObjectMapper.class, ObjectMapper::new)
+                .withBean(com.yollo.TravelMate.ai.llm.budget.DailyCostLimit.class, () -> mock(com.yollo.TravelMate.ai.llm.budget.DailyCostLimit.class))
                 .withUserConfiguration(StrategyLlmClient.class, OllamaLlmClient.class, OpenAiLlmClient.class,
                         LlmCallGuard.class, ExecutionRecorder.class, com.yollo.TravelMate.ai.llm.budget.OpenAiBatchBudget.class)
                 .withPropertyValues("llm.provider=" + provider.name(), "ollama.exact-counter-command=[]")

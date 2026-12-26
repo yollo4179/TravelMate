@@ -184,7 +184,7 @@ public class JwtTokenProvider {
             return Math.max(0, remainingSeconds);
 
         } catch (Exception e) {
-            log.warn("토큰 TTL 계산 실패: {}", e.getMessage());
+            log.warn("토큰 TTL 계산 실패: {}", e.getClass().getSimpleName());
             return 0;
         }
     }

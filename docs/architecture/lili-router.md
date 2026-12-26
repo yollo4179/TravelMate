@@ -61,6 +61,10 @@ flowchart TD
   - 기준 위치의 이름은 장소 DB의 이름과 별칭에서 먼저 찾고, 없으면 카카오 키워드 검색을 그때 부른다(`KakaoAnchorFinder`). 비슷한 이름은 후보로만 보이고 사용자가 골라야 쓴다. 카카오가 실패하거나 서울 밖이면 검색하지 않고 멈춘다.
   - 카카오에서 온 값은 말한 이름과 장소 ID만 저장한다. 거리와 후보 이름은 앱이 작업 결과를 읽을 때 카카오를 다시 불러 응답에만 채운다(`KakaoAnchorDetails`). Kafka 방식은 요청을 저장하므로 카카오 기준 위치를 쓰지 않는다.
   - "서울역"처럼 위치만 답하면 위치 분석이 앞 대화를 몰라 놓친다. 그때만 라우터의 검색어로 한 번 더 분석하고, 그래도 놓친 역 이름은 위치로 본다. 전체 지역을 찾는 것은 위치를 말하지 않았거나 "서울에서"처럼 시·도를 말했을 때뿐이다.
+  - 끝난 추천은 `recommendation_jobs.request_payload`에 실제로 적용한 조건(`wanted`)을 남긴다. 좌표는 없다. 앱은 `location.previous {jobId, use}`로 앞 추천을 가리키고, 서버가 거기서 범위와 조건을 읽어 잇는다(`SearchFollowUps`).
+    - "여기는 빼고 다른 데", "더 넓게 찾아줘"처럼 새 조건이 없는 말과 위치 허락·선택 뒤의 같은 질문은 라우터와 위치 분석을 다시 부르지 않는다. 판정과 설명만 부른다.
+    - "강남역 쪽은?"처럼 위치만 바꾸면 앞의 범위와 찾던 조건을 쓴다. 새 조건을 말하면 새로 분석한 값이 앞선다.
+    - "더 넓게"는 사용자가 말한 것이므로 다음 단계 반경으로 찾는다. 서버가 스스로 넓히는 것은 아니다.
   - 장소를 찾는 갈래의 첫 대사는 `SEARCH_STARTED` 고정 문구다. LiLi의 대사는 위치를 확인하기 전에 쓰여 "서울역 쪽"처럼 틀린 말을 할 수 있어 스트리밍에서도 보내지 않는다(`SearchLineFilter`).
   - 카드의 소개와 방문 조건은 장소 DB에서 읽어 붙인다(`PlaceCardRepository`). 방문 조건은 공식 자료에 적힌 곳만 `place_visit_conditions`에 출처와 함께 넣는다. LLM 입력에는 들어가지 않는다.
   - 서버는 범위를 스스로 넓히지 않는다. 넓히면 장소가 늘 때만 `widerRadiusMeters`를 주고, 사용자가 고르면 앱이 `radiusMeters`로 다시 보낸다.
@@ -74,7 +78,7 @@ flowchart TD
   설정 키: `travelmate.conversation.modules.routing` (`CONVERSATION_ROUTING_MODULE`, 평가 `EVAL_CONVERSATION_ROUTING_MODULE`).
 - 분기 처리는 `LiliBranchHandler` 구현(`LiliReplyHandler`, `LiliSearchHandler`, `LiliPlanHandler`, `LiliJobHandler`) 중 `supports(branch)`가 맞는 하나다.
 - 추천 작업은 `POST` 대화 턴 안에서 접수되고 `GET /api/v1/recommendation-jobs/{jobId}`로 결과를 받는다. 같은 사용자·멱등 키는 한 작업으로 합쳐진다.
-- 예산 원장은 대화 턴과 같은 case·input hash·request를 이어받고, 배경 작업은 단계별 상한(`maxPlanGenerationCalls`, `maxRecommendationGenerationCalls`)을 따로 둔다. 추천 한 번은 위치 분석 1회(위치만 답했으면 2회), 판정과 설명 2회를 쓴다.
+- 예산 원장은 대화 턴과 같은 case·input hash·request를 이어받고, 배경 작업은 단계별 상한(`maxPlanGenerationCalls`, `maxRecommendationGenerationCalls`)을 따로 둔다. 추천 한 번은 위치 분석 1회(위치만 답했으면 2회), 판정과 설명 2회를 쓴다. 앞 조건을 그대로 이으면 판정과 설명 2회뿐이다. 하루 비용 상한은 [토큰 예산 문서](token-budget-and-execution-observations.md)에 있다.
 
 ## 평가
 

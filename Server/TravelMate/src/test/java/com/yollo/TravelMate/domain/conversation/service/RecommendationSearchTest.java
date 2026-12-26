@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
@@ -21,6 +22,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest.HistoryMessage;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest.HistoryRole;
+import com.yollo.TravelMate.domain.conversation.data.SearchLocation;
+import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousSearch;
+import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousUse;
+import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationSearchPipeline;
 import com.yollo.TravelMate.domain.conversation.tool.ConversationToolRegistry;
 import com.yollo.TravelMate.domain.place.location.LocationQuery;
@@ -75,6 +80,8 @@ class RecommendationSearchTest {
     @CsvSource(nullValues = "-", textBlock = """
             서울역,                    -,        서울역,     NAMED_PLACE, 서울역
             서울역,                    -,        -,          NAMED_PLACE, 서울역
+            음... 서울역이요,          -,        -,          NAMED_PLACE, 서울역
+            그럼 서울역 쪽으로,        -,        -,          NAMED_PLACE, 서울역
             가나다라마역,              -,        -,          NAMED_PLACE, 가나다라마역
             홍대입구역 근처,           홍대입구역, -,        NAMED_PLACE, 홍대입구역
             서울에서 조용한 곳,        -,        경복궁,     NONE,        -
@@ -95,12 +102,83 @@ class RecommendationSearchTest {
         when(evidence.prepare(any(), any(), any(), any())).thenThrow(new IllegalStateException("전체 지역에서 검색함"));
         var request = new ConversationRequest(message, null, List.of(new HistoryMessage(HistoryRole.ASSISTANT, "어디 근처에서 찾을까?")));
 
-        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳"))
+        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳", search.understand(request, "조용한 곳", null)))
                 .hasMessage(expected == LocationType.NONE ? "전체 지역에서 검색함" : "위치로 검색함");
         if (expected == LocationType.NONE) return;
         var searched = ArgumentCaptor.forClass(LocationQuery.class);
         verify(locations).search(searched.capture(), any());
         assertThat(searched.getValue().location()).isEqualTo(new LocationQuery.Location(expected, expectedName, null));
+    }
+
+    /** 위치만 바꾸거나 범위만 말하면 말하지 않은 조건과 범위는 앞 추천의 것을 쓴다. 새 질문에는 가져오지 않는다. */
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", textBlock = """
+            강남역 쪽은?,                  CONTEXT,       NAMED_PLACE,      강남역,     가볼 만한 곳, -,    조용한 곳, 강남역,     2000
+            음... 서울역이요,              CONTEXT,       NAMED_PLACE,      서울역,     가볼 만한 곳, -,    조용한 곳, 서울역,     2000
+            1.5km 안으로 찾아줘,           CONTEXT,       CURRENT_LOCATION, -,          가볼 만한 곳, 1500, 조용한 곳, 홍대입구역, 1500
+            내 근처 1.5km 안에 산책할 곳,  CONTEXT,       CURRENT_LOCATION, -,          산책할 곳,    1500, 산책할 곳, -,          1500
+            강남역에 아이와 갈 곳,         CONTEXT,       NAMED_PLACE,      강남역,     아이와 갈 곳, -,    아이와 갈 곳, 강남역,  -
+            홍대입구역에 아이와 갈 곳,     CONTEXT,       NAMED_PLACE,      홍대입구역, 아이와 갈 곳, -,    아이와 갈 곳, 홍대입구역, 2000
+            더 조용한 데로,                KEEP_LOCATION, NONE,             -,          더 조용한 곳, -,    더 조용한 곳, 홍대입구역, 2000
+            """)
+    void whatTheUserLeavesOutComesFromTheSearchBefore(
+            String message,
+            PreviousUse use,
+            LocationType parsedType,
+            String parsedName,
+            String parsedFeature,
+            Integer parsedMeters,
+            String expectedFeature,
+            String expectedName,
+            Integer expectedMeters
+    ) {
+        when(locations.canKeepRange(any())).thenReturn(true);
+        when(parser.execute(any())).thenReturn(new LocationQuery(parsedFeature, new LocationQuery.Location(parsedType, parsedName, null),
+                new LocationQuery.Range(parsedMeters, null, null, null), List.of()));
+        var before = new LocationQuery("조용한 곳", new LocationQuery.Location(LocationType.NAMED_PLACE, "홍대입구역", null),
+                LocationQuery.Range.within(2000), List.of());
+
+        var wanted = search.understand(after(message, use), "강남역 근처", memory(before));
+
+        assertThat(wanted.semanticQuery()).isEqualTo(expectedFeature);
+        assertThat(wanted.location().name()).isEqualTo(expectedName);
+        assertThat(wanted.range().distanceMeters()).isEqualTo(expectedMeters);
+    }
+
+    /** 위치를 거절하고 장소로 답하면 앞에서 말한 조건으로 그 장소 근처를 찾는다. */
+    @Test
+    void anAnswerAfterTheDeniedPositionKeepsTheConditionSaidBefore() {
+        when(parser.execute(any())).thenReturn(new LocationQuery("가볼 만한 곳", new LocationQuery.Location(LocationType.NAMED_PLACE, "서울역", null),
+                new LocationQuery.Range(null, null, null, null), List.of()));
+        var before = new LocationQuery("조용히 쉴 곳", new LocationQuery.Location(LocationType.CURRENT_LOCATION, null, null),
+                new LocationQuery.Range(null, null, null, "근처"), List.of());
+
+        var wanted = search.understand(after("음... 서울역이요", PreviousUse.CONTEXT), "서울역 근처", memory(before));
+
+        assertThat(wanted.location().name()).isEqualTo("서울역");
+        assertThat(wanted.semanticQuery()).isEqualTo("조용히 쉴 곳");
+    }
+
+    /** "내 근처"에서 위치를 허락한 뒤나 선택지를 고른 뒤에는 이미 분석한 말을 다시 분석하지 않는다. */
+    @Test
+    void theSameQuestionIsNotAnalyzedTwice() {
+        var before = new LocationQuery("조용히 쉴 곳", new LocationQuery.Location(LocationType.CURRENT_LOCATION, null, null),
+                new LocationQuery.Range(null, null, null, "근처"), List.of());
+
+        assertThat(search.understand(after("내 근처에서 조용히 쉴 곳", PreviousUse.REPEAT), "조용히 쉴 곳", memory(before))).isEqualTo(before);
+        verifyNoInteractions(parser);
+    }
+
+    private static ConversationRequest after(
+            String message,
+            PreviousUse use
+    ) {
+        return new ConversationRequest(message, null, List.of())
+                .withLocation(new SearchLocation(null, null, null, null, new PreviousSearch(UUID.randomUUID(), use)));
+    }
+
+    private static SearchMemory memory(LocationQuery wanted) {
+        return new SearchMemory("홍대입구역 근처에서 조용한 곳", "홍대입구역 조용한 곳", List.of(), null, null, wanted);
     }
 
     private static LocationQuery named(String name) {

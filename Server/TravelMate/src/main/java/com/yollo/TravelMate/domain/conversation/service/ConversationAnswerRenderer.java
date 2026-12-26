@@ -139,7 +139,8 @@ public class ConversationAnswerRenderer {
             List<ToolObservation> observations
     ) {
         var fallback = render(primary, null, termination, modelTurns, observations);
-        var cut = LiliFixedLines.line(primary == null ? LiliFixedLines.Line.REPLY_UNAVAILABLE : LiliFixedLines.Line.EXPLANATION_UNAVAILABLE);
+        var cut = LiliFixedLines.line(termination == Termination.DAILY_LIMIT ? LiliFixedLines.Line.DAILY_LIMIT
+                : primary == null ? LiliFixedLines.Line.REPLY_UNAVAILABLE : LiliFixedLines.Line.EXPLANATION_UNAVAILABLE);
         return fallback.toBuilder().message(cut.text()).emotion(cut.emotion()).dialogue(List.of(cut)).build();
     }
 
@@ -192,7 +193,7 @@ public class ConversationAnswerRenderer {
         JsonNode publicData = primary == null ? mapper.nullNode() : primary.publicData();
         String message = answer == null ? "설명을 완료하지 못했습니다. 확인된 서버 결과와 작업 상태를 확인해 주세요." : answer.message();
         List<Citation> citations = answer == null ? List.of() : answer.citations();
-        if (termination == Termination.BUDGET_REJECTED || termination == Termination.COUNT_UNAVAILABLE) {
+        if (termination == Termination.BUDGET_REJECTED || termination == Termination.COUNT_UNAVAILABLE || termination == Termination.DAILY_LIMIT) {
             message = "토큰 예산이 확인되지 않았거나 한도를 초과해 다음 모델 호출을 중단했습니다.";
         }
         if (type == ResultType.PLANNING_JOB) {

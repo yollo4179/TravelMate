@@ -69,6 +69,23 @@ public class LocationSearchService {
         return spoken != null && !legalDistricts.findCodes(REGION_ENDING.matcher(spoken.strip()).replaceFirst(""), null).isEmpty();
     }
 
+    /** 앞에서 쓴 범위를 한 단계 넓힌 반경. 원으로 찾지 않았거나 쓸 수 없는 범위였으면 비어 있다. */
+    public OptionalInt widerRadius(LocationQuery previous) {
+        if (!canKeepRange(previous)) return OptionalInt.empty();
+        return OptionalInt.of(ranges.wider(ranges.resolve(previous.range()).radiusMeters()));
+    }
+
+    /** 앞에서 쓴 범위를 다음 검색에서도 쓸 수 있는지. */
+    public boolean canKeepRange(LocationQuery previous) {
+        if (!previous.location().type().hasRadius() || previous.range().travelMode() == TravelMode.OTHER) return false;
+        try {
+            ranges.resolve(previous.range());
+            return true;
+        } catch (LocationSearchStoppedException invalidRange) {
+            return false;
+        }
+    }
+
     private LocationSearchResponse find(
             LocationQuery query,
             LocationSearchRequest request

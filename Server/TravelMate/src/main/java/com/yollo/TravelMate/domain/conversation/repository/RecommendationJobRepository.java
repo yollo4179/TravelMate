@@ -2,11 +2,15 @@ package com.yollo.TravelMate.domain.conversation.repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.domain.conversation.data.RecommendationJobResponse;
+import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
+import com.yollo.TravelMate.domain.place.location.LocationQuery;
 import com.yollo.TravelMate.domain.plan.data.response.PlanningResponse.JobStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -47,6 +51,42 @@ public class RecommendationJobRepository {
                 jobId,
                 userUid
         ).stream().findFirst();
+    }
+
+    /** 말을 나눠 담은 조건을 남긴다. 다음 말이 이어지는 말일 때 쓴다. */
+    public void remember(
+            UUID jobId,
+            LocationQuery wanted
+    ) {
+        jdbc.update(
+                "UPDATE recommendation_jobs SET request_payload = jsonb_set(request_payload, '{wanted}', ?::jsonb) WHERE job_id = ?",
+                mapper.valueToTree(wanted).toString(),
+                jobId
+        );
+    }
+
+    public Optional<SearchMemory> findMemory(
+            UUID jobId,
+            String userUid
+    ) {
+        return jdbc.query(
+                "SELECT request_payload FROM recommendation_jobs WHERE job_id = ? AND user_uid = ?",
+                (row, index) -> memory(readTree(row.getString("request_payload"))),
+                jobId,
+                userUid
+        ).stream().findFirst();
+    }
+
+    private SearchMemory memory(JsonNode payload) {
+        JsonNode excluded = payload.path("searchContext").path("excludePlaceIds");
+        return new SearchMemory(
+                payload.path("message").asText(),
+                payload.path("query").asText(),
+                excluded.isArray() ? mapper.convertValue(excluded, new TypeReference<List<Long>>() {}) : List.of(),
+                mapper.convertValue(payload.get("selectedPlaceId"), Long.class),
+                mapper.convertValue(payload.get("kakaoPlaceId"), String.class),
+                mapper.convertValue(payload.get("wanted"), LocationQuery.class)
+        );
     }
 
     public void update(
