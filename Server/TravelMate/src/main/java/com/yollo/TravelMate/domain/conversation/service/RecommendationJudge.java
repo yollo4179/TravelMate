@@ -1,8 +1,8 @@
 package com.yollo.TravelMate.domain.conversation.service;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.StreamSupport;
@@ -63,15 +63,17 @@ public class RecommendationJudge {
     public List<JudgedPlace> execute(
             ConversationRequest request,
             String query,
+            AppliedConditions applied,
             RecommendationEvidence evidence
     ) {
         // 근거 문장이 하나도 없으면 물어볼 것이 없다.
         if (evidence.isEmpty()) return evidence.places().stream().map(place -> new JudgedPlace(place, List.of(), List.of())).toList();
         var input = mapper.createObjectNode().put("message", request.message()).put("searchQuery", query);
+        if (!applied.labels().isEmpty()) input.set("appliedByServer", mapper.valueToTree(applied.labels()));
         var places = input.putArray("places");
         evidence.places().stream().filter(place -> !place.sentences().isEmpty()).forEach(place -> places.add(view(place)));
         return judged(lili.answer(LiliTurns.Stage.JUDGMENT, LiliPrompts.Prompt.JUDGMENT, request, input,
-                LiliTurnContract.JUDGMENT_NAME, LiliTurnContract.judgmentSchema()), evidence);
+                LiliTurnContract.JUDGMENT_NAME, LiliTurnContract.judgmentSchema()), applied, evidence);
     }
 
     /** 맞지 않는 조건이 하나라도 있으면 빼고, 원래 순위대로 최대 3곳. 모자라도 채우지 않는다. */
@@ -81,10 +83,12 @@ public class RecommendationJudge {
 
     static List<JudgedPlace> judged(
             JsonNode answer,
+            AppliedConditions applied,
             RecommendationEvidence evidence
     ) {
-        List<String> conditions = new ArrayList<>();
-        answer.path("conditions").forEach(condition -> conditions.add(condition.asText().strip()));
+        // 거리와 지역은 코드가 이미 확인했다. LLM이 조건으로 적었어도 그 판정은 쓰지 않는다. 판정은 순번으로 찾으므로 자리는 남긴다.
+        List<Optional<String>> conditions = StreamSupport.stream(answer.path("conditions").spliterator(), false)
+                .map(condition -> applied.withoutApplied(condition.asText().strip())).toList();
         // 같은 장소를 두 번 답하면 어느 쪽이 맞는지 알 수 없어 둘 다 버린다.
         Map<Long, List<JsonNode>> answers = StreamSupport.stream(answer.path("places").spliterator(), false)
                 .collect(Collectors.groupingBy(place -> place.path("placeId").asLong()));
@@ -94,7 +98,8 @@ public class RecommendationJudge {
             return new JudgedPlace(
                     place,
                     IntStream.range(0, conditions.size())
-                            .mapToObj(index -> condition(conditions.get(index), index + 1, place, only, evidence)).toList(),
+                            .mapToObj(index -> conditions.get(index).map(text -> condition(text, index + 1, place, only, evidence)))
+                            .flatMap(Optional::stream).toList(),
                     only == null ? List.of() : evidence.resolve(place.placeId(), ids(only.path("inconvenience"))).orElse(List.of())
             );
         }).toList();

@@ -35,6 +35,7 @@ public record LocationSearchResponse(
     ) {}
 
     public record PlaceChoice(
+            long placeId,
             String name,
             String city
     ) {}

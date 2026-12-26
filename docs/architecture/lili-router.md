@@ -12,7 +12,11 @@ flowchart TD
     EXCL -->|목록 없음·범위 밖| ASK[LiLi 후속 대사로 되묻기]
     ROUTER -->|GENERATE_PLAN| PLAN[generate_plan 서버 실행 → PLANNING_JOB]
     ROUTER -->|GET_PLANNING_JOB| LOOKUP[서버가 메시지에서 job_id 추출 → get_planning_job]
-    RJOB --> RETR[LiLi 검색어로 검색 1회]
+    RJOB --> LOC[location_query_v1: 말한 기준 위치와 범위]
+    LOC -->|위치를 말하지 않음| RETR[LiLi 검색어로 검색 1회]
+    LOC -->|위치를 말함| NEAR[LocationSearchService: 원이나 구 안에서 검색 1회]
+    LOC -->|위치가 필요함·이름이 여러 곳 등| GUIDE[고정 대사 + location 안내, LLM 없음]
+    NEAR --> JUDGE
     RETR --> JUDGE[recommendation_judgment_v1: 상위 5곳을 조건마다 판정]
     JUDGE --> PICK[서버: 불충족 장소를 빼고 최대 3곳]
     PICK --> REC[recommendation_explanation_v2: 사실 문장 + 대화 한 문장]
@@ -50,7 +54,12 @@ flowchart TD
   - 사실 문장은 `placeNotes[{placeId, lines[{kind, text, citations}]}]`에, 대화는 `dialogue` 한 컷 한 문장에 둔다(`RecommendationExplainer`). 인용문은 서버가 번호로 원문에서 꺼낸다.
   - "확인하지 못했어요"는 서버가 쓴다. LLM이 엇갈림이나 불편을 빠뜨리면 서버가 원문으로 채운다.
   - 먼저 보여 주는 카드(`preview`)는 판정을 통과한 장소다.
+  - 추천한 장소 가운데 확인하지 못한 조건이 하나라도 있으면 대화 문장은 고정 대사(`PARTLY_CONFIRMED`)를 쓴다. 지역이나 장소 이름이 든 대화 문장도 고정 대사로 바꾼다.
+  - 거리와 지역은 LLM이 판정하지 않는다(`AppliedConditions`). 판정에는 사용자의 원래 말을 넣고, 코드가 확인한 내용을 `appliedByServer`로 표시한다. LLM이 그래도 조건으로 적으면 서버가 그 판정을 버린다.
   - 판정을 받지 못하면 검색 결과 상위 3곳을 고정 대사와 함께 보여 주고, 맞다는 말은 하지 않는다.
+- 말로 한 위치는 `RecommendationSearch`가 처리한다. 앱은 `location {current, selectedPlaceId, radiusMeters}`를 이번 요청 본문에만 담고, 응답의 `location {status, applied, choices, widerRadiusMeters}`를 보고 이어서 묻는다.
+  - 서버는 범위를 스스로 넓히지 않는다. 넓히면 장소가 늘 때만 `widerRadiusMeters`를 주고, 사용자가 고르면 앱이 `radiusMeters`로 다시 보낸다.
+  - 현재 좌표는 검색 서버(gRPC)까지만 간다. 로그, 실행 기록, DB, LLM 입력, 외부 URL에는 넣지 않는다(`CurrentLocationPrivacyTest`). 그래서 현재 위치에서 잰 거리는 저장하지 않고 앱이 계산하며, Kafka 전송 방식에서는 현재 위치 검색을 거절한다.
 - 일정 초안 대사는 `dialogue: [{text, emotion}]` 컷 2~4개, 컷당 1~2문장이다. 장소·일정 정보는 카드(`items`/`data`)에 두고 대사에 나열하지 않는다.
 - 계획 초안은 `plans.character_dialogue`(JSONB)에 컷을 저장한다. 응답의 `message`/`emotion`은 첫 컷이다.
 
@@ -60,7 +69,7 @@ flowchart TD
   설정 키: `travelmate.conversation.modules.routing` (`CONVERSATION_ROUTING_MODULE`, 평가 `EVAL_CONVERSATION_ROUTING_MODULE`).
 - 분기 처리는 `LiliBranchHandler` 구현(`LiliReplyHandler`, `LiliSearchHandler`, `LiliPlanHandler`, `LiliJobHandler`) 중 `supports(branch)`가 맞는 하나다.
 - 추천 작업은 `POST` 대화 턴 안에서 접수되고 `GET /api/v1/recommendation-jobs/{jobId}`로 결과를 받는다. 같은 사용자·멱등 키는 한 작업으로 합쳐진다.
-- 예산 원장은 대화 턴과 같은 case·input hash·request를 이어받고, 배경 작업은 단계별 상한(`maxPlanGenerationCalls`, `maxRecommendationGenerationCalls`)을 따로 둔다. 추천 한 번은 2회를 쓴다.
+- 예산 원장은 대화 턴과 같은 case·input hash·request를 이어받고, 배경 작업은 단계별 상한(`maxPlanGenerationCalls`, `maxRecommendationGenerationCalls`)을 따로 둔다. 추천 한 번은 위치 분석 1회, 판정과 설명 2회를 쓴다.
 
 ## 평가
 

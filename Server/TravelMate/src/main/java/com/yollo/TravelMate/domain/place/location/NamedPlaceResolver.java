@@ -34,9 +34,12 @@ class NamedPlaceResolver implements AnchorResolver {
                 ? matches
                 : matches.stream().filter(place -> LegalDistrict.shortDistrictName(location.city()).equals(place.city())).toList();
         if (inCity.size() == 1) return SearchAnchor.of(LocationType.NAMED_PLACE, inCity.get(0));
+        // 같은 이름 가운데 사용자가 앱에서 고른 곳이 있으면 그곳이다.
+        var chosen = matches.stream().filter(place -> Long.valueOf(place.id()).equals(request.selectedPlaceId())).findFirst();
+        if (chosen.isPresent()) return SearchAnchor.of(LocationType.NAMED_PLACE, chosen.get());
         throw new LocationSearchStoppedException(
                 LocationSearchStatus.AMBIGUOUS_PLACE,
-                matches.stream().map(place -> new PlaceChoice(place.name(), place.city())).toList()
+                matches.stream().map(place -> new PlaceChoice(place.id(), place.name(), place.city())).toList()
         );
     }
 }

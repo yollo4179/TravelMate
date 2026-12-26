@@ -10,6 +10,11 @@ import com.yollo.TravelMate.ai.llm.base.LlmClient;
 import com.yollo.TravelMate.ai.llm.base.LlmMessage;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
 import com.yollo.TravelMate.ai.llm.base.StructuredOutput;
+import com.yollo.TravelMate.domain.conversation.pipeline.ConversationSearchPipeline;
+import com.yollo.TravelMate.domain.place.location.LocationQuery;
+import com.yollo.TravelMate.domain.place.location.LocationQueryParser;
+import com.yollo.TravelMate.domain.place.location.LocationSearchService;
+import com.yollo.TravelMate.domain.place.location.LocationType;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationIntent;
 import com.yollo.TravelMate.domain.conversation.data.DisplayedResult;
@@ -163,7 +168,12 @@ class RecommendationJobServiceTest {
             }
         }));
         var lili = new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper);
-        var service = new RecommendationJobService(jobs, evidence, new ConversationToolRegistry(List.of()),
+        var parser = mock(LocationQueryParser.class);
+        when(parser.execute(any())).thenReturn(new LocationQuery("왕실 가족이 살던 궁",
+                new LocationQuery.Location(LocationType.NONE, null, null), new LocationQuery.Range(null, null, null, null), List.of()));
+        var searches = new RecommendationSearch(parser, mock(LocationSearchService.class), evidence,
+                mock(PlaceConversationEvidence.class), mock(ConversationSearchPipeline.class), new ConversationToolRegistry(List.of()));
+        var service = new RecommendationJobService(jobs, searches,
                 new RecommendationAnswer(new RecommendationJudge(lili, mapper), new RecommendationExplainer(lili, mapper),
                         new ConversationAnswerRenderer(mapper), coverage, mapper), mapper);
         var queued = service.submit("owner", UUID.randomUUID(), request, QUERY);

@@ -54,7 +54,7 @@ public class PlaceConversationEvidence implements ConversationEvidenceStrategy {
                 .build());
     }
 
-    private String query(ConversationRequest request) {
+    String query(ConversationRequest request) {
         if (request.searchContext() == null || request.searchContext().themes().isEmpty()) return request.message();
         return PromptTemplates.render(themeHintTemplate, Map.of(
                 "message", request.message(),

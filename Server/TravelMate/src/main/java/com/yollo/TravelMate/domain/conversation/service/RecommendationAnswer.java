@@ -1,9 +1,11 @@
 package com.yollo.TravelMate.domain.conversation.service;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
 import org.springframework.stereotype.Component;
@@ -17,6 +19,7 @@ import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Citati
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ResultType;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Termination;
 import com.yollo.TravelMate.domain.conversation.data.DialogueCut;
+import com.yollo.TravelMate.domain.conversation.data.LocationGuide;
 import com.yollo.TravelMate.domain.conversation.data.PlaceNote;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.JudgedPlace;
@@ -42,12 +45,13 @@ public class RecommendationAnswer {
             ConversationRequest request,
             String query,
             ConversationEvidencePreparation.Prepared prepared,
+            AppliedConditions applied,
             Consumer<ConversationTool.Result> onSelected
     ) {
         boolean searched = prepared.result() != null && prepared.result().type() == ResultType.PLACES;
         List<JudgedPlace> judged;
         try {
-            judged = searched ? judge.execute(request, query, RecommendationEvidence.of(prepared.result())) : List.of();
+            judged = searched ? judge.execute(request, query, applied, RecommendationEvidence.of(prepared.result())) : List.of();
         } catch (Exception exception) {
             // 판정하지 못한 장소를 추천으로 내보내지 않도록 설명 없이 검색 결과만 상위 3곳까지 보여 준다.
             var unjudged = searched ? cards(prepared.result(), top(prepared.result())) : prepared.result();
@@ -62,13 +66,42 @@ public class RecommendationAnswer {
         onSelected.accept(selected);
         try {
             var explanation = explainer.execute(request, facts(request, query,
-                    new ConversationEvidencePreparation.Prepared(prepared.state(), prepared.source(), selected)), places);
+                    new ConversationEvidencePreparation.Prepared(prepared.state(), prepared.source(), selected)), places, coverage.current());
             return answer(selected, explanation.notes(), explanation.talk(), JUDGMENT_AND_EXPLANATION);
         } catch (Exception exception) {
             // 판정은 끝났으므로 LiLi의 말 없이도 원문 인용으로 이유와 주의를 알린다.
             return renderer.liliFallback(selected, LiliTurns.termination(exception), JUDGMENT_AND_EXPLANATION, List.of())
                     .toBuilder().placeNotes(RecommendationExplainer.quotedNotes(places)).build();
         }
+    }
+
+    /** 위치로 찾은 결과에 적용한 기준을 붙인다. 장소가 부족하면 넓힐지 묻고, 넓히는 것은 사용자에게 맡긴다. */
+    public ConversationResponse located(
+            ConversationResponse answered,
+            LocationGuide guide
+    ) {
+        var response = answered.toBuilder().location(guide);
+        if (guide.widerRadiusMeters() == null) return response.build();
+        return response.dialogue(Stream.concat(
+                answered.dialogue().stream(),
+                Stream.of(widen(LiliFixedLines.Line.FEW_RESULTS_WIDEN, guide))
+        ).toList()).build();
+    }
+
+    /** 위치 때문에 찾지 못했거나 범위 안에 장소가 없을 때. LLM을 부르지 않는다. */
+    public ConversationResponse withoutPlaces(LocationGuide guide) {
+        var cut = guide.widerRadiusMeters() == null
+                ? LiliFixedLines.line(guide.status())
+                : widen(LiliFixedLines.Line.NO_RESULTS_WIDEN, guide);
+        return renderer.dialogue(null, ConversationIntent.RECOMMENDATION, List.of(), List.of(cut), List.of(),
+                Termination.COMPLETED, 0, List.of()).toBuilder().location(guide).build();
+    }
+
+    private static DialogueCut widen(
+            LiliFixedLines.Line line,
+            LocationGuide guide
+    ) {
+        return LiliFixedLines.filled(line, Map.of("range", guide.range(), "wider", guide.widerRange()));
     }
 
     private ConversationResponse answer(

@@ -28,6 +28,9 @@ import com.yollo.TravelMate.domain.conversation.tool.ToolSchemas;
 public class LocationQueryParser {
 
     private static final Logger log = LoggerFactory.getLogger(LocationQueryParser.class);
+    /** 특징을 말하지 않았을 때 쓰라고 프롬프트에 정한 말. 둘을 함께 바꿔야 한다. */
+    public static final String NO_FEATURE = "가볼 만한 곳";
+
     private static final String PROMPT = "classpath:conversation/prompts/v1-location-query-system.txt";
     private static final String SCHEMA_NAME = "location_query_v1";
     private static final int MAX_ATTEMPTS = 2;

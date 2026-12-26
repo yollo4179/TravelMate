@@ -14,7 +14,6 @@ import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Result
 import com.yollo.TravelMate.domain.conversation.data.RecommendationJobResponse;
 import com.yollo.TravelMate.domain.conversation.repository.RecommendationJobRepository;
 import com.yollo.TravelMate.domain.conversation.tool.ConversationTool;
-import com.yollo.TravelMate.domain.conversation.tool.ConversationToolRegistry;
 import com.yollo.TravelMate.domain.plan.data.response.PlanningResponse.JobStatus;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -30,8 +29,7 @@ public class RecommendationJobService {
     private static final int WORKERS = 2;
     private static final int QUEUE_CAPACITY = 10;
     private final RecommendationJobRepository jobs;
-    private final ConversationEvidencePreparation evidence;
-    private final ConversationToolRegistry registry;
+    private final RecommendationSearch searches;
     private final RecommendationAnswer answers;
     private final ObjectMapper mapper;
     private final ExecutorService executor = new ThreadPoolExecutor(
@@ -93,21 +91,44 @@ public class RecommendationJobService {
         try {
             jobs.update(jobId, JobStatus.RUNNING, null, null);
             long started = System.nanoTime();
-            var prepared = evidence.prepare(userUid, turnKey, request.withMessage(query), registry);
+            var found = searches.execute(userUid, turnKey, request, query);
+            var prepared = found.prepared();
             var event = mapper.createObjectNode().put("state", prepared.state().name()).put("query", query)
                     .put("sourceTool", prepared.source() == null ? null : prepared.source().wireName())
                     .put("queuedMs", (started - submitted) / 1_000_000.0)
                     .put("durationMs", elapsed(started));
+            if (found.location() != null) {
+                var applied = found.location().applied();
+                event.put("locationStatus", found.location().status().name())
+                        .put("locationType", applied == null ? null : applied.type().name())
+                        .put("radiusMeters", applied == null ? null : applied.radiusMeters());
+            }
             if (prepared.result() != null) {
                 event.set("modelData", prepared.result().modelData());
                 event.set("publicData", prepared.result().publicData());
             }
             ObservationContext.record(ObservationContext.Event.EVIDENCE_PREPARATION, event);
-            var response = answers.execute(request, query, prepared, selected -> preview(jobId, selected));
-            jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(response), null);
+            jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answer(jobId, request, query, found)), null);
         } catch (Exception exception) {
             jobs.update(jobId, JobStatus.FAILED, null, "추천 결과를 만들지 못했습니다.");
         }
+    }
+
+    private ConversationResponse answer(
+            UUID jobId,
+            ConversationRequest request,
+            String query,
+            RecommendationSearch.Found found
+    ) {
+        if (found.location() != null && !found.location().hasPlaces()) return answers.withoutPlaces(found.location());
+        var response = answers.execute(
+                request,
+                query,
+                found.prepared(),
+                AppliedConditions.of(request.searchContext(), found.location()),
+                selected -> preview(jobId, selected)
+        );
+        return found.location() == null ? response : answers.located(response, found.location());
     }
 
     // 판정을 통과한 장소는 정해졌고 설명은 말만 더하므로, 카드는 설명을 기다리지 않는다.

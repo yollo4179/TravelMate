@@ -28,6 +28,7 @@ import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Termin
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationGenerationPipeline;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.conversation.tool.ConversationTool;
+import com.yollo.TravelMate.domain.place.data.internal.Sido;
 import com.yollo.TravelMate.domain.place.data.result.PlaceCoverage;
 import com.yollo.TravelMate.domain.place.data.result.SearchEvidenceChunk;
 import com.yollo.TravelMate.domain.place.service.PlaceCoverageService;
@@ -68,14 +69,14 @@ class RecommendationAnswerTest {
             RecommendationJudge.Verdict expected
     ) throws Exception {
         var answer = judgment(place(1, supports, opposes, answered), place(2, "3", null, "MET"));
-        var judged = RecommendationJudge.judged(mapper.readTree(answer), RecommendationEvidence.of(found(2)));
+        var judged = RecommendationJudge.judged(mapper.readTree(answer), AppliedConditions.NONE, RecommendationEvidence.of(found(2)));
         assertThat(judged.get(0).conditions().get(0).verdict()).isEqualTo(expected);
     }
 
     @Test
     void anUnknownPlaceOrAPlaceAnsweredTwiceIsNotTrusted() throws Exception {
         var answer = judgment(place(77, "1", null, "MET"), place(1, "1", null, "MET"), place(1, null, "2", "UNMET"));
-        var judged = RecommendationJudge.judged(mapper.readTree(answer), RecommendationEvidence.of(found(2)));
+        var judged = RecommendationJudge.judged(mapper.readTree(answer), AppliedConditions.NONE, RecommendationEvidence.of(found(2)));
         assertThat(judged).extracting(entry -> entry.place().placeId()).containsExactly(1L, 2L);
         assertThat(judged).allMatch(entry -> entry.has(RecommendationJudge.Verdict.NO_EVIDENCE));
     }
@@ -162,6 +163,32 @@ class RecommendationAnswerTest {
     }
 
     @Test
+    void aFixedLineIsUsedWhenAnyRecommendedPlaceIsUnverified() {
+        var response = run(2,
+                judgment(place(1, "1", null, "MET"), place(2, null, null, "NO_EVIDENCE")),
+                explanation("{\"placeId\":1,\"kind\":\"REASON\",\"evidenceIds\":[1],\"text\":\"조용해요.\"}"));
+        assertThat(response.message()).isEqualTo(LiliFixedLines.line(LiliFixedLines.Line.PARTLY_CONFIRMED).text());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"부산은 없어서 다른 데로 골랐어!", "종로 쪽으로 골라 봤어!", "중구에서 찾아봤어!"})
+    void theTalkDoesNotNameAnArea(String talk) {
+        when(coverage.current()).thenReturn(new PlaceCoverage(List.of(Sido.SEOUL), List.of("관광지"),
+                Map.of(Sido.SEOUL, List.of("종로", "중"))));
+        var met = judgment(place(1, "1", null, "MET"));
+        var response = run(1, met, "{\"facts\":[],\"talk\":{\"text\":\"" + talk + "\",\"emotion\":\"HAPPY\"}}");
+        assertThat(response.message()).isEqualTo(LiliFixedLines.line(LiliFixedLines.Line.RECOMMENDATION_READY).text());
+    }
+
+    @Test
+    void aOneLetterDistrictDoesNotMatchOrdinaryWords() {
+        when(coverage.current()).thenReturn(new PlaceCoverage(List.of(Sido.SEOUL), List.of("관광지"), Map.of(Sido.SEOUL, List.of("중"))));
+        var response = run(1, judgment(place(1, "1", null, "MET")),
+                "{\"facts\":[],\"talk\":{\"text\":\"이 중에 골라 볼래?\",\"emotion\":\"HAPPY\"}}");
+        assertThat(response.message()).isEqualTo("이 중에 골라 볼래?");
+    }
+
+    @Test
     void aBrokenJudgmentShowsAtMostThreeCardsWithoutAnyClaim() {
         var response = run(5, "{\"conditions\":[]}");
         assertThat(placeIds(response)).containsExactly(1L, 2L, 3L);
@@ -177,7 +204,42 @@ class RecommendationAnswerTest {
         assertThat(lines(response, 1)).containsExactly("CAUTION 이 조건은 이야기가 엇갈려요: 조용함. 반대되는 말은 “장소2 다녀온 글이다.”");
     }
 
+    // LLM이 거리를 조건으로 적고 틀렸다고 답해도, 코드가 확인한 거리 때문에 장소가 빠지거나 확인 못 했다고 나오면 안 된다.
+    @Test
+    void distanceAndAreaCheckedByTheCodeAreNeverJudged() {
+        var applied = new AppliedConditions(List.of("창경궁에서 1km 안"), List.of("창경궁"));
+        String judged = """
+                {"conditions":["창경궁에서 1km 안","걷기 좋음"],"places":[
+                 {"placeId":1,"judgments":[{"condition":1,"supports":[],"opposes":[2],"verdict":"UNMET"},
+                                           {"condition":2,"supports":[1],"opposes":[],"verdict":"MET"}],"inconvenience":[]},
+                 {"placeId":2,"judgments":[{"condition":1,"supports":[],"opposes":[],"verdict":"NO_EVIDENCE"},
+                                           {"condition":2,"supports":[],"opposes":[],"verdict":"NO_EVIDENCE"}],"inconvenience":[]}]}""";
+        var response = run(applied, 2, judged, explanation(""));
+
+        assertThat(sent.get(0)).contains("\"appliedByServer\":[\"창경궁에서 1km 안\"]");
+        assertThat(placeIds(response)).containsExactly(1L, 2L);
+        assertThat(lines(response, 0)).containsExactly("REASON 장소 설명에 이렇게 나와 있어요: “장소1 소개 문장이다.”");
+        assertThat(lines(response, 1)).containsExactly("UNVERIFIED 확인하지 못했어요: 걷기 좋음");
+    }
+
+    @Test
+    void aRequestWithOnlyALocationHasNothingLeftUnverified() {
+        var applied = new AppliedConditions(List.of("창경궁에서 1km 안"), List.of("창경궁"));
+        String judged = """
+                {"conditions":["창경궁 근처"],"places":[
+                 {"placeId":1,"judgments":[{"condition":1,"supports":[],"opposes":[],"verdict":"NO_EVIDENCE"}],"inconvenience":[]}]}""";
+        assertThat(lines(run(applied, 1, judged, explanation("")), 0)).isEmpty();
+    }
+
     private ConversationResponse run(
+            int places,
+            String... answers
+    ) {
+        return run(AppliedConditions.NONE, places, answers);
+    }
+
+    private ConversationResponse run(
+            AppliedConditions applied,
             int places,
             String... answers
     ) {
@@ -196,6 +258,7 @@ class RecommendationAnswerTest {
                 "조용한 곳",
                 new ConversationEvidencePreparation.Prepared(ConversationEvidencePreparation.State.READY,
                         ConversationTool.Name.SEARCH_PLACES, found(places)),
+                applied,
                 shownFirst::add
         );
     }

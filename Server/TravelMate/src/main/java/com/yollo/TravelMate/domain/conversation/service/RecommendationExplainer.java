@@ -27,6 +27,7 @@ import com.yollo.TravelMate.domain.conversation.pipeline.LiliPrompts;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationEvidence.Sentence;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.JudgedPlace;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.Verdict;
+import com.yollo.TravelMate.domain.place.data.result.PlaceCoverage;
 
 import lombok.RequiredArgsConstructor;
 
@@ -62,7 +63,8 @@ public class RecommendationExplainer {
     public Explanation execute(
             ConversationRequest request,
             ObjectNode facts,
-            List<JudgedPlace> places
+            List<JudgedPlace> places,
+            PlaceCoverage coverage
     ) {
         var input = mapper.createObjectNode().put("message", request.message());
         input.setAll(facts);
@@ -73,7 +75,7 @@ public class RecommendationExplainer {
         var written = StreamSupport.stream(answer.path("facts").spliterator(), false).toList();
         return new Explanation(
                 places.stream().map(place -> note(place, written)).toList(),
-                talk(answer.path("talk"), places)
+                talk(answer.path("talk"), places, coverage)
         );
     }
 
@@ -143,20 +145,27 @@ public class RecommendationExplainer {
     private static Stream<Line> unverified(JudgedPlace place) {
         String conditions = place.conditions().stream().filter(condition -> condition.verdict() == Verdict.NO_EVIDENCE)
                 .map(RecommendationJudge.Condition::text).collect(Collectors.joining(", "));
-        // 근거 문장이 없는 장소는 조건을 나누지 못했을 수도 있다. 그래도 확인하지 못했다고 알린다.
-        if (place.conditions().isEmpty()) return Stream.of(new Line(Kind.UNVERIFIED, "말한 조건에 맞는지는 확인하지 못했어요.", List.of()));
+        // 근거 문장이 없는 장소는 판정하지 않아 조건이 없다. 문장이 있는데 조건이 없으면 말한 것이 거리와 지역뿐이라 모두 확인한 것이다.
+        if (place.conditions().isEmpty() && place.place().sentences().isEmpty()) return Stream.of(new Line(Kind.UNVERIFIED, "말한 조건에 맞는지는 확인하지 못했어요.", List.of()));
         return conditions.isEmpty() ? Stream.empty() : Stream.of(new Line(Kind.UNVERIFIED, "확인하지 못했어요: " + conditions, List.of()));
     }
 
-    /** 대사는 한 문장까지다. 장소 이름이 들어가면 장소 이야기를 한 것으로 보고 정해진 대사로 바꾼다. */
+    /**
+     * 대사는 한 문장까지다. 장소나 지역 이름이 들어가면 장소 이야기를 한 것으로 보고 정해진 대사로 바꾼다.
+     * 확인하지 못한 조건이 하나라도 있으면 다 맞는 것처럼 들릴 수 있어 LLM의 대사를 쓰지 않는다.
+     */
     private static DialogueCut talk(
             JsonNode talk,
-            List<JudgedPlace> places
+            List<JudgedPlace> places,
+            PlaceCoverage coverage
     ) {
+        if (places.stream().anyMatch(place -> unverified(place).findAny().isPresent())) {
+            return LiliFixedLines.line(LiliFixedLines.Line.PARTLY_CONFIRMED);
+        }
         String sentence = RecommendationEvidence.split(talk.path("text").asText()).stream().findFirst().orElse("");
         boolean namesPlace = places.stream().map(place -> NAME_QUALIFIER.matcher(place.place().name()).replaceAll("").strip())
                 .anyMatch(sentence::contains);
-        if (sentence.isBlank() || namesPlace) return LiliFixedLines.line(LiliFixedLines.Line.RECOMMENDATION_READY);
+        if (sentence.isBlank() || namesPlace || coverage.mentionsArea(sentence)) return LiliFixedLines.line(LiliFixedLines.Line.RECOMMENDATION_READY);
         return new DialogueCut(sentence, CharacterEmotion.valueOf(talk.path("emotion").asText()));
     }
 

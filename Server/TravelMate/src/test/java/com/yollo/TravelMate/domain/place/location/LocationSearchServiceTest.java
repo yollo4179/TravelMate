@@ -92,12 +92,46 @@ class LocationSearchServiceTest {
         LocationSearchResponse ambiguous = service.execute(request(null, null));
 
         assertThat(ambiguous.status()).isEqualTo(LocationSearchStatus.AMBIGUOUS_PLACE);
-        assertThat(ambiguous.ambiguousPlaces()).containsExactly(new PlaceChoice("시험궁", "종로"), new PlaceChoice("시험궁", "강북"));
+        assertThat(ambiguous.ambiguousPlaces()).containsExactly(new PlaceChoice(7, "시험궁", "종로"), new PlaceChoice(8, "시험궁", "강북"));
         verifyNoInteractions(searchClient);
 
         spoken("NAMED_PLACE", "시험궁", "강북구", null, null, null, null);
         service.execute(request(null, null));
         assertThat(searchedCenter()).isEqualTo(new PlanContext.Coordinate(37.6, 127.0));
+    }
+
+    @Test
+    void 같은_이름_가운데_앱에서_고른_곳이_기준이_된다() {
+        when(places.findByName("시험궁")).thenReturn(List.of(PALACE, new AnchorPlace(8, "시험궁", "강북", 37.6, 127.0)));
+        spoken("NAMED_PLACE", "시험궁", null, null, null, null, null);
+
+        assertThat(service.execute(request(null, 99L)).status()).isEqualTo(LocationSearchStatus.AMBIGUOUS_PLACE);
+        service.execute(request(null, 8L));
+        assertThat(searchedCenter()).isEqualTo(new PlanContext.Coordinate(37.6, 127.0));
+    }
+
+    @Test
+    void 사용자가_고른_넓은_반경과_앱의_필터를_말한_범위에_적용한다() {
+        spoken("CURRENT_LOCATION", null, null, null, 10, "WALK", null);
+
+        LocationSearchResponse response = service.execute(LocationSearchRequest.builder()
+                .message("시험 질문").region(REGION).city("종로").category("관광지").excludePlaceIds(List.of(5L))
+                .currentLocation(HERE).radiusMeters(2000).resultCount(5).build());
+
+        verify(searchClient).search(anyString(), eq(REGION), eq("종로"), eq("관광지"), eq(5), any(), any(), eq(List.of(5L)));
+        assertThat(response.appliedLocation().radiusMeters()).isEqualTo(2000);
+        assertThat(response.appliedLocation().walkMinutes()).isNull();
+    }
+
+    @Test
+    void 현재_위치에서는_좌표를_URL로_받는_길찾기를_부르지_않는다() {
+        returned(100, 600);
+        spoken("CURRENT_LOCATION", null, null, null, 10, "WALK", null);
+
+        LocationSearchResponse response = service.execute(request(HERE, null));
+
+        verifyNoInteractions(walkTimes);
+        assertThat(response.results()).extracting(LocationSearchResponse.Item::distanceMeters).containsExactly(100);
     }
 
     @Test
@@ -146,9 +180,10 @@ class LocationSearchServiceTest {
         returned(100, 200, 300, 400, 500);
         when(walkTimes.fetchMinutes(any(), any())).thenReturn(
                 OptionalInt.of(5), OptionalInt.of(11), OptionalInt.empty(), OptionalInt.of(10), OptionalInt.of(9));
-        spoken("CURRENT_LOCATION", null, null, null, 10, "WALK", null);
+        when(places.findById(7)).thenReturn(Optional.of(new AnchorPlace(7, "시험궁", "종로", HERE.latitude(), HERE.longitude())));
+        spoken("SELECTED_PLACE", null, null, null, 10, "WALK", null);
 
-        LocationSearchResponse response = service.execute(request(HERE, null));
+        LocationSearchResponse response = service.execute(request(null, 7L));
 
         assertThat(response.appliedLocation().radiusMeters()).isEqualTo(670);
         assertThat(response.results()).extracting(LocationSearchResponse.Item::distanceMeters).containsExactly(100, 400, 500);
@@ -159,9 +194,10 @@ class LocationSearchServiceTest {
     void 길찾기는_다섯_번까지만_부르고_실패하면_추정값을_쓴다() {
         returned(600, 610, 620, 630, 640, 650, 100, 200);
         when(walkTimes.fetchMinutes(any(), any())).thenThrow(new IllegalStateException("길찾기 장애"));
-        spoken("CURRENT_LOCATION", null, null, null, 10, "WALK", null);
+        when(places.findById(7)).thenReturn(Optional.of(new AnchorPlace(7, "시험궁", "종로", HERE.latitude(), HERE.longitude())));
+        spoken("SELECTED_PLACE", null, null, null, 10, "WALK", null);
 
-        LocationSearchResponse response = service.execute(request(HERE, null));
+        LocationSearchResponse response = service.execute(request(null, 7L));
 
         verify(walkTimes, times(5)).fetchMinutes(any(), any());
         assertThat(response.results()).extracting(LocationSearchResponse.Item::distanceMeters).containsExactly(100, 200);

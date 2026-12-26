@@ -33,7 +33,6 @@ import lombok.RequiredArgsConstructor;
 public class LocationSearchService {
 
     private static final Logger log = LoggerFactory.getLogger(LocationSearchService.class);
-    private static final int RESULT_COUNT = 3;
     /** 도보 시간을 넘긴 장소 대신 다음 순위를 봐야 하므로 검색 서버의 후보를 모두 받는다. */
     private static final int WALK_CANDIDATE_COUNT = 30;
     private static final int MAX_ROUTE_CALLS = 5;
@@ -71,10 +70,11 @@ public class LocationSearchService {
             throw new LocationSearchStoppedException(LocationSearchStatus.UNSUPPORTED_TRAVEL_MODE);
         }
         SearchAnchor anchor = anchor(query.location(), request);
-        SearchRange range = anchor.center() == null ? null : ranges.resolve(query.range());
-        List<Long> excluded = excludedIds(query, anchor);
-        List<String> districtCodes = districtCodes(request.region(), anchor.city());
-        List<Item> results = results(query.semanticQuery(), request.region(), anchor, range, excluded);
+        SearchRange range = anchor.center() == null ? null : ranges.resolve(range(query, request));
+        List<Long> excluded = excludedIds(query, request, anchor);
+        String city = anchor.city() == null ? request.city() : anchor.city();
+        List<String> districtCodes = districtCodes(request.region(), city);
+        List<Item> results = results(query.semanticQuery(), request, city, anchor, range, excluded);
         long candidateCount = places.countCandidates(
                 anchor.center(),
                 range == null ? 0 : range.countedMeters(),
@@ -93,8 +93,17 @@ public class LocationSearchService {
                 candidateCount,
                 results,
                 List.of(),
-                range == null || results.size() >= RESULT_COUNT ? null : expansion(anchor, range, districtCodes, excluded)
+                range == null || results.size() >= LocationSearchRequest.ENOUGH_RESULTS ? null : expansion(anchor, range, districtCodes, excluded)
         );
+    }
+
+    private static LocationQuery.Range range(
+            LocationQuery query,
+            LocationSearchRequest request
+    ) {
+        return request.radiusMeters() == null
+                ? query.range()
+                : new LocationQuery.Range(request.radiusMeters(), null, query.range().travelMode(), null);
     }
 
     private SearchAnchor anchor(
@@ -118,20 +127,22 @@ public class LocationSearchService {
         return codes;
     }
 
-    /** 기준 장소 자신과, 빼 달라고 한 이름의 장소. 같은 이름이 여럿이면 모두 뺀다. */
+    /** 기준 장소 자신과, 앱에서 이미 뺀 장소와, 빼 달라고 한 이름의 장소. 같은 이름이 여럿이면 모두 뺀다. */
     private List<Long> excludedIds(
             LocationQuery query,
+            LocationSearchRequest request,
             SearchAnchor anchor
     ) {
         return Stream.concat(
-                Stream.ofNullable(anchor.placeId()),
+                Stream.concat(Stream.ofNullable(anchor.placeId()), request.excludePlaceIds().stream()),
                 query.excludePlaceNames().stream().flatMap(name -> places.findByName(name).stream()).map(AnchorPlace::id)
         ).distinct().toList();
     }
 
     private List<Item> results(
             String semanticQuery,
-            String region,
+            LocationSearchRequest request,
+            String city,
             SearchAnchor anchor,
             SearchRange range,
             List<Long> excluded
@@ -139,30 +150,34 @@ public class LocationSearchService {
         boolean limitedByWalk = range != null && range.walkMinutes() != null;
         List<PlaceSemanticSearchResult> ranked = searchClient.search(
                 semanticQuery,
-                region,
-                anchor.city(),
-                null,
-                limitedByWalk ? WALK_CANDIDATE_COUNT : RESULT_COUNT,
+                request.region(),
+                city,
+                request.category(),
+                limitedByWalk ? WALK_CANDIDATE_COUNT : request.resultCount(),
                 range == null ? null : circle(anchor.center(), range.radiusMeters()),
                 RankingMode.RERANKED,
                 excluded
         );
-        if (limitedByWalk) return withinWalk(ranked, anchor.center(), range.walkMinutes());
+        if (limitedByWalk) return withinWalk(ranked, anchor, range.walkMinutes(), request.resultCount());
         return ranked.stream().map(place -> item(place, anchor.center())).toList();
     }
 
     /** 순위대로 도보 시간을 확인해 넘으면 다음 장소로 넘어간다. 길찾기를 다섯 번 쓴 뒤에는 추정값으로 본다. */
     private List<Item> withinWalk(
             List<PlaceSemanticSearchResult> ranked,
-            GeoPoint center,
-            int maxMinutes
+            SearchAnchor anchor,
+            int maxMinutes,
+            int resultCount
     ) {
+        GeoPoint center = anchor.center();
+        // 카카오 길찾기는 좌표를 URL로만 받는다. 사용자의 현재 좌표는 URL에 싣지 않으므로 추정 시간으로 거른다.
+        int maxRouteCalls = anchor.type() == LocationType.CURRENT_LOCATION ? 0 : MAX_ROUTE_CALLS;
         List<Item> accepted = new ArrayList<>();
         int routeCalls = 0;
         for (PlaceSemanticSearchResult place : ranked) {
-            if (accepted.size() == RESULT_COUNT) break;
+            if (accepted.size() == resultCount) break;
             Item estimated = item(place, center);
-            OptionalInt minutes = routeCalls++ < MAX_ROUTE_CALLS
+            OptionalInt minutes = routeCalls++ < maxRouteCalls
                     ? routeMinutes(center, place, estimated.estimatedWalkMinutes())
                     : OptionalInt.of(estimated.estimatedWalkMinutes());
             if (minutes.isPresent() && minutes.getAsInt() <= maxMinutes) {

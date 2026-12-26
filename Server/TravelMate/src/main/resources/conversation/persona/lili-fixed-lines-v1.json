@@ -19,6 +19,10 @@
     "text": "골라 봤어! 어디가 제일 끌리는지 말해 줘.",
     "emotion": "GUIDING"
   },
+  "PARTLY_CONFIRMED": {
+    "text": "확인된 내용부터 보여 줄게.",
+    "emotion": "GUIDING"
+  },
   "NO_PLACE_MEETS_CONDITIONS": {
     "text": "으음, 찾아봤는데 말한 조건에 맞는 데가 안 보여… 조건을 조금 바꿔서 다시 볼까?",
     "emotion": "THINKING"
@@ -49,6 +53,38 @@
   },
   "OUTSIDE_PIN_RANGE_NEARBY": {
     "text": "앗, 지금 지도 반경 {radiusKm}km 안에는 {city} 쪽 장소가 하나도 안 잡혀. 반경을 넓히거나 반경 제한을 끄면 바로 찾아볼게!",
+    "emotion": "THINKING"
+  },
+  "NEED_LOCATION": {
+    "text": "지금 있는 곳을 알아야 찾을 수 있어. 위치를 써도 될까?",
+    "emotion": "GUIDING"
+  },
+  "AMBIGUOUS_PLACE": {
+    "text": "같은 이름이 여러 곳이야. 어디를 말한 거야?",
+    "emotion": "THINKING"
+  },
+  "PLACE_NOT_FOUND": {
+    "text": "그 장소는 내 자료에서 못 찾았어. 정확한 이름이나 가까운 구 이름으로 다시 말해 줄래?",
+    "emotion": "CONCERNED"
+  },
+  "NO_RESULTS": {
+    "text": "말한 범위 안에서는 찾은 곳이 없어. 다른 장소나 구 이름으로 다시 말해 줄래?",
+    "emotion": "CONCERNED"
+  },
+  "UNSUPPORTED_TRAVEL_MODE": {
+    "text": "아직 걸어가는 거리로만 찾을 수 있어. \"1km 안\"이나 \"걸어서 15분\"처럼 말해 줄래?",
+    "emotion": "GUIDING"
+  },
+  "INVALID_RANGE": {
+    "text": "그 범위로는 찾을 수 없어. 1m에서 20km 사이로 다시 말해 줄래?",
+    "emotion": "GUIDING"
+  },
+  "NO_RESULTS_WIDEN": {
+    "text": "{range} 안에서는 찾은 곳이 없어. {wider}로 넓힐까?",
+    "emotion": "THINKING"
+  },
+  "FEW_RESULTS_WIDEN": {
+    "text": "{range} 안에는 장소가 많지 않아. {wider}로 넓힐까?",
     "emotion": "THINKING"
   }
 }

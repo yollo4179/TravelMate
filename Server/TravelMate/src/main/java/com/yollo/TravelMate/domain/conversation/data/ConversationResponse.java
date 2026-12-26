@@ -23,7 +23,8 @@ public record ConversationResponse(
         List<JsonNode> items,
         List<DialogueCut> dialogue,
         List<String> choices,
-        List<PlaceNote> placeNotes
+        List<PlaceNote> placeNotes,
+        LocationGuide location
 ) {
     public ConversationResponse {
         emotion = emotion == null ? CharacterEmotion.NEUTRAL : emotion;
