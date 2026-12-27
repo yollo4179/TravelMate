@@ -1,21 +1,18 @@
-"""장소 소개 글의 문장을 "지금 정보"와 "옛이야기"로 나눠 시험 DB에 이름표만 저장한다. 원문은 고치지 않는다.
+"""장소 소개 글의 문장을 "지금 정보"와 "옛이야기"로 나눌 수 있는지 고정한 정답 60개로 잰다. DB는 읽기만 한다.
 
-사용법 (저장소 루트에서, 순서대로)
+사용법 (저장소 루트에서)
   python -X utf8 -m Evaluation.tracks.search.description_kinds.describe sample <뽑은 문장 파일>
   python -X utf8 -m Evaluation.tracks.search.description_kinds.describe measure <정답 파일> <결과 폴더>
-  python -X utf8 -m Evaluation.tracks.search.description_kinds.describe estimate
-  python -X utf8 -m Evaluation.tracks.search.description_kinds.describe divide <결과 폴더> [DB 이름]
-divide는 소개 글의 해시가 저장된 것과 다른 장소만 나눈다. measure와 divide는 유료이고 결과 폴더의 원장으로 비용을 막는다.
+measure는 유료이고 결과 폴더의 원장으로 비용을 막는다.
+2026-12-27에 60개 중 46개(76.7%)만 맞아 기준(90%)을 넘지 못했다. 그래서 전체를 나누거나 저장하는 코드는 두지 않는다.
 """
 import base64
-import hashlib
 import json
 import random
 import re
 import subprocess
 import sys
 import urllib.request
-from collections import Counter
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -50,10 +47,6 @@ class Place:
     place_id: int
     description: str
     ends: list[int]
-
-    @property
-    def sha256(self) -> str:
-        return hashlib.sha256(self.description.encode()).hexdigest()
 
     @property
     def segments(self) -> list[str]:
@@ -167,43 +160,9 @@ def measure(path: Path, out: Path) -> None:
         print(json.dumps(row, ensure_ascii=False))
 
 
-def estimate() -> None:
-    found = places(TEST_DB)
-    # 실제 토큰 수는 무료로 물을 수 있다.
-    headers = {"Authorization": f"Bearer {settings()['EVAL_OPENAI_API_KEY']}", "Content-Type": "application/json"}
-
-    def tokens(group: list[Place]) -> int:
-        body = {key: value for key, value in request_body(group).items() if key in ("model", "input", "text", "reasoning")}
-        with urllib.request.urlopen(urllib.request.Request("https://api.openai.com/v1/responses/input_tokens", json.dumps(body).encode(), headers), timeout=60) as response:
-            return json.load(response)["input_tokens"]
-
-    with ThreadPoolExecutor(WORKERS) as pool:
-        total = sum(pool.map(tokens, batches(found)))
-    sentences = sum(len(place.ends) for place in found)
-    # 답은 장소마다 약 15토큰에 옛이야기 번호가 붙는다. 넉넉히 문장마다 2토큰을 더한다.
-    output = 15 * len(found) + 2 * sentences
-    print(f"장소 {len(found)} 문장 {sentences} 호출 {len(batches(found))} 입력 {total} 예상 ${total * INPUT_PRICE + output * OUTPUT_PRICE:.3f}")
-
-
-def divide(out: Path, database: str) -> None:
-    changed = places(database, "not exists (select 1 from place_description_labels l where l.place_id = p.id "
-                               "and l.description_sha256 = encode(sha256(convert_to(p.description, 'UTF8')), 'hex'))")
-    print("나눌 장소", len(changed))
-    counted: Counter[Kind] = Counter()
-    for group, labels in classified(changed, out):
-        values = ",".join(f"({place.place_id},{number},{end},'{kind}','{place.sha256}')" for place in group
-                          for number, (end, kind) in enumerate(zip(place.ends, labels[place.place_id], strict=True), 1))
-        psql(database, f"""begin; delete from place_description_labels where place_id in ({','.join(str(place.place_id) for place in group)});
-            insert into place_description_labels (place_id, sentence_no, end_offset, kind, description_sha256) values {values}; commit;""")
-        counted.update(kind for found in labels.values() for kind in found)
-    print(dict(counted))
-
-
 COMMANDS = {
     "sample": lambda arguments: sample(Path(arguments[0])),
     "measure": lambda arguments: measure(Path(arguments[0]), Path(arguments[1])),
-    "estimate": lambda arguments: estimate(),
-    "divide": lambda arguments: divide(Path(arguments[0]), arguments[1] if len(arguments) > 1 else TEST_DB),
 }
 
 if __name__ == "__main__":

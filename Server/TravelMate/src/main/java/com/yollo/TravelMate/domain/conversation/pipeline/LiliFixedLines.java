@@ -35,6 +35,8 @@ public final class LiliFixedLines {
         UNCONFIRMED_SHOWN,
         // "조건이 딱 확인되지는 않은 곳"을 보일 때.
         PARTLY_CONFIRMED,
+        // 몸 상태나 돌봄이 필요한 사람을 말한 질문에 추천할 때 뒤에 붙인다.
+        CHECK_BODY_CONDITION,
         JUDGMENT_UNAVAILABLE,
         SEARCH_FAILED,
         // 찾은 장소가 모두 조건에 맞지 않고 더 넓힐 수도 없을 때.

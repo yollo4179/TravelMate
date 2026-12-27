@@ -23,6 +23,16 @@ final class RecommendationLines {
     /** @param guide 넓히기를 물을 수 있을 때만 넓힐 반경이 들어 있다. 위치로 찾지 않았으면 null */
     static List<DialogueCut> execute(
             RecommendationSelection selection,
+            LocationGuide guide,
+            JudgmentStandard standard
+    ) {
+        List<DialogueCut> lines = result(selection, guide);
+        if (standard == JudgmentStandard.GENERAL || selection.recommended().isEmpty()) return lines;
+        return Stream.concat(lines.stream(), Stream.of(LiliFixedLines.line(Line.CHECK_BODY_CONDITION))).toList();
+    }
+
+    private static List<DialogueCut> result(
+            RecommendationSelection selection,
             LocationGuide guide
     ) {
         boolean canWiden = guide != null && guide.widerRadiusMeters() != null;

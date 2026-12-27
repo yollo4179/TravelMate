@@ -39,9 +39,9 @@ def finished(job_id: str, token: str) -> dict[str, Any]:
 def ask(question: dict[str, Any], token: str) -> dict[str, Any]:
     region = question["region"] if "region" in question else question["router"]["requested_region"]
     turn = call("v1/conversation/turns", {"message": question["query"], "history": [], "searchContext": {"region": region}}, token)
-    if turn["type"] != JOB:
-        raise ValueError(f"추천 검색으로 가지 않았습니다: {question['id']}")
-    return {"id": question["id"], "v": question["set"], "query": question["query"], "ms": 0, "turn": turn, "job": finished(turn["data"]["jobId"], token)}
+    # 검색으로 보내지 않은 것도 결과다. 나머지 질문까지 멈추지 않게 받은 답의 종류만 적는다.
+    job = finished(turn["data"]["jobId"], token) if turn["type"] == JOB else {"status": turn["type"]}
+    return {"id": question["id"], "v": question["set"], "query": question["query"], "ms": 0, "turn": turn, "job": job}
 
 
 def main() -> None:

@@ -234,6 +234,15 @@ public class RecommendationSearch {
         return new Found(prepared, location, Map.copyOf(unusable));
     }
 
+    /** 위치와 범위는 그대로 두고 찾을 조건만 바꾼 검색 문장으로 갈아 끼운다. */
+    static LocationQuery wanting(
+            LocationQuery wanted,
+            String query
+    ) {
+        var withoutFeature = new LocationQuery(LocationQueryParser.NO_FEATURE, wanted.location(), wanted.range(), wanted.excludePlaceNames());
+        return new LocationQuery(wantedPlace(withoutFeature, query), wanted.location(), wanted.range(), wanted.excludePlaceNames());
+    }
+
     /**
      * 위치 분석은 "부모님과 갈 곳" 같은 말을 특징이 없다고 볼 때가 있다. 그대로 찾으면 조건이 사라지므로
      * 라우터가 뽑은 검색어를 쓰되, 이미 원이나 구로 적용한 기준 이름은 뺀다.

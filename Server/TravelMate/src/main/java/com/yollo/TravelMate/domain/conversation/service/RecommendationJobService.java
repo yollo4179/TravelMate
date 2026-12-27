@@ -5,6 +5,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -43,6 +45,7 @@ public class RecommendationJobService {
     private static final int QUEUE_CAPACITY = 10;
     private final RecommendationJobRepository jobs;
     private final RecommendationSearch searches;
+    private final BodyCondition bodyCondition;
     private final RecommendationAnswer answers;
     private final KakaoAnchorDetails kakaoDetails;
     private final ObjectMapper mapper;
@@ -104,14 +107,19 @@ public class RecommendationJobService {
             String userUid,
             UUID turnKey,
             ConversationRequest request,
-            String query,
+            String routedQuery,
             long submitted
     ) {
         try {
             jobs.update(jobId, JobStatus.RUNNING, null, null);
             long started = System.nanoTime();
             var previous = previous(userUid, request);
-            var wanted = searches.understand(userUid, request, query, previous);
+            var asksCare = bodyCondition.start(request, routedQuery);
+            var understood = searches.understand(userUid, request, routedQuery, previous);
+            var careQuery = careQuery(jobId, asksCare);
+            String query = careQuery.orElse(routedQuery);
+            var standard = careQuery.isPresent() ? JudgmentStandard.BODY_CONDITION : JudgmentStandard.GENERAL;
+            var wanted = careQuery.map(changed -> RecommendationSearch.wanting(understood, changed)).orElse(understood);
             var shownBefore = shownBefore(request, previous);
             jobs.remember(jobId, wanted, shownBefore);
             var sameAnswer = sameAnswer(userUid, request, previous);
@@ -122,6 +130,7 @@ public class RecommendationJobService {
             var found = searches.execute(userUid, turnKey, request, query, wanted);
             var prepared = found.prepared();
             var event = mapper.createObjectNode().put("state", prepared.state().name()).put("query", query)
+                    .put("judgmentStandard", standard.name())
                     .put("sourceTool", prepared.source() == null ? null : prepared.source().wireName())
                     .put("queuedMs", (started - submitted) / 1_000_000.0)
                     .put("durationMs", elapsed(started));
@@ -136,12 +145,25 @@ public class RecommendationJobService {
                 event.set("publicData", prepared.result().publicData());
             }
             ObservationContext.record(ObservationContext.Event.EVIDENCE_PREPARATION, event);
-            jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answer(jobId, request, query, found, shownBefore)), null);
+            jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answer(jobId, request, query, found, standard, shownBefore)), null);
         } catch (Exception exception) {
             log.warn("추천 실패: jobId={}, 원인={}", jobId, FailureCause.of(exception));
             jobs.update(jobId, JobStatus.FAILED, null, ConversationAnswerRenderer.stoppedLine(LiliTurns.termination(exception))
                     .map(line -> LiliFixedLines.line(line).text())
                     .orElse("추천 결과를 만들지 못했습니다."));
+        }
+    }
+
+    /** 이것만 실패하면 몸 상태를 말하지 않은 질문처럼 이어 간다. */
+    private static Optional<String> careQuery(
+            UUID jobId,
+            CompletableFuture<Optional<String>> asked
+    ) {
+        try {
+            return asked.join();
+        } catch (CompletionException exception) {
+            log.warn("몸 상태를 말했는지 확인하지 못함: jobId={}, 원인={}", jobId, FailureCause.of(exception));
+            return Optional.empty();
         }
     }
 
@@ -189,6 +211,7 @@ public class RecommendationJobService {
             ConversationRequest request,
             String query,
             RecommendationSearch.Found found,
+            JudgmentStandard standard,
             List<Long> shownBefore
     ) {
         if (found.location() != null && !found.location().hasPlaces()) return answers.withoutPlaces(found.location());
@@ -197,6 +220,7 @@ public class RecommendationJobService {
                 query,
                 found,
                 AppliedConditions.of(request.searchContext(), found.location()),
+                standard,
                 shownBefore,
                 selected -> preview(jobId, selected, found.location()),
                 confirmed -> preview(jobId, confirmed)

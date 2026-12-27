@@ -183,6 +183,8 @@ services:
       CONVERSATION_PARTLY_CONFIRMED: ${CONVERSATION_PARTLY_CONFIRMED:-true}
       # 확인된 곳이 0곳일 때 그 구역의 남는 자리를 확실하지 않은 곳으로 채운다.
       CONVERSATION_UNCERTAIN_PLACES: ${CONVERSATION_UNCERTAIN_PLACES:-false}
+      # 몸 상태나 돌봄이 필요한 사람을 말한 질문의 검색 문장과 판정 기준을 바꾼다(유료 호출 1번 추가).
+      CONVERSATION_BODY_CONDITION: ${CONVERSATION_BODY_CONDITION:-false}
       # 판정에 넣는 후기: NEAREST(관련 후기 최대 1개) 또는 ALL(장소마다 최대 10개).
       CONVERSATION_JUDGMENT_REVIEWS: ${CONVERSATION_JUDGMENT_REVIEWS:-NEAREST}
       # A paid model without a price here is refused, so change both together with OPENAI_MODEL.

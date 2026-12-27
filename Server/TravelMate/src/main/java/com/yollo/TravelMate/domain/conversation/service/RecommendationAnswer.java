@@ -53,6 +53,7 @@ public class RecommendationAnswer {
     private final ObjectMapper mapper;
 
     /**
+     * @param standard 몸 상태를 말한 질문이면 조건이 확인되지 않은 곳은 보이지 않고, 추천에 확인해 달라는 말을 붙인다
      * @param shownBefore 앞에서 보여 준 장소. "조건이 딱 확인되지는 않은 곳"에만 넣지 않는다
      * @param onSelected 설명을 기다리지 않고 먼저 보여 줄, 조건이 확인된 장소를 받는다
      * @param onConfirmed "조건이 딱 확인되지는 않은 곳"이 아직 준비되지 않았을 때, 그것만 빠진 답을 먼저 받는다
@@ -62,6 +63,7 @@ public class RecommendationAnswer {
             String query,
             RecommendationSearch.Found found,
             AppliedConditions applied,
+            JudgmentStandard standard,
             List<Long> shownBefore,
             Consumer<ConversationTool.Result> onSelected,
             Consumer<ConversationResponse> onConfirmed
@@ -73,8 +75,8 @@ public class RecommendationAnswer {
         List<JudgedPlace> checked;
         Optional<CompletableFuture<ConditionLevels.Split>> levels;
         try {
-            judged = judge.execute(request, query, applied, RecommendationEvidence.of(reviews.execute(result, query), found.unusableSentences()));
-            levels = partlyConfirmed.start(request.message(), judged);
+            judged = judge.execute(request, query, applied, RecommendationEvidence.of(reviews.execute(result, query), found.unusableSentences()), standard);
+            levels = standard == JudgmentStandard.GENERAL ? partlyConfirmed.start(request.message(), judged) : Optional.empty();
             checked = supports.execute(judged);
         } catch (Exception exception) {
             log.warn("추천 판정 실패: {}", FailureCause.of(exception));
@@ -96,7 +98,7 @@ public class RecommendationAnswer {
                 hidden(request, shownBefore),
                 found.unusableSentences()
         );
-        var confirmed = explained(request, query, found, selection, selected, RecommendationLines.execute(selection, guide)).toBuilder()
+        var confirmed = explained(request, query, found, selection, selected, RecommendationLines.execute(selection, guide, standard)).toBuilder()
                 .location(guide)
                 .unconfirmed(unconfirmed(result, selection.unconfirmed()))
                 .build();

@@ -228,6 +228,15 @@ class RecommendationSearchTest {
         return new SearchMemory("홍대입구역 근처에서 조용한 곳", "홍대입구역 조용한 곳", null, null, null, wanted, null);
     }
 
+    /** 몸 상태를 말해 검색 문장을 바꿔도 위치, 범위, 빼 달라는 곳은 말한 그대로다. */
+    @Test
+    void aChangedQueryKeepsTheSpokenLocation() {
+        var spoken = new LocationQuery("임신한 아내와 갈 곳", new LocationQuery.Location(LocationType.NAMED_PLACE, "서울역", null),
+                LocationQuery.Range.within(1500), List.of("남산"));
+        assertThat(RecommendationSearch.wanting(spoken, "서울역 근처 평지에서 쉴 수 있는 곳")).isEqualTo(
+                new LocationQuery("평지에서 쉴 수 있는 곳", spoken.location(), spoken.range(), spoken.excludePlaceNames()));
+    }
+
     private static LocationQuery named(String name) {
         return new LocationQuery("조용한 곳", new LocationQuery.Location(name == null ? LocationType.NONE : LocationType.NAMED_PLACE, name, null),
                 new LocationQuery.Range(null, null, null, null), List.of());

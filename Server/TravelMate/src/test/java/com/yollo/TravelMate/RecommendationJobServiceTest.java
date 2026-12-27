@@ -18,6 +18,7 @@ import com.yollo.TravelMate.domain.conversation.service.SupportCheck;
 import com.yollo.TravelMate.domain.conversation.service.PartlyConfirmedPlaces;
 import com.yollo.TravelMate.domain.conversation.service.SupportCheckMethod;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
+import com.yollo.TravelMate.domain.conversation.pipeline.LiliPrompts;
 import com.yollo.TravelMate.ai.rerank.base.RerankClient;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -65,6 +66,8 @@ class RecommendationJobServiceTest {
     private final RecommendationJobRepository jobs = mock(RecommendationJobRepository.class);
     private final LlmClient llm = mock(LlmClient.class);
     private JsonNode previousResult;
+    private boolean bodyConditionEnabled;
+    private String bodyCondition;
     private final AtomicReference<String> searched = new AtomicReference<>();
     private final PlaceCoverageService coverage = mock(PlaceCoverageService.class);
 
@@ -130,6 +133,35 @@ class RecommendationJobServiceTest {
         assertTrue(sent.contains("\"excludedDisplayedPositions\":[3]"));
         assertFalse(sent.contains("인용 불가 설명"));
         assertEquals(cards, stored.path("data"), "execution facts do not rewrite the actual search result");
+    }
+
+    /** 몸 상태를 말한 질문만 검색 문장과 판정 프롬프트가 바뀐다. 나머지는 이 기능이 없을 때와 같다. */
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", delimiter = '|', value = {
+            "-                                                               | 종로 조선 왕실 궁궐        | false",
+            "{\"person\":null,\"search_query\":null}                         | 종로 조선 왕실 궁궐        | false",
+            "{\"person\":\"임신한 아내\",\"search_query\":\"평지에 있는 궁궐\"} | 평지에 있는 궁궐           | true",
+            "{\"person\":\"임신한 아내\",\"search_query\":null}              | 종로 조선 왕실 궁궐        | true",
+            "답이 아님                                                       | 종로 조선 왕실 궁궐        | false"
+    })
+    void onlyABodyConditionQuestionChangesTheSearchAndTheJudgment(
+            String answer,
+            String expectedQuery,
+            boolean cared
+    ) throws Exception {
+        bodyConditionEnabled = answer != null;
+        bodyCondition = answer;
+        var stored = run(cards("서순라길"));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<LlmMessage>> messages = ArgumentCaptor.forClass((Class<List<LlmMessage>>) (Class<?>) List.class);
+        verify(llm).chat(messages.capture(), anyList(), argThat(output -> output.name().equals(LiliTurnContract.JUDGMENT_NAME)));
+        String general = LiliPrompts.text(LiliPrompts.Prompt.JUDGMENT);
+        String caring = LiliPrompts.text(LiliPrompts.Prompt.JUDGMENT_BODY_CONDITION);
+
+        assertEquals(expectedQuery, searched.get());
+        assertEquals(cared ? caring : general, messages.getValue().get(0).content());
+        assertTrue(caring.startsWith(general) && caring.length() > general.length());
+        assertEquals(cared ? 2 : 1, stored.path("dialogue").size());
     }
 
     /** 확인된 곳이 없던 검색을 그대로 다시 물으면 앞 답을 쓰고, 바뀐 것이 있으면 다시 찾는다. */
@@ -198,7 +230,11 @@ class RecommendationJobServiceTest {
         when(jobs.get(any(), anyString())).thenAnswer(invocation -> Optional.of(new RecommendationJobResponse(
                 invocation.getArgument(0), JobStatus.QUEUED, "status", previousResult, null, null)));
         when(llm.chat(anyList(), anyList(), any(StructuredOutput.class))).thenAnswer(call -> LlmTurn.builder()
-                .content(call.<StructuredOutput>getArgument(2).name().equals(LiliTurnContract.JUDGMENT_NAME) ? judged.toString() : EXPLANATION).build());
+                .content(switch (call.<StructuredOutput>getArgument(2).name()) {
+                    case LiliTurnContract.JUDGMENT_NAME -> judged.toString();
+                    case LiliTurnContract.BODY_CONDITION_NAME -> bodyCondition;
+                    default -> EXPLANATION;
+                }).build());
         var evidence = new ConversationEvidencePreparation(List.of(new ConversationEvidenceStrategy() {
             @Override
             public boolean supports(ConversationToolRegistry registry) {
@@ -231,7 +267,7 @@ class RecommendationJobServiceTest {
         var searches = new RecommendationSearch(parser, mock(LocationSearchService.class), evidence,
                 mock(PlaceConversationEvidence.class), mock(ConversationSearchPipeline.class), new ConversationToolRegistry(List.of()),
                 mock(PlaceCardRepository.class), closures, mock(RepeatedQuestions.class), mapper);
-        var service = new RecommendationJobService(jobs, searches,
+        var service = new RecommendationJobService(jobs, searches, new BodyCondition(lili, mapper, bodyConditionEnabled),
                 new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), new PartlyConfirmedPlaces(null, null, null, null, null, mapper, false, false, java.time.Duration.ZERO), new RecommendationExplainer(lili, check, mapper),
                         new ConversationAnswerRenderer(mapper), coverage, mapper),
                 mock(KakaoAnchorDetails.class), mapper);

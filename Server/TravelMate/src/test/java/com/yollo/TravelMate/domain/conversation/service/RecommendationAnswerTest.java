@@ -74,6 +74,7 @@ class RecommendationAnswerTest {
     private String levels;
     private LocationGuide location;
     private Map<Long, Pattern> unusable = Map.of();
+    private JudgmentStandard standard = JudgmentStandard.GENERAL;
     private String reviewSource = "https://blog.naver.com/visitor/1";
 
     @BeforeEach
@@ -395,6 +396,22 @@ class RecommendationAnswerTest {
         assertThat(confirmedFirst).isEmpty();
     }
 
+    /** 몸 상태를 말한 질문에는 확인되지 않은 곳을 권하지 않고, 확인된 곳에도 한 번 더 확인해 달라고 한다. */
+    @ParameterizedTest
+    @CsvSource({"MET, true", "UNMET, false"})
+    void aBodyConditionQuestionShowsOnlyConfirmedPlacesAndAsksToCheckAgain(
+            String verdict,
+            boolean recommended
+    ) {
+        standard = JudgmentStandard.BODY_CONDITION;
+        levels = LEVELS;
+        var response = run(1, judgment(place(1, recommended ? "1" : null, recommended ? null : "2", verdict)), explanation(""));
+        var reminder = LiliFixedLines.line(LiliFixedLines.Line.CHECK_BODY_CONDITION);
+        assertThat(response.partlyConfirmed()).isNull();
+        assertThat(response.dialogue().contains(reminder)).isEqualTo(recommended);
+        assertThat(response.message()).isNotEqualTo(reminder.text());
+    }
+
     private PartlyConfirmedPlaces partlyConfirmed(
             LiliTurns lili,
             RerankerSupportCheck check
@@ -458,6 +475,7 @@ class RecommendationAnswerTest {
                 new RecommendationSearch.Found(new ConversationEvidencePreparation.Prepared(ConversationEvidencePreparation.State.READY,
                         ConversationTool.Name.SEARCH_PLACES, found(places)), location, unusable),
                 applied,
+                standard,
                 List.of(),
                 shownFirst::add,
                 confirmed -> {
