@@ -29,6 +29,10 @@
 
 필수·선호 판정은 `must-prefer-v1.0.0`의 질문을 돌린 폴더로 `python -X utf8 must_prefer.py <expected.jsonl> <실행 폴더> <표 파일>`을 돌려 채점한다.
 
+## 확실하지 않은 곳을 켠 비교
+
+앱에 `CONVERSATION_UNCERTAIN_PLACES=true`를 주고 저장된 128개 질문을 돌린 뒤 `python -X utf8 uncertain.py <queries.jsonl> <앞 실행 폴더> <뒤 실행 폴더> <채점표 파일>`로 견준다. 채점표에는 후기 원문이 들어가므로 커밋하지 않는다.
+
 ## 11~30위까지 판정해 보기
 
 `bash deeper.sh <결과 폴더> <질문 ID, 쉼표로 이음> <비용 상한 달러> <판정 저장 파일>`
