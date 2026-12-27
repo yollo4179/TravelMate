@@ -5,7 +5,7 @@
 set -euo pipefail
 container=$1 user=$2 database=$3
 export MSYS_NO_PATHCONV=1
-run() { docker exec -i -e PGOPTIONS="-c default_transaction_read_only=on -c search_path=public" "$container" "$@"; }
+run() { docker exec -i -e PGOPTIONS="-c default_transaction_read_only=on -c search_path=public -c TimeZone=UTC" "$container" "$@"; }
 query() { run psql -v ON_ERROR_STOP=1 -U "$user" -d "$database" -At -c "$1"; }
 
 query "SELECT 'extension ' || extname || ' ' || extversion FROM pg_extension ORDER BY 1"
@@ -19,5 +19,5 @@ query "SELECT * FROM ($table_digests) digests ORDER BY 1"
 # CHECK의 ANY(ARRAY[...])는 백업을 복원하면 뜻은 같고 형 변환 표기만 달라지므로 그 표기를 빼고 비교한다.
 # pg_dump가 실행마다 새로 만드는 \restrict 토큰과 서버 버전 주석은 구조가 아니므로 뺀다.
 schema=$(run pg_dump -U "$user" -d "$database" --schema-only --no-owner --no-privileges | grep -vE '^(\\(un)?restrict |--|$)' \
-  | sed -E '/ CHECK \(/{s/::(text|character varying)(\[\])?//g; s/[()]//g}')
+  | sed -E '/ CHECK \(|^ *WHEN /{s/::(text|character varying)(\[\])?//g; s/[()]//g}')
 echo "schema $(sha256sum <<<"$schema" | cut -d' ' -f1) indexes=$(grep -c 'INDEX ' <<<"$schema" || true) constraints=$(grep -c 'CONSTRAINT ' <<<"$schema" || true) triggers=$(grep -c 'CREATE TRIGGER' <<<"$schema" || true)"
