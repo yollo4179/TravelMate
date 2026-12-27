@@ -25,6 +25,7 @@ import com.yollo.TravelMate.domain.conversation.data.LiliBranch;
 import com.yollo.TravelMate.domain.conversation.data.SearchLocation;
 import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousSearch;
 import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousUse;
+import com.yollo.TravelMate.domain.conversation.data.RemainingWish;
 import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationRoutingModule.Turn;
 import com.yollo.TravelMate.domain.conversation.repository.RecommendationJobRepository;
@@ -93,6 +94,20 @@ class SearchFollowUpsTest {
         assertThat(followUp.turn().request().message()).isEqualTo("더 조용한 데");
         assertThat(followUp.turn().request().searchContext().excludePlaceIds()).containsExactlyInAnyOrder(1L, 2L, 3L, 9L);
         assertThat(followUp.turn().request().location().previous().use()).isEqualTo(PreviousUse.KEEP_LOCATION);
+    }
+
+    @Test
+    void droppingTheBodyConditionSearchesOnlyWhatIsLeft() {
+        var pressed = turn("몸 상태는 빼고 찾아보기", PreviousUse.WITHOUT_BODY_CONDITION, null);
+        var guided = jobs.findMemory(jobId, OWNER).orElseThrow();
+        when(jobs.findMemory(jobId, OWNER)).thenReturn(Optional.of(new SearchMemory("임신한 아내랑 갈 조용한 곳", "임신부 조용한 곳", guided.searchContext(),
+                null, "21160803", guided.wanted(), null, new RemainingWish("조용한 곳 알려줘", "조용한 곳"), false)));
+
+        var followUp = followUps.execute(pressed);
+
+        assertThat(followUp.decision().searchQuery()).isEqualTo("조용한 곳");
+        assertThat(followUp.turn().request().message()).isEqualTo("조용한 곳 알려줘");
+        assertThat(followUp.turn().request().location().previous().use()).isEqualTo(PreviousUse.WITHOUT_BODY_CONDITION);
     }
 
     @Test

@@ -15,6 +15,8 @@ import com.yollo.TravelMate.domain.place.location.LocationQuery;
  * @param kakaoPlaceId 카카오 후보 가운데 사용자가 고른 곳, 없으면 null
  * @param wanted 말을 나눠 담은 조건과 실제로 쓴 범위. 분석하기 전에 끝난 작업이면 null
  * @param shownPlaceIds 이 추천 전까지 화면에 보여 준 장소
+ * @param rest 몸 상태를 말해 안내만 한 질문에서 몸 상태를 뺀 나머지 바람. 안내하지 않았으면 null
+ * @param bodyConditionIgnored 사용자가 몸 상태를 빼고 찾기로 한 뒤의 추천인가
  */
 public record SearchMemory(
         String message,
@@ -23,10 +25,29 @@ public record SearchMemory(
         Long selectedPlaceId,
         String kakaoPlaceId,
         LocationQuery wanted,
-        List<Long> shownPlaceIds
+        List<Long> shownPlaceIds,
+        RemainingWish rest,
+        boolean bodyConditionIgnored
 ) {
     public SearchMemory {
         shownPlaceIds = shownPlaceIds == null ? List.of() : List.copyOf(shownPlaceIds);
+    }
+
+    public SearchMemory(
+            String message,
+            String query,
+            PlaceSearchContext searchContext,
+            Long selectedPlaceId,
+            String kakaoPlaceId,
+            LocationQuery wanted,
+            List<Long> shownPlaceIds
+    ) {
+        this(message, query, searchContext, selectedPlaceId, kakaoPlaceId, wanted, shownPlaceIds, null, false);
+    }
+
+    /** 몸 상태를 뺀 나머지 바람을 말한 것처럼 이어 간다. */
+    public SearchMemory withoutBodyCondition() {
+        return new SearchMemory(rest.message(), rest.query(), searchContext, selectedPlaceId, kakaoPlaceId, wanted, shownPlaceIds, null, true);
     }
 
     public List<Long> excludedPlaceIds() {

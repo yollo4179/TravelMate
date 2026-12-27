@@ -55,6 +55,10 @@ public record ConversationRequest(
         return new ConversationRequest(replacement, planningRequest, history, searchContext, intentHint, displayedResult, location);
     }
 
+    public ConversationRequest withoutHistory() {
+        return new ConversationRequest(message, planningRequest, List.of(), searchContext, intentHint, displayedResult, location);
+    }
+
     public ConversationRequest withPlanningRequest(GeneratePlanRequest replacement) {
         return new ConversationRequest(message, replacement, history, searchContext, intentHint, displayedResult, location);
     }

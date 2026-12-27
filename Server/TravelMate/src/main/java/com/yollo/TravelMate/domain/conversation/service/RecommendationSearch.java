@@ -91,7 +91,7 @@ public class RecommendationSearch {
     ) {
         LocationQuery before = previous == null ? null : previous.wanted();
         Integer chosenRadius = request.location() == null ? null : request.location().radiusMeters();
-        boolean repeated = before != null && request.location().previous().use() == PreviousUse.REPEAT;
+        boolean repeated = before != null && request.location().previous().use().saysNothingNew();
         LocationQuery wanted = repeated ? before : continued(request, spoken(userUid, request, locationRequest(request), query, before), query, before);
         return chosenRadius == null ? wanted : new LocationQuery(
                 wanted.semanticQuery(),

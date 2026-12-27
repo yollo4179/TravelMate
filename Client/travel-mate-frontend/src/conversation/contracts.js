@@ -186,6 +186,7 @@ export const LocationType = Object.freeze({
 // 앞 추천을 어떻게 이어 쓸지. 서버의 PreviousUse와 같다.
 export const PreviousUse = Object.freeze({
   CONTEXT: 'CONTEXT',
+  WITHOUT_BODY_CONDITION: 'WITHOUT_BODY_CONDITION',
   REPEAT: 'REPEAT',
 })
 

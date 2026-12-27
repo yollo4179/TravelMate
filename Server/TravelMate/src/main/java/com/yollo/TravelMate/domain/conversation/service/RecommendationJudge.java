@@ -82,8 +82,7 @@ public class RecommendationJudge {
             ConversationRequest request,
             String query,
             AppliedConditions applied,
-            RecommendationEvidence evidence,
-            JudgmentStandard standard
+            RecommendationEvidence evidence
     ) {
         // 근거 문장이 하나도 없으면 물어볼 것이 없다.
         if (evidence.isEmpty()) return evidence.places().stream().map(place -> new JudgedPlace(place, List.of(), List.of())).toList();
@@ -91,7 +90,7 @@ public class RecommendationJudge {
         if (!applied.labels().isEmpty()) input.set("appliedByServer", mapper.valueToTree(applied.labels()));
         var places = input.putArray("places");
         evidence.places().stream().filter(place -> !place.sentences().isEmpty()).forEach(place -> places.add(view(place)));
-        return judged(lili.answer(LiliTurns.Stage.JUDGMENT, standard.prompt(), request, input,
+        return judged(lili.answer(LiliTurns.Stage.JUDGMENT, LiliPrompts.Prompt.JUDGMENT, request, input,
                 LiliTurnContract.JUDGMENT_NAME, LiliTurnContract.judgmentSchema()), applied, evidence);
     }
 

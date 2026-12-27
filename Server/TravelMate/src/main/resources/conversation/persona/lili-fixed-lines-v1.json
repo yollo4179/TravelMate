@@ -43,8 +43,12 @@
     "text": "딱 맞는지는 확실하지 않지만, 볼 만한 곳은 있어.",
     "emotion": "GUIDING"
   },
-  "CHECK_BODY_CONDITION": {
-    "text": "몸 상태에 맞는지는 가기 전에 한 번 더 확인해 줘.",
+  "BODY_GUIDE": {
+    "text": "몸 상태에 맞는 곳인지는 내가 확인할 수 없어. 여기서 먼저 확인해 봐.",
+    "emotion": "GUIDING"
+  },
+  "BODY_CONDITION_IGNORED": {
+    "text": "몸 상태는 고려하지 않은 추천이야.",
     "emotion": "GUIDING"
   },
   "JUDGMENT_UNAVAILABLE": {

@@ -11,6 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -19,6 +20,7 @@ import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ResultType;
 import com.yollo.TravelMate.domain.conversation.data.LocationGuide;
+import com.yollo.TravelMate.domain.conversation.data.MobilityNeed;
 import com.yollo.TravelMate.domain.conversation.data.RecommendationJobResponse;
 import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousUse;
 import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
@@ -106,22 +108,35 @@ public class RecommendationJobService {
             UUID jobId,
             String userUid,
             UUID turnKey,
-            ConversationRequest request,
-            String routedQuery,
+            ConversationRequest asked,
+            String query,
             long submitted
     ) {
         try {
             jobs.update(jobId, JobStatus.RUNNING, null, null);
             long started = System.nanoTime();
-            var previous = previous(userUid, request);
-            var asksCare = bodyCondition.start(request, routedQuery);
-            var understood = searches.understand(userUid, request, routedQuery, previous);
-            var careQuery = careQuery(jobId, asksCare);
-            String query = careQuery.orElse(routedQuery);
-            var standard = careQuery.isPresent() ? JudgmentStandard.BODY_CONDITION : JudgmentStandard.GENERAL;
-            var wanted = careQuery.map(changed -> RecommendationSearch.wanting(understood, changed)).orElse(understood);
-            var shownBefore = shownBefore(request, previous);
-            jobs.remember(jobId, wanted, shownBefore);
+            var previous = previous(userUid, asked);
+            var use = previous == null ? PreviousUse.CONTEXT : asked.location().previous().use();
+            boolean ignoresBody = previous != null && (previous.bodyConditionIgnored() || use == PreviousUse.WITHOUT_BODY_CONDITION);
+            // 몸 상태를 뺀 말을 되풀이할 때 다시 물으면 안내로 되돌아가 맴돈다.
+            var checking = ignoresBody && use.saysNothingNew()
+                    ? CompletableFuture.completedFuture(BodyCondition.Checked.NONE)
+                    : bodyCondition.start(asked, query);
+            var wanted = searches.understand(userUid, asked, query, previous);
+            long understood = System.nanoTime();
+            var checked = checked(jobId, checking);
+            double bodyConditionWaitMs = elapsed(understood);
+            var shownBefore = shownBefore(asked, previous);
+            if (checked.isPresent() && checked.get().need() == MobilityNeed.OTHER) {
+                var rest = checked.get().rest();
+                jobs.remember(jobId, RecommendationSearch.wanting(wanted, rest.query()), shownBefore, rest, false);
+                jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answers.bodyGuide()), null);
+                return;
+            }
+            // 앞 대화에 남은 몸 상태가 판정에 다시 들어가지 않게 한다.
+            var request = ignoresBody ? asked.withoutHistory() : asked;
+            boolean saysBodyIgnored = ignoresBody || checked.isEmpty();
+            jobs.remember(jobId, wanted, shownBefore, null, ignoresBody);
             var sameAnswer = sameAnswer(userUid, request, previous);
             if (sameAnswer.isPresent()) {
                 jobs.update(jobId, JobStatus.SUCCEEDED, sameAnswer.get().toString(), null);
@@ -130,7 +145,7 @@ public class RecommendationJobService {
             var found = searches.execute(userUid, turnKey, request, query, wanted);
             var prepared = found.prepared();
             var event = mapper.createObjectNode().put("state", prepared.state().name()).put("query", query)
-                    .put("judgmentStandard", standard.name())
+                    .put("bodyConditionWaitMs", bodyConditionWaitMs)
                     .put("sourceTool", prepared.source() == null ? null : prepared.source().wireName())
                     .put("queuedMs", (started - submitted) / 1_000_000.0)
                     .put("durationMs", elapsed(started));
@@ -145,7 +160,7 @@ public class RecommendationJobService {
                 event.set("publicData", prepared.result().publicData());
             }
             ObservationContext.record(ObservationContext.Event.EVIDENCE_PREPARATION, event);
-            jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answer(jobId, request, query, found, standard, shownBefore)), null);
+            jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answer(jobId, request, query, found, saysBodyIgnored, shownBefore)), null);
         } catch (Exception exception) {
             log.warn("추천 실패: jobId={}, 원인={}", jobId, FailureCause.of(exception));
             jobs.update(jobId, JobStatus.FAILED, null, ConversationAnswerRenderer.stoppedLine(LiliTurns.termination(exception))
@@ -154,13 +169,13 @@ public class RecommendationJobService {
         }
     }
 
-    /** 이것만 실패하면 몸 상태를 말하지 않은 질문처럼 이어 간다. */
-    private static Optional<String> careQuery(
+    /** 확인하지 못하면 비어 있다. 추천은 이어 가되 몸 상태는 고려하지 않았다고 알린다. */
+    private static Optional<BodyCondition.Checked> checked(
             UUID jobId,
-            CompletableFuture<Optional<String>> asked
+            CompletableFuture<BodyCondition.Checked> checking
     ) {
         try {
-            return asked.join();
+            return Optional.of(checking.join());
         } catch (CompletionException exception) {
             log.warn("몸 상태를 말했는지 확인하지 못함: jobId={}, 원인={}", jobId, FailureCause.of(exception));
             return Optional.empty();
@@ -211,20 +226,27 @@ public class RecommendationJobService {
             ConversationRequest request,
             String query,
             RecommendationSearch.Found found,
-            JudgmentStandard standard,
+            boolean saysBodyIgnored,
             List<Long> shownBefore
     ) {
         if (found.location() != null && !found.location().hasPlaces()) return answers.withoutPlaces(found.location());
-        return answers.execute(
+        UnaryOperator<ConversationResponse> noticed = saysBodyIgnored ? RecommendationJobService::withoutBodyCondition : UnaryOperator.identity();
+        return noticed.apply(answers.execute(
                 request,
                 query,
                 found,
                 AppliedConditions.of(request.searchContext(), found.location()),
-                standard,
                 shownBefore,
                 selected -> preview(jobId, selected, found.location()),
-                confirmed -> preview(jobId, confirmed)
-        );
+                confirmed -> preview(jobId, noticed.apply(confirmed))
+        ));
+    }
+
+    /** 앱은 새 구역이 준비되면 마지막 대사를 바꾸므로 앞에 붙인다. */
+    private static ConversationResponse withoutBodyCondition(ConversationResponse answered) {
+        var notice = LiliFixedLines.line(LiliFixedLines.Line.BODY_CONDITION_IGNORED);
+        return answered.toBuilder().message(notice.text()).emotion(notice.emotion())
+                .dialogue(Stream.concat(Stream.of(notice), answered.dialogue().stream()).toList()).build();
     }
 
     // 판정을 통과한 장소는 정해졌고 설명은 말만 더하므로, 카드는 설명을 기다리지 않는다.

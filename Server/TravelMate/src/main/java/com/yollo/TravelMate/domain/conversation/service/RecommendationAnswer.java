@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.yollo.TravelMate.domain.conversation.data.ConversationIntent;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
+import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.BodyGuide;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Citation;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.PartlyConfirmed;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ResultType;
@@ -41,6 +42,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class RecommendationAnswer {
     private static final Logger log = LoggerFactory.getLogger(RecommendationAnswer.class);
+    private static final BodyGuide BODY_GUIDE = new BodyGuide("열린관광 모두의 여행", "https://access.visitkorea.or.kr");
     private static final int JUDGMENT_ONLY = 1;
     private static final int JUDGMENT_AND_EXPLANATION = 2;
     private final JudgmentReviews reviews;
@@ -53,7 +55,6 @@ public class RecommendationAnswer {
     private final ObjectMapper mapper;
 
     /**
-     * @param standard 몸 상태를 말한 질문이면 조건이 확인되지 않은 곳은 보이지 않고, 추천에 확인해 달라는 말을 붙인다
      * @param shownBefore 앞에서 보여 준 장소. "조건이 딱 확인되지는 않은 곳"에만 넣지 않는다
      * @param onSelected 설명을 기다리지 않고 먼저 보여 줄, 조건이 확인된 장소를 받는다
      * @param onConfirmed "조건이 딱 확인되지는 않은 곳"이 아직 준비되지 않았을 때, 그것만 빠진 답을 먼저 받는다
@@ -63,7 +64,6 @@ public class RecommendationAnswer {
             String query,
             RecommendationSearch.Found found,
             AppliedConditions applied,
-            JudgmentStandard standard,
             List<Long> shownBefore,
             Consumer<ConversationTool.Result> onSelected,
             Consumer<ConversationResponse> onConfirmed
@@ -75,8 +75,8 @@ public class RecommendationAnswer {
         List<JudgedPlace> checked;
         Optional<CompletableFuture<ConditionLevels.Split>> levels;
         try {
-            judged = judge.execute(request, query, applied, RecommendationEvidence.of(reviews.execute(result, query), found.unusableSentences()), standard);
-            levels = standard == JudgmentStandard.GENERAL ? partlyConfirmed.start(request.message(), judged) : Optional.empty();
+            judged = judge.execute(request, query, applied, RecommendationEvidence.of(reviews.execute(result, query), found.unusableSentences()));
+            levels = partlyConfirmed.start(request.message(), judged);
             checked = supports.execute(judged);
         } catch (Exception exception) {
             log.warn("추천 판정 실패: {}", FailureCause.of(exception));
@@ -98,7 +98,7 @@ public class RecommendationAnswer {
                 hidden(request, shownBefore),
                 found.unusableSentences()
         );
-        var confirmed = explained(request, query, found, selection, selected, RecommendationLines.execute(selection, guide, standard)).toBuilder()
+        var confirmed = explained(request, query, found, selection, selected, RecommendationLines.execute(selection, guide)).toBuilder()
                 .location(guide)
                 .unconfirmed(unconfirmed(result, selection.unconfirmed()))
                 .build();
@@ -187,6 +187,13 @@ public class RecommendationAnswer {
         var cut = withoutPlacesLine(guide);
         return renderer.dialogue(null, ConversationIntent.RECOMMENDATION, List.of(), List.of(cut), List.of(),
                 Termination.COMPLETED, 0, List.of()).toBuilder().location(guide).build();
+    }
+
+    /** 몸 상태를 말한 질문. 맞는 곳인지 자료로 확인할 수 없어 장소 대신 확인할 곳을 알린다. */
+    public ConversationResponse bodyGuide() {
+        return renderer.dialogue(null, ConversationIntent.RECOMMENDATION, List.of(),
+                List.of(LiliFixedLines.line(LiliFixedLines.Line.BODY_GUIDE)), List.of(),
+                Termination.COMPLETED, 0, List.of()).toBuilder().bodyGuide(BODY_GUIDE).build();
     }
 
     private DialogueCut withoutPlacesLine(LocationGuide guide) {

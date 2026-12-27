@@ -143,7 +143,7 @@ class DeeperCandidatesRunTest {
             Window window,
             RecommendationJudge judge
     ) {
-        List<JudgedPlace> judged = judge.execute(window.request(), window.query(), AppliedConditions.of(window.request().searchContext(), null), window.evidence(), JudgmentStandard.GENERAL);
+        List<JudgedPlace> judged = judge.execute(window.request(), window.query(), AppliedConditions.of(window.request().searchContext(), null), window.evidence());
         ObjectNode row = mapper.createObjectNode().put("id", window.id()).put("firstRank", window.firstRank());
         row.set("judged", mapper.valueToTree(judged));
         row.set("checked", mapper.valueToTree(check.execute(judged)));

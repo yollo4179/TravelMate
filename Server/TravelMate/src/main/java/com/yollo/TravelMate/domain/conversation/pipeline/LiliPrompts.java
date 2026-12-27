@@ -1,9 +1,7 @@
 package com.yollo.TravelMate.domain.conversation.pipeline;
 
 import java.util.EnumMap;
-import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 import org.springframework.core.io.DefaultResourceLoader;
 
 /** Rendered LiLi system prompts. They belong to LILI_ROUTER_V1, so a new behavior gets a new versioned file. */
@@ -12,21 +10,20 @@ public final class LiliPrompts {
         ROUTER("classpath:conversation/prompts/v1-lili-router-system.txt"),
         FOLLOWUP("classpath:conversation/prompts/v1-lili-followup-system.txt"),
         JUDGMENT("classpath:conversation/prompts/v1-recommendation-judgment-system.txt"),
-        /** 일반 판정과 한 글자도 다르지 않은 앞부분에 몸 상태의 원칙만 덧붙인다. */
-        JUDGMENT_BODY_CONDITION(
-                "classpath:conversation/prompts/v1-recommendation-judgment-system.txt",
-                "classpath:conversation/prompts/v1-recommendation-judgment-body-condition.txt"
-        ),
-        BODY_CONDITION("classpath:conversation/prompts/v1-body-condition-system.txt"),
+        BODY_CONDITION("classpath:conversation/prompts/v2-body-condition-system.txt"),
         SUPPORT_CHECK("classpath:conversation/prompts/v1-support-check-system.txt"),
         CONDITION_LEVELS("classpath:conversation/prompts/v2-condition-levels-system.txt"),
         OPPOSING_EVIDENCE("classpath:conversation/prompts/v1-opposing-evidence-system.txt"),
         RECOMMENDATION("classpath:conversation/prompts/v2-recommendation-explanation-system.txt");
 
-        private final List<String> resources;
+        private final String resource;
 
-        Prompt(String... resources) {
-            this.resources = List.of(resources);
+        Prompt(String resource) {
+            this.resource = resource;
+        }
+
+        public String resource() {
+            return resource;
         }
     }
 
@@ -47,8 +44,7 @@ public final class LiliPrompts {
             var loader = new DefaultResourceLoader();
             var rendered = new EnumMap<Prompt, String>(Prompt.class);
             for (Prompt prompt : Prompt.values()) {
-                String template = prompt.resources.stream().map(resource -> PromptTemplates.load(loader, resource)).collect(Collectors.joining());
-                rendered.put(prompt, PromptTemplates.render(template, PromptVocabulary.tokens()));
+                rendered.put(prompt, PromptTemplates.render(PromptTemplates.load(loader, prompt.resource()), PromptVocabulary.tokens()));
             }
             return Map.copyOf(rendered);
         }

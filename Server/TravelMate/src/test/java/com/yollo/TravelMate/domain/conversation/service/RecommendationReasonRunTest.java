@@ -115,7 +115,7 @@ class RecommendationReasonRunTest {
             explanationInput = null;
             long started = System.nanoTime();
             var response = answers.execute(entry.request(), entry.query(), new RecommendationSearch.Found(new ConversationEvidencePreparation.Prepared(
-                    ConversationEvidencePreparation.State.READY, ConversationTool.Name.SEARCH_PLACES, entry.result()), null, Map.of()), AppliedConditions.NONE, JudgmentStandard.GENERAL, List.of(), selected -> {}, confirmed -> {});
+                    ConversationEvidencePreparation.State.READY, ConversationTool.Name.SEARCH_PLACES, entry.result()), null, Map.of()), AppliedConditions.NONE, List.of(), selected -> {}, confirmed -> {});
             ObjectNode row = candidates(entry).put("answerMs", (System.nanoTime() - started) / 1_000_000.0);
             row.set("promptSha256", mapper.valueToTree(Map.of(
                     "judgment", LiliPrompts.sha256(LiliPrompts.Prompt.JUDGMENT),
@@ -219,10 +219,9 @@ class RecommendationReasonRunTest {
                     ConversationRequest request,
                     String query,
                     AppliedConditions applied,
-                    RecommendationEvidence evidence,
-                    JudgmentStandard standard
+                    RecommendationEvidence evidence
             ) {
-                judged.addAll(super.execute(request, query, applied, evidence, standard));
+                judged.addAll(super.execute(request, query, applied, evidence));
                 return List.copyOf(judged);
             }
         };
