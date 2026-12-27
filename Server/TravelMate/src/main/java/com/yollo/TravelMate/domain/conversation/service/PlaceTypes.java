@@ -46,13 +46,28 @@ public class PlaceTypes {
             List<String> types
     ) {}
 
+    /**
+     * 분류나 이름의 끝말이 실제와 다른 장소.
+     *
+     * @param name 장소 DB의 이름 그대로
+     * @param types 실제 종류. 표에 맞는 종류가 없으면 비어 있다
+     * @param reason 표를 고칠 사람이 볼 까닭
+     */
+    private record Correction(
+            String name,
+            List<String> types,
+            String reason
+    ) {}
+
     private record Table(
             List<Type> types,
-            List<Group> groups
+            List<Group> groups,
+            List<Correction> corrections
     ) {}
 
     private final Map<String, Type> types;
     private final Map<String, Group> groups;
+    private final Map<String, List<String>> corrections;
     /** 장소 DB에는 분류 코드가 아니라 그 이름이 저장돼 있다. */
     private final Map<String, Set<String>> categoryNames;
     private final Map<String, List<String>> words = new LinkedHashMap<>();
@@ -64,12 +79,14 @@ public class PlaceTypes {
         Table table = read(mapper);
         types = table.types().stream().collect(Collectors.toMap(Type::id, Function.identity()));
         groups = table.groups().stream().collect(Collectors.toMap(Group::id, Function.identity()));
+        corrections = table.corrections().stream().collect(Collectors.toMap(Correction::name, Correction::types));
         categoryNames = table.types().stream().collect(Collectors.toMap(Type::id, type -> type.tourApiCodes().stream()
                 .flatMap(code -> codes.namesUnder(code).stream()).collect(Collectors.toUnmodifiableSet())));
         table.types().forEach(type -> words.put(type.id(), type.words()));
         table.groups().forEach(group -> words.put(group.id(), group.words()));
-        if (!types.keySet().containsAll(table.groups().stream().flatMap(group -> group.types().stream()).toList())) {
-            throw new IllegalStateException("묶음에 표에 없는 장소 종류가 있습니다: " + RESOURCE);
+        var used = Stream.concat(table.groups().stream().map(Group::types), table.corrections().stream().map(Correction::types)).flatMap(List::stream).toList();
+        if (!types.keySet().containsAll(used)) {
+            throw new IllegalStateException("묶음이나 바로잡은 장소에 표에 없는 장소 종류가 있습니다: " + RESOURCE);
         }
     }
 
@@ -112,6 +129,7 @@ public class PlaceTypes {
             String placeName,
             String sourceCategory
     ) {
+        if (corrections.containsKey(placeName)) return corrections.get(placeName).contains(type.id());
         if (sourceCategory != null && categoryNames.get(type.id()).contains(sourceCategory)) return true;
         String name = NAME_QUALIFIER.matcher(placeName).replaceAll("");
         return type.nameEndings().stream().anyMatch(name::endsWith);

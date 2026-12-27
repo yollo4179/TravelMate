@@ -355,6 +355,28 @@ class PartlyConfirmedPlacesTest {
         assertThat(types.spoken(List.of("PARK", "CAFE"), "커피 마시기 좋은 공원")).containsExactly("PARK");
     }
 
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", value = {
+            "RIVER, 거북선나루터(이촌 수상훈련장), 강, false",
+            "OBSERVATORY, 한강플플, 타워 / 전망대, false",
+            "MUSEUM, 크라운해태 키즈뮤지엄, 화장품/주류/먹거리, false",
+            "EXHIBITION, 템플스테이 홍보관, 전시관, false",
+            "THEME_PARK, 키즈런스포츠파크 노원점, 테마파크, false",
+            "PALACE, 황학정, 고궁, false",
+            "HERITAGE, 황학정, 고궁, true",
+            "ZOO, 헬로애니멀, 동물원, true",
+            "FOREST, 오동근린공원 유아숲체험장, 숲, true",
+            "THEME_PARK, 노원 점프, 테마파크, true"
+    })
+    void placesWhoseCategoryIsWrongFollowTheCorrection(
+            String asked,
+            String name,
+            String category,
+            boolean confirmed
+    ) {
+        assertThat(types.confirmed(List.of(asked), name, category).isPresent()).isEqualTo(confirmed);
+    }
+
     private List<ConditionLevels.Part> parts(
             String message,
             String condition,

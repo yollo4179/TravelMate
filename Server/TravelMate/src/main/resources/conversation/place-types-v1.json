@@ -54,5 +54,13 @@
     {"id": "NATURE", "name": "자연", "words": ["자연"], "types": ["MOUNTAIN", "VALLEY", "WATERFALL", "RIVER", "LAKE", "ISLAND", "FOREST", "GARDEN", "WETLAND"]},
     {"id": "HERITAGE", "name": "문화유산", "words": ["문화재", "문화유산", "유적", "유산"], "types": ["PALACE", "FORTRESS", "GATE", "OLD_HOUSE", "ROYAL_TOMB", "SHRINE", "HISTORIC_SITE", "MODERN_BUILDING"]},
     {"id": "RELIGIOUS_SITE", "name": "종교 시설", "words": ["종교 시설", "종교시설", "성지"], "types": ["TEMPLE", "CATHEDRAL", "CHURCH"]}
+  ],
+  "corrections": [
+    {"name": "거북선나루터(이촌 수상훈련장)", "types": [], "reason": "강이 아니라 도하 체험과 수상 레포츠를 하는 선착장"},
+    {"name": "한강플플", "types": [], "reason": "전망대였던 뚝섬 자벌레를 실내 체험과 휴식 공간으로 바꿈"},
+    {"name": "크라운해태 키즈뮤지엄", "types": [], "reason": "이름만 뮤지엄이고 놀이를 하는 어린이 체험 공간"},
+    {"name": "템플스테이 홍보관", "types": [], "reason": "전시가 아니라 안내와 차담, 인경 체험을 하는 곳"},
+    {"name": "키즈런스포츠파크 노원점", "types": [], "reason": "놀이공원이 아니라 대형 키즈카페"},
+    {"name": "황학정", "types": ["HISTORIC_SITE"], "reason": "궁궐이 아니라 1922년 경희궁 밖으로 옮긴 활터 정자"}
   ]
 }
