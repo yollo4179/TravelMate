@@ -157,7 +157,7 @@ function choose(choice) {
 }
 // 이미 받아 둔 장소를 보여 주기만 한다. 서버에 다시 묻지 않는다.
 function showUnconfirmed() {
-  // 같은 장소가 두 구역에 나오지 않게, 확인 안 된 곳을 모두 볼 때는 "조건은 확인하지 못한 곳" 구역을 접는다.
+  // 같은 장소가 두 구역에 나오지 않게, 확인 안 된 곳을 모두 볼 때는 "조건이 딱 확인되지는 않은 곳" 구역을 접는다.
   const { unconfirmed, ...before } = reply.value
   messages.value.push(
     { role: 'USER', text: UNCONFIRMED_LABEL },
@@ -308,7 +308,7 @@ async function followRecommendation(jobId) {
     onConfirmed: (answer) => {
       showRecommendation(answer, jobId, showReply)
       confirmedShown = true
-      progress.value = '일부 조건만 확인된 곳도 있는지 보고 있어요'
+      progress.value = '조건이 딱 확인되지는 않아도 볼 만한 곳을 찾고 있어요'
     },
   })
   if (!result) {
@@ -563,9 +563,9 @@ onMounted(loadOptions)
             class="partly-confirmed"
             aria-labelledby="partly-confirmed-title"
           >
-            <h3 id="partly-confirmed-title">조건은 확인하지 못한 곳</h3>
+            <h3 id="partly-confirmed-title">조건이 딱 확인되지는 않은 곳</h3>
             <p v-if="reply.partlyConfirmed.line" class="partly-confirmed-line">{{ reply.partlyConfirmed.line.text }}</p>
-            <p class="partly-confirmed-guide">‘못 찾음’으로 적은 조건은 뚜렷한 근거를 못 찾았어.</p>
+            <p class="partly-confirmed-guide">‘확실하지 않음’은 비슷한 글은 있지만 딱 맞는지 모르는 조건이고, ‘못 찾음’은 뚜렷한 근거를 못 찾은 조건이야.</p>
             <div class="result-strip">
               <PlaceCard
                 v-for="place in partlyConfirmed"

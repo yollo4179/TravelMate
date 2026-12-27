@@ -128,7 +128,7 @@ export function cardPreview(job) {
   return preview
 }
 
-// "조건은 확인하지 못한 곳"만 빠진 답. 그 구역이 아직 준비되지 않았을 때만 온다.
+// "조건이 딱 확인되지는 않은 곳"만 빠진 답. 그 구역이 아직 준비되지 않았을 때만 온다.
 export function confirmedAnswer(job) {
   return job?.status === JobStatus.RUNNING ? (job.preview?.answer ?? null) : null
 }
@@ -156,7 +156,7 @@ export function displayedResult(resultId, places) {
   return { resultId, placeIds: places.map((place) => place.placeId) }
 }
 
-// "조건은 확인하지 못한 곳". 서버에서 이 구역을 껐거나 넣을 곳이 없으면 빈 목록이다.
+// "조건이 딱 확인되지는 않은 곳". 서버에서 이 구역을 껐거나 넣을 곳이 없으면 빈 목록이다.
 export function partlyConfirmedPlaces(reply) {
   return reply?.partlyConfirmed?.items ?? []
 }

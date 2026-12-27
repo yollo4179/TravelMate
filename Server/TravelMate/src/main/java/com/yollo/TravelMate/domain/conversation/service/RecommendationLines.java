@@ -42,11 +42,6 @@ final class RecommendationLines {
                 : LiliFixedLines.filled(Line.NONE_CONFIRMED, values(guide, count)));
     }
 
-    /** 확인된 곳은 없고 "조건은 확인하지 못한 곳"만 있을 때. */
-    static List<DialogueCut> onlyPartlyConfirmed(LocationGuide guide) {
-        return List.of(LiliFixedLines.filled(Line.PARTLY_CONFIRMED_ONLY, values(guide, 0)));
-    }
-
     private static Map<String, String> values(
             LocationGuide guide,
             int count

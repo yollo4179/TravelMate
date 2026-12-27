@@ -226,7 +226,7 @@ class RecommendationReasonRunTest {
             }
         };
         var reranker = new RerankerSupportCheck(new BgeRerankerClient("http://127.0.0.1:8000", new SearchTracing(OpenTelemetry.noop().getTracer("evaluation"))), 0.01);
-        return new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), judge, new SupportCheck(List.of(reranker), SupportCheckMethod.RERANKER, mapper), new PartlyConfirmedPlaces(null, null, null, null, null, mapper, false, java.time.Duration.ZERO), new RecommendationExplainer(lili, reranker, mapper), new ConversationAnswerRenderer(mapper),
+        return new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), judge, new SupportCheck(List.of(reranker), SupportCheckMethod.RERANKER, mapper), new PartlyConfirmedPlaces(null, null, null, null, null, mapper, false, false, java.time.Duration.ZERO), new RecommendationExplainer(lili, reranker, mapper), new ConversationAnswerRenderer(mapper),
                 new PlaceCoverageService(new PlaceCoverageRepository(jdbc)), mapper);
     }
 

@@ -145,7 +145,7 @@ public class RecommendationJobService {
         }
     }
 
-    /** 앞에서 보여 준 장소. "조건은 확인하지 못한 곳"에 같은 곳을 또 넣지 않으려고 이어 간다. */
+    /** 앞에서 보여 준 장소. "조건이 딱 확인되지는 않은 곳"에 같은 곳을 또 넣지 않으려고 이어 간다. */
     private static List<Long> shownBefore(
             ConversationRequest request,
             SearchMemory previous

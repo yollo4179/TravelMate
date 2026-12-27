@@ -53,9 +53,9 @@ public class RecommendationAnswer {
     private final ObjectMapper mapper;
 
     /**
-     * @param shownBefore 앞에서 보여 준 장소. "조건은 확인하지 못한 곳"에만 넣지 않는다
+     * @param shownBefore 앞에서 보여 준 장소. "조건이 딱 확인되지는 않은 곳"에만 넣지 않는다
      * @param onSelected 설명을 기다리지 않고 먼저 보여 줄, 조건이 확인된 장소를 받는다
-     * @param onConfirmed "조건은 확인하지 못한 곳"이 아직 준비되지 않았을 때, 그것만 빠진 답을 먼저 받는다
+     * @param onConfirmed "조건이 딱 확인되지는 않은 곳"이 아직 준비되지 않았을 때, 그것만 빠진 답을 먼저 받는다
      */
     public ConversationResponse execute(
             ConversationRequest request,
@@ -88,13 +88,20 @@ public class RecommendationAnswer {
         var selected = cards(result, selection.recommended());
         if (!selection.recommended().isEmpty()) onSelected.accept(selected);
         // 설명을 만드는 동안 함께 찾아 기다리는 시간을 줄인다.
-        var partly = partlyConfirmed.execute(levels, judged, selection.recommended(), hidden(request, shownBefore), found.unusableSentences());
+        var partly = partlyConfirmed.execute(
+                levels,
+                judged,
+                checked,
+                selection.recommended(),
+                hidden(request, shownBefore),
+                found.unusableSentences()
+        );
         var confirmed = explained(request, query, found, selection, selected, RecommendationLines.execute(selection, guide)).toBuilder()
                 .location(guide)
                 .unconfirmed(unconfirmed(result, selection.unconfirmed()))
                 .build();
         partly.filter(pending -> !pending.isDone()).ifPresent(pending -> onConfirmed.accept(confirmed));
-        return withPartly(confirmed, result, partlyConfirmed.shown(partly), guide);
+        return withPartly(confirmed, result, partlyConfirmed.shown(partly));
     }
 
     private static List<Long> hidden(
@@ -105,19 +112,16 @@ public class RecommendationAnswer {
         return Stream.concat(shownBefore.stream(), request.searchContext().excludePlaceIds().stream()).toList();
     }
 
-    /** 확인된 곳이 없으면 "없어"와 새 구역을 LiLi의 한 문장으로 말하고, 구역에는 따로 문장을 두지 않는다. */
+    /** 확인된 곳이 없으면 새 구역을 LiLi의 말로 알리고, 구역에는 같은 문장을 또 두지 않는다. */
     private ConversationResponse withPartly(
             ConversationResponse confirmed,
             ConversationTool.Result result,
-            List<PartlyConfirmedPlaces.Shown> shown,
-            LocationGuide guide
+            List<PartlyConfirmedPlaces.Shown> shown
     ) {
         if (shown.isEmpty()) return confirmed;
-        if (!confirmed.items().isEmpty()) {
-            return confirmed.toBuilder().partlyConfirmed(partly(result, shown, LiliFixedLines.line(LiliFixedLines.Line.PARTLY_CONFIRMED_TOO))).build();
-        }
-        var lines = RecommendationLines.onlyPartlyConfirmed(guide);
-        return confirmed.toBuilder().message(lines.get(0).text()).emotion(lines.get(0).emotion()).dialogue(lines)
+        var line = LiliFixedLines.line(LiliFixedLines.Line.PARTLY_CONFIRMED);
+        if (!confirmed.items().isEmpty()) return confirmed.toBuilder().partlyConfirmed(partly(result, shown, line)).build();
+        return confirmed.toBuilder().message(line.text()).emotion(line.emotion()).dialogue(List.of(line))
                 .partlyConfirmed(partly(result, shown, null)).build();
     }
 

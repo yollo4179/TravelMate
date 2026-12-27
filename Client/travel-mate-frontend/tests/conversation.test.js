@@ -136,6 +136,7 @@ test('each LiLi cut becomes its own bubble, older replies keep their single mess
 test('places with unconfirmed conditions stay apart from the confirmed ones and carry their own notes', () => {
   const lines = [
     { kind: 'CONFIRMED', text: '확인: 공원', citations: [] },
+    { kind: 'UNCERTAIN', text: '확실하지 않음: 산책', citations: [] },
     { kind: 'UNVERIFIED', text: '못 찾음: 조용한지', citations: [] },
   ]
   const reply = {
@@ -148,7 +149,7 @@ test('places with unconfirmed conditions stay apart from the confirmed ones and 
   assert.deepEqual(placeNoteLines(reply.partlyConfirmed, 2), lines)
   assert.deepEqual(
     placeTexts('나무가 많다.', lines).lines.map((line) => line.text),
-    ['확인: 공원', '못 찾음: 조용한지'],
+    ['확인: 공원', '확실하지 않음: 산책', '못 찾음: 조용한지'],
   )
   assert.deepEqual(partlyConfirmedPlaces({ items: [], partlyConfirmed: null }), [])
   assert.deepEqual(partlyConfirmedPlaces(null), [])
@@ -168,7 +169,7 @@ test('cards are drawn early only from a running job that has them', () => {
   assert.equal(cardPreview({ status: 'SUCCEEDED', preview }), null)
 })
 const CONFIRMED = { type: 'PLACES', items: [{ placeId: 1 }], placeNotes: [] }
-const SECTION = { items: [{ placeId: 2 }], placeNotes: [], line: { text: '일부 조건만 확인된 곳도 있어.' } }
+const SECTION = { items: [{ placeId: 2 }], placeNotes: [], line: { text: '딱 맞는지는 확실하지 않지만, 볼 만한 곳은 있어.' } }
 async function follow(...jobs) {
   const shown = []
   const answer = await followJob(

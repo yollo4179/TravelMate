@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -58,6 +59,12 @@ public class RerankerSupportCheck implements SupportCheckStrategy {
         places.forEach(place -> place.met().forEach(condition ->
                 texts.computeIfAbsent(condition.text(), text -> new LinkedHashSet<>()).addAll(textsOf.apply(place, condition))));
         return texts.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> related(entry.getKey(), List.copyOf(entry.getValue()))));
+    }
+
+    /** 문턱을 넘지 못했어도 충족했다는 근거 가운데 그 조건과 가장 가까운 문장. */
+    Optional<Sentence> closest(List<Condition> conditions) {
+        return conditions.stream().flatMap(condition -> reranker.rerank(condition.text(), condition.supports(), Sentence::text).stream())
+                .max(Comparator.comparing(RerankClient.Scored::score)).map(RerankClient.Scored::candidate);
     }
 
     private Map<String, Float> related(

@@ -66,6 +66,8 @@ class PartlyConfirmedPlacesTest {
     /** 근거와 관계없다고 리랭커가 볼 조건. */
     private final Set<String> unrelated = new HashSet<>();
     private final List<List<Long>> askedPlaces = new ArrayList<>();
+    /** LLM은 충족이라 했으나 리랭커를 통과하지 못한 곳으로 남는 자리를 채울지. */
+    private boolean fillsWithUncertain;
     private String answer;
 
     @BeforeEach
@@ -109,6 +111,79 @@ class PartlyConfirmedPlacesTest {
         answer = answer("PREFER", conditions, said, excluded);
         assertThat(shown(message, judged(places, conditions), List.of(), List.of())).containsExactlyElementsOf(
                 expected == null ? List.of() : List.of(expected.split(" ")));
+    }
+
+    /** 리랭커를 통과하지 못하는 조건은 문구에 "?"를 붙인다. 필수 조건은 "!"를 붙인다. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', nullValues = "-", textBlock = """
+            # 질문 | 말한 종류 | 조건 | 장소 | 끌 때 | 켤 때
+            느긋한? 곳           | -    | 느긋한?         | 가:고궁:M 나:고궁:N 다:고궁:U 라:고궁:C      | -   | 가
+            느긋한? 곳           | -    | 느긋한?         | 가:고궁:M 나:고궁:M 다:고궁:M                | -   | 가 나
+            느긋한? 넓은 곳      | -    | 느긋한?,넓은    | 가:고궁:MU 나:고궁:MN 다:고궁:MM 라:고궁:NM  | 다 라 | 다 라
+            느긋한? 한가한? 곳   | -    | 느긋한?,한가한? | 가:고궁:MN 나:고궁:MM                        | -   | 나
+            느긋한? 안전한!? 곳  | -    | 느긋한?,안전한!? | 가:고궁:MM                                  | -   | -
+            느긋한? 안전한! 곳   | -    | 느긋한?,안전한! | 가:고궁:MM                                   | -   | 가
+            느긋한? 유모차? 곳   | -    | 느긋한?,유모차? | 가:고궁:MM                                   | -   | -
+            느긋한? 공원         | PARK | 느긋한?         | 가:고궁:M 나:근린공원:N                      | 나  | 나
+            """)
+    void leftSeatsAreFilledWithPlacesThatOnlyTheRerankerDoubts(
+            String message,
+            String said,
+            String conditions,
+            String places,
+            String without,
+            String with
+    ) {
+        List<String> texts = list(conditions);
+        unrelated.addAll(texts.stream().filter(text -> text.endsWith("?")).toList());
+        answer = levels(quoted(said), IntStream.range(0, texts.size()).mapToObj(index -> condition(index + 1, "WANTED",
+                part(texts.get(index), texts.get(index), texts.get(index).contains("!") ? "MUST" : "PREFER"))).toArray(String[]::new));
+        assertThat(shown(message, judged(places, conditions), List.of(), List.of())).containsExactlyElementsOf(names(without));
+        fillsWithUncertain = true;
+        assertThat(shown(message, judged(places, conditions), List.of(), List.of())).containsExactlyElementsOf(names(with));
+    }
+
+    @Test
+    void placesTheRerankerDoubtsComeAfterTheOthersAndOnlyWhenNothingIsConfirmed() {
+        fillsWithUncertain = true;
+        unrelated.addAll(List.of("느긋한", "한가한"));
+        answer = answer("PREFER", "느긋한,한가한,넓은", null, null);
+        var judged = judged("가:고궁:MMM 나:고궁:NNM 다:고궁:MMM", "느긋한,한가한,넓은");
+        assertThat(shown("느긋한 한가한 넓은 곳", judged, List.of(), List.of())).containsExactly("가", "나");
+
+        unrelated.add("넓은");
+        assertThat(shown("느긋한 한가한 넓은 곳", judged, List.of(), List.of())).containsExactly("가", "다");
+        assertThat(shown("느긋한 한가한 넓은 곳", judged, List.of(judged.get(1)), List.of())).isEmpty();
+        opposed.add(1L);
+        assertThat(shown("느긋한 한가한 넓은 곳", judged, List.of(), List.of())).containsExactly("다");
+    }
+
+    @Test
+    void aWholeConditionTheRerankerDoubtsStaysUncertainEvenWhenItsPartsPass() {
+        fillsWithUncertain = true;
+        String whole = "휴대용 의자 펴고 쉬기";
+        unrelated.add(whole);
+        answer = levels("", condition(1, "WANTED", part(whole, "의자 펴기", "PREFER")));
+        var shown = places(whole, judged("가:고궁:M", whole));
+        assertThat(shown).singleElement().satisfies(place -> assertThat(place.note().lines()).extracting(PlaceNote.Line::text)
+                .containsExactly("확실하지 않음: 의자 펴기 이름표", "후기에 이렇게 나와 있어: “글”"));
+
+        answer = levels("", condition(1, "WANTED", part(whole, "의자 펴기", "MUST")));
+        assertThat(places(whole, judged("가:고궁:M", whole))).isEmpty();
+    }
+
+    @Test
+    void onlyTheSentenceClosestToAnUncertainConditionIsQuoted() {
+        fillsWithUncertain = true;
+        unrelated.add("느긋한");
+        answer = answer("PREFER", "느긋한", null, null);
+        judged("가:고궁:M", "느긋한");
+        var far = new Sentence(1, Kind.VISITOR_REVIEW, new Citation(1L, "e", "s", "먼 글"));
+        var close = new Sentence(2, Kind.PLACE_DESCRIPTION, new Citation(1L, "e", "s", "가까운 글"));
+        var place = new JudgedPlace(new Place(1L, "가", List.of(far, close)), List.of(new Condition("느긋한", Verdict.MET, List.of(far, close), List.of())), List.of());
+        assertThat(places("느긋한 곳", List.of(place))).singleElement().satisfies(shown -> assertThat(shown.note().lines())
+                .extracting(line -> line.kind() + " " + line.text())
+                .containsExactly("UNCERTAIN 확실하지 않음: 느긋한 이름표", "UNCERTAIN 소개 글에 이렇게 나와 있어: “가까운 글”"));
     }
 
     @Test
@@ -244,6 +319,19 @@ class PartlyConfirmedPlacesTest {
     }
 
     @ParameterizedTest
+    @CsvSource(nullValues = "-", value = {"-, false", "true, true"})
+    void uncertainPlacesAreOffUnlessTheSettingTurnsThemOn(
+            String setting,
+            boolean enabled
+    ) {
+        new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withPropertyValues(setting == null ? new String[0] : new String[]{"CONVERSATION_UNCERTAIN_PLACES=" + setting})
+                .run(context -> assertThat(context.getEnvironment().getProperty("travelmate.conversation.partly-confirmed.uncertain.enabled", Boolean.class))
+                        .isEqualTo(enabled));
+    }
+
+    @ParameterizedTest
     @CsvSource(nullValues = "-", value = {"-, true", "false, false"})
     void theSectionIsOnUnlessTheSettingTurnsItOff(
             String setting,
@@ -306,7 +394,8 @@ class PartlyConfirmedPlacesTest {
             List<Long> hidden
     ) {
         var section = section(llm, true);
-        return section.shown(section.execute(section.start(message, judged), judged, recommended, hidden, Map.of()));
+        var checked = new RerankerSupportCheck(new RelatedUnlessListed(), 0.01).execute(judged);
+        return section.shown(section.execute(section.start(message, judged), judged, checked, recommended, hidden, Map.of()));
     }
 
     private PartlyConfirmedPlaces section(
@@ -322,6 +411,7 @@ class PartlyConfirmedPlacesTest {
                 cards,
                 mapper,
                 enabled,
+                fillsWithUncertain,
                 TIMEOUT
         );
     }
@@ -333,7 +423,8 @@ class PartlyConfirmedPlacesTest {
                 List<T> candidates,
                 Function<T, String> textOf
         ) {
-            return candidates.stream().map(candidate -> new Scored<>(candidate, unrelated.contains(query) ? 0.001f : 0.5f)).toList();
+            return candidates.stream().map(candidate -> new Scored<>(candidate, (unrelated.contains(query) ? 0.001f : 0.5f)
+                    + (textOf.apply(candidate).startsWith("가까운") ? 0.001f : 0))).toList();
         }
     }
 
@@ -402,6 +493,10 @@ class PartlyConfirmedPlacesTest {
 
     private static String quoted(String id) {
         return id == null ? "" : "\"" + id + "\"";
+    }
+
+    private static List<String> names(String places) {
+        return places == null ? List.of() : List.of(places.split(" "));
     }
 
     private static List<String> list(String values) {

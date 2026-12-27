@@ -176,6 +176,7 @@ p {
 .caution {
   color: #a4541c;
 }
+.uncertain,
 .unverified {
   color: #6b7f8c;
 }

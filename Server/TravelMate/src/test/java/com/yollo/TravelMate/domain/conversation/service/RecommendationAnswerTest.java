@@ -70,7 +70,7 @@ class RecommendationAnswerTest {
     private static final String NO_CREDIT = "크레딧 없음";
     private static final String LEVELS = "{\"conditions\":[{\"id\":1,\"role\":\"WANTED\",\"parts\":[{\"said\":\"조용한\",\"basis\":\"WISH\",\"text\":\"조용함\",\"label\":\"조용한지\",\"ifNotMet\":\"아쉽다\",\"level\":\"PREFER\"}]}],"
             + "\"missedMusts\":[],\"placeTypes\":[\"PARK\"],\"excludedPlaceTypes\":[]}";
-    // 조건을 나눈 답. null이면 "조건은 확인하지 못한 곳" 구역을 끈다.
+    // 조건을 나눈 답. null이면 "조건이 딱 확인되지는 않은 곳" 구역을 끈다.
     private String levels;
     private LocationGuide location;
     private Map<Long, Pattern> unusable = Map.of();
@@ -353,14 +353,14 @@ class RecommendationAnswerTest {
 
         assertThat(on.partlyConfirmed().items()).extracting(card -> card.path("placeId").asLong()).containsExactly(2L, 4L);
         assertThat(texts(on.partlyConfirmed().placeNotes().get(1))).containsExactly("CONFIRMED 확인: 공원", "UNVERIFIED 못 찾음: 조용한지");
-        assertThat(on.partlyConfirmed().line().text()).isEqualTo("일부 조건만 확인된 곳도 있어.");
+        assertThat(on.partlyConfirmed().line().text()).isEqualTo("딱 맞는지는 확실하지 않지만, 볼 만한 곳은 있어.");
         assertThat(on.toBuilder().partlyConfirmed(null).build()).isEqualTo(off);
         assertThat(broken).isEqualTo(off);
     }
 
     /** 확인된 곳이 있든 없든, 새 구역이 늦으면 그것만 빠진 답이 먼저 나가고 끝난 답과 나머지가 같다. */
     @ParameterizedTest
-    @CsvSource(nullValues = "-", value = {"1, -, MET, 일부 조건만 확인된 곳도 있어.", "-, 2, UNMET, -"})
+    @CsvSource(nullValues = "-", value = {"1, -, MET, '딱 맞는지는 확실하지 않지만, 볼 만한 곳은 있어.'", "-, 2, UNMET, -"})
     void theConfirmedAnswerIsSentFirstWhileTheNewSectionIsStillBeingMade(
             String supports,
             String opposes,
@@ -378,7 +378,7 @@ class RecommendationAnswerTest {
         if (line == null) {
             assertThat(first.message()).isEqualTo("찾아본 곳 중에는 확인된 곳이 없어.");
             assertThat(late.dialogue()).extracting(DialogueCut::text)
-                    .containsExactly("찾아본 곳 중에는 조건이 모두 확인된 곳은 없지만, 일부만 확인된 곳은 있어.");
+                    .containsExactly("딱 맞는지는 확실하지 않지만, 볼 만한 곳은 있어.");
             assertThat(late.partlyConfirmed().line()).isNull();
         } else {
             assertThat(late.message()).isEqualTo(first.message());
@@ -414,6 +414,7 @@ class RecommendationAnswerTest {
                 cards,
                 mapper,
                 levels != null,
+                false,
                 Duration.ofSeconds(5)
         );
     }

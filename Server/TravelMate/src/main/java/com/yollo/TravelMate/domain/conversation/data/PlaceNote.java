@@ -10,7 +10,8 @@ public record PlaceNote(
         List<Line> lines
 ) {
     public enum Kind {
-        CONFIRMED,   // "조건은 확인하지 못한 곳"에서 확인한 조건의 이름표
+        CONFIRMED,   // "조건이 딱 확인되지는 않은 곳"에서 확인한 조건의 이름표
+        UNCERTAIN,   // 같은 구역에서 맞다는 문장은 있으나 근거 확인을 통과하지 못한 조건의 이름표와 그 문장
         REASON,      // 조건에 맞는다고 확인한 사실
         CAUTION,     // 근거가 엇갈리거나 방문에 큰 불편이 되는 사실
         UNVERIFIED   // 근거가 없어 확인하지 못한 조건

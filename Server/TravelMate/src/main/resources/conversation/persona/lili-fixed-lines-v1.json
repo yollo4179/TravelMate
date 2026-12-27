@@ -39,12 +39,8 @@
     "text": "말한 조건에 다 맞는지는 확인하지 못했어. 카드에 어떤 점인지 적어 뒀어.",
     "emotion": "GUIDING"
   },
-  "PARTLY_CONFIRMED_ONLY": {
-    "text": "{within} 조건이 모두 확인된 곳은 없지만, 일부만 확인된 곳은 있어.",
-    "emotion": "GUIDING"
-  },
-  "PARTLY_CONFIRMED_TOO": {
-    "text": "일부 조건만 확인된 곳도 있어.",
+  "PARTLY_CONFIRMED": {
+    "text": "딱 맞는지는 확실하지 않지만, 볼 만한 곳은 있어.",
     "emotion": "GUIDING"
   },
   "JUDGMENT_UNAVAILABLE": {

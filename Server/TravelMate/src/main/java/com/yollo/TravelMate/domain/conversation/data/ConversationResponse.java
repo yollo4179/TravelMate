@@ -63,7 +63,7 @@ public record ConversationResponse(
             DialogueCut line
     ) {}
 
-    /** "조건은 확인하지 못한 곳". 확인된 곳과 섞지 않고 line과 함께 따로 보여 준다. */
+    /** "조건이 딱 확인되지는 않은 곳". 확인된 곳과 섞지 않고 line과 함께 따로 보여 준다. */
     public record PartlyConfirmed(
             List<JsonNode> items,
             List<PlaceNote> placeNotes,
