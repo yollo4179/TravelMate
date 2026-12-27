@@ -115,6 +115,8 @@ for attempt in {1..30}; do
       "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U ssafy -d travel_db -f /docker-entrypoint-initdb.d/03-place-recommendation-messaging.sql
     fi
     "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U ssafy -d travel_db -f /docker-entrypoint-initdb.d/06-planning-job-failure-dialogue.sql
+    # 몸 상태를 말한 질문은 이 표가 없으면 실패한다. 이미 있으면 아무것도 바꾸지 않는다.
+    "${compose[@]}" exec -T postgres psql -q -v ON_ERROR_STOP=1 -U ssafy -d travel_db < "$repo_dir/Docker/migrations/20261227c_place_accessibility.sql"
     db_ready=true
     break
   fi

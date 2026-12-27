@@ -3,6 +3,7 @@
 a) 무장애 정보는 접근로와 출입통로의 글을 아래 규칙으로 고른다.
 b) 소개 글과 후기는 사람이 읽고 고른 문장을 walkable-decisions.json의 해시로 찾는다. 후기 원문은 저장소에 두지 않는다.
 c) 다 도는 데 1시간이 넘는 코스(long_courses)는 다닐 수 있다고 적혀 있어도 뺀다.
+d) 주로 물놀이, 놀이기구, 운동을 하러 가는 곳(strenuous_places)도 뺀다.
 사용법: python select_walkable.py <컨테이너> <사용자> <장소 DB> <검색 DB>
 """
 import hashlib
@@ -16,6 +17,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 DECISIONS = json.loads((Path(__file__).parent / "walkable-decisions.json").read_text(encoding="utf-8"))
+LEFT_OUT = ("conflicts", "long_courses", "strenuous_places")
 CAN = re.compile(r"휠체어[^.]*(가능|쉬움|쉬운|손쉽|통과)|턱[이 ]*없|단차[가를는 ]*없|단차 없이|무단차|평탄|평지")
 CANNOT = re.compile(r"어려|어렵|불가|가파|계단|턱이 있|단차 있|단차가 있|경사가 있|오르막|좁")
 GROUND = re.compile(r"흙|돌|모래|잔디|박석|구간")
@@ -73,7 +75,7 @@ def text_row(place_db: list[str], search_db: list[str], decision: dict) -> dict:
 
 def main(container: str, user: str, place_database: str, search_database: str) -> None:
     place_db, search_db = [container, user, place_database], [container, user, search_database]
-    left_out = {decision["place_id"] for decision in DECISIONS["conflicts"] + DECISIONS["long_courses"]}
+    left_out = {decision["place_id"] for reason in LEFT_OUT for decision in DECISIONS[reason]}
     official = [row for row in official_rows(place_db) if row["place_id"] not in left_out]
     known = {row["place_id"] for row in official} | left_out
     texts = [text_row(place_db, search_db, decision) for decision in DECISIONS["text_facts"] if decision["place_id"] not in known]

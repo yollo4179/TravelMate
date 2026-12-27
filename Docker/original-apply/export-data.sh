@@ -17,10 +17,10 @@ if ! diff <(ids "$place_db" "SELECT id FROM places WHERE status = 'ACTIVE' ORDER
           <(ids "$search_db" "SELECT place_id FROM place_embeddings WHERE document_status = 'READY' ORDER BY place_id") > /dev/null; then
   echo '쓰는 장소와 검색할 수 있는 장소가 다릅니다. 색인을 끝낸 뒤 다시 만드세요' >&2; exit 1
 fi
-tables=(legal_districts legal_district_names places place_alias place_corrections place_merged_contents
-        place_programs place_visit_conditions place_closures tour_api_raw)
+mapfile -t tables < <(tr -d '\r' < "$here/data-tables.txt")
 export_db() { docker exec -e PGOPTIONS="-c default_transaction_read_only=on" "$container" pg_dump -U "$user" "$@"; }
-export_db -d "$place_db" --data-only "${tables[@]/#/--table=public.}" > "$out/places-data.sql"
+export_db -d "$place_db" --data-only --strict-names "${tables[@]/#/--table=public.}" > "$out/places-data.sql"
 export_db -d "$search_db" -Fc > "$out/travel_search_after.dump"
 bash "$here/counts.sh" "$container" "$user" "$place_db" "$container" "$user" "$search_db" | tee "$out/expected-counts.txt"
+bash "$here/check-data.sh" "$out"
 (cd "$out" && sha256sum places-data.sql travel_search_after.dump expected-counts.txt | tee SHA256SUMS)

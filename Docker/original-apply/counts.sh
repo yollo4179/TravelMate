@@ -9,6 +9,8 @@ SELECT 'places', count(*) FROM places WHERE status = 'ACTIVE';
 SELECT 'closures', count(*) FROM place_closures;
 SELECT 'visit_conditions', count(*) FROM place_visit_conditions;
 SELECT 'aliases', count(*) FROM place_alias;
+SELECT 'accessibility_raw', count(*) FROM tour_accessibility_raw;
+SELECT 'walkable', count(*) FROM place_walkable;
 SQL
 query "$4" "$5" "$6" <<'SQL'
 SELECT 'searchable_places', count(*) FROM place_embeddings WHERE document_status = 'READY';

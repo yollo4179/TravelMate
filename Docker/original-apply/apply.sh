@@ -8,12 +8,19 @@ data=${2:?자료 폴더를 주세요} backup=${3:?백업 폴더를 주세요}
 source "$1"
 (cd "$data" && sha256sum --quiet -c SHA256SUMS) || stop '자료 파일이 만들 때와 다릅니다'
 [ -s "$data/expected-counts.txt" ] || stop '자료 폴더에 expected-counts.txt가 없습니다. export-data.sh로 다시 만드세요'
+bash "$apply_dir/check-data.sh" "$data" || stop '필요한 자료가 없습니다. 아무것도 바꾸지 않았습니다'
 mkdir -p "$backup"
 case "$(cd "$backup" && pwd)/" in "$(cd "$apply_dir/../.." && pwd)/"*) stop '백업은 저장소 밖에 두세요' ;; esac
 [ -z "$(ls -A "$backup")" ] || stop '백업 폴더가 비어 있지 않습니다'
 check_settings || stop '설정이 정한 것과 다릅니다. README.md의 설정을 먼저 넣으세요'
 make_init_files
 confirm_target 적용
+# 표를 만들 SQL이 빠졌으면 자료를 넣다가 멈추게 된다. 대상에도 없고 만들 SQL도 없는 표를 먼저 찾는다.
+created=$(grep -oE '20[0-9]{6}[a-z]?_[a-z_]+' "$apply_dir/migrate-places.sh" | while read -r name; do cat "$apply_dir/../migrations/$name.sql"; done)
+existing=$(docker exec "${place[0]}" psql -U "${place[1]}" -d "${place[2]}" -Atc "SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+while read -r table; do
+  grep -qxF "$table" <<<"$existing" || grep -qE "CREATE TABLE (IF NOT EXISTS )?$table\b" <<<"$created" || stop "$table 표가 대상에 없고 만드는 SQL도 migrate-places.sh에 없습니다"
+done < <(tr -d '\r' < "$apply_dir/data-tables.txt")
 # 지난번 DB가 남아 있으면 이번에 되돌릴 때 이름이 겹쳐 실패한다. 서비스를 멈추기 전에 알린다. 지우지는 않는다.
 for target in "${place[*]}" "${search[*]}"; do
   read -r container user database <<<"$target"
