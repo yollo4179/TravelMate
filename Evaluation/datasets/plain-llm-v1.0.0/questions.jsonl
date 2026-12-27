@@ -1,0 +1,30 @@
+{"id": "A01", "group": "가", "kind": "공원", "query": "운동 기구가 잘 갖춰진 공원 추천해줘.", "request": {"message": "운동 기구가 잘 갖춰진 공원 추천해줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A02", "group": "가", "kind": "공원", "query": "퇴근하고 잠깐 들를 만한, 밤에도 밝은 공원 있을까?", "request": {"message": "퇴근하고 잠깐 들를 만한, 밤에도 밝은 공원 있을까?", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A03", "group": "가", "kind": "공원", "query": "가을에 은행나무가 예쁜 공원 알려줘.", "request": {"message": "가을에 은행나무가 예쁜 공원 알려줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A04", "group": "가", "kind": "공원", "query": "친구랑 배드민턴 칠 수 있는 공원 어디야?", "request": {"message": "친구랑 배드민턴 칠 수 있는 공원 어디야?", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A05", "group": "가", "kind": "산책길", "query": "개천 옆을 따라 걸을 수 있는 길 추천해줘.", "request": {"message": "개천 옆을 따라 걸을 수 있는 길 추천해줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A06", "group": "가", "kind": "산책길", "query": "30분쯤 가볍게 걸을 만한 숲길 알려줘.", "request": {"message": "30분쯤 가볍게 걸을 만한 숲길 알려줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A07", "group": "가", "kind": "산책길", "query": "눈 오는 날 걸으면 예쁜 길 있어?", "request": {"message": "눈 오는 날 걸으면 예쁜 길 있어?", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A08", "group": "가", "kind": "산책길", "query": "메타세쿼이아 나무가 늘어선 길을 걷고 싶어.", "request": {"message": "메타세쿼이아 나무가 늘어선 길을 걷고 싶어.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A09", "group": "가", "kind": "궁궐", "query": "경복궁 말고 덜 붐비는 궁궐 추천해줘.", "request": {"message": "경복궁 말고 덜 붐비는 궁궐 추천해줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A10", "group": "가", "kind": "궁궐", "query": "밤에 문 여는 궁궐 있어?", "request": {"message": "밤에 문 여는 궁궐 있어?", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A11", "group": "가", "kind": "궁궐", "query": "작아서 금방 둘러볼 수 있는 궁궐 알려줘.", "request": {"message": "작아서 금방 둘러볼 수 있는 궁궐 알려줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A12", "group": "가", "kind": "절", "query": "지하철역에서 가까운 도심 속 절 알려줘.", "request": {"message": "지하철역에서 가까운 도심 속 절 알려줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A13", "group": "가", "kind": "절", "query": "산속에 있지만 차로 갈 수 있는 절 있어?", "request": {"message": "산속에 있지만 차로 갈 수 있는 절 있어?", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A14", "group": "가", "kind": "절", "query": "오래된 탑이나 불상을 볼 수 있는 절이 궁금해.", "request": {"message": "오래된 탑이나 불상을 볼 수 있는 절이 궁금해.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A15", "group": "가", "kind": "전망", "query": "돈 안 내고 서울 야경을 볼 수 있는 곳 알려줘.", "request": {"message": "돈 안 내고 서울 야경을 볼 수 있는 곳 알려줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A16", "group": "가", "kind": "전망", "query": "엘리베이터로 올라가는 전망대 추천해줘.", "request": {"message": "엘리베이터로 올라가는 전망대 추천해줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A17", "group": "가", "kind": "전망", "query": "남산타워 말고 서울 시내가 한눈에 보이는 곳 있어?", "request": {"message": "남산타워 말고 서울 시내가 한눈에 보이는 곳 있어?", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A18", "group": "가", "kind": "거리", "query": "옷 가게 구경하면서 걸을 만한 거리 추천해줘.", "request": {"message": "옷 가게 구경하면서 걸을 만한 거리 추천해줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A19", "group": "가", "kind": "거리", "query": "외국 음식점이 모여 있는 거리 알려줘.", "request": {"message": "외국 음식점이 모여 있는 거리 알려줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "A20", "group": "가", "kind": "거리", "query": "거리 공연을 볼 수 있는 거리 있어?", "request": {"message": "거리 공연을 볼 수 있는 거리 있어?", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "B01", "group": "나", "kind": "카페", "query": "노트북 들고 오래 앉아 있기 좋은 카페 추천해줘.", "request": {"message": "노트북 들고 오래 앉아 있기 좋은 카페 추천해줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "B02", "group": "나", "kind": "카페", "query": "한옥에서 커피 마실 수 있는 카페 알려줘.", "request": {"message": "한옥에서 커피 마실 수 있는 카페 알려줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "B03", "group": "나", "kind": "맛집", "query": "혼자 가도 편한 국밥집 있어?", "request": {"message": "혼자 가도 편한 국밥집 있어?", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "B04", "group": "나", "kind": "맛집", "query": "부모님 모시고 갈 한정식집 추천해줘.", "request": {"message": "부모님 모시고 갈 한정식집 추천해줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "B05", "group": "나", "kind": "시장", "query": "빈대떡 같은 먹거리가 많은 시장 알려줘.", "request": {"message": "빈대떡 같은 먹거리가 많은 시장 알려줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "B06", "group": "나", "kind": "시장", "query": "빈티지 옷이나 오래된 물건을 구경할 시장 있어?", "request": {"message": "빈티지 옷이나 오래된 물건을 구경할 시장 있어?", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "B07", "group": "나", "kind": "박물관", "query": "초등학생 아이랑 갈 과학이나 자연 박물관 추천해줘.", "request": {"message": "초등학생 아이랑 갈 과학이나 자연 박물관 추천해줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "B08", "group": "나", "kind": "박물관", "query": "입장료 없는 박물관 알려줘.", "request": {"message": "입장료 없는 박물관 알려줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "B09", "group": "나", "kind": "미술관", "query": "조각 작품이 많은 미술관 추천해줘.", "request": {"message": "조각 작품이 많은 미술관 추천해줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "B10", "group": "나", "kind": "미술관", "query": "사진 전시를 주로 하는 미술관 있어?", "request": {"message": "사진 전시를 주로 하는 미술관 있어?", "history": [], "searchContext": {"region": "서울"}}}
