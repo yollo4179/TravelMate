@@ -32,10 +32,17 @@ bash rollback.sh rehearsal/target.sh server|databases $REHEARSAL_DIR/old [백업
 3. `Docker/build/stack/runtime.env`에 `settings.env`의 값과 비밀값을 넣는다. LangSmith로 보내지 않도록 `runtime.env`의 `LANGSMITH_API_KEY`와
    저장소 `.env`의 `LANGCHAIN_API_KEY`를 **함께** 비운다. 한쪽만 비우면 `stack-up.sh`가 다시 채운다.
    확인: `bash check-settings.sh ../build/stack/runtime.env ../../.env` (값은 보이지 않는다)
-4. 새 이미지를 먼저 만든다. 서비스를 멈춘 채 만들면 그만큼 오래 멈춘다.
+4. 새 이미지를 먼저 준비한다. 서비스를 멈춘 채 만들면 그만큼 오래 멈춘다.
+   연습에 쓴 커밋 뒤로 `Server`, `embedding-server`, `Docker`가 그대로면 연습한 이미지를 쓴다:
+   `docker tag travelmate-server:final-rehearsal travelmate-server:local`, `docker tag travelmate-embedding:final-rehearsal travelmate-embedding:local`
+   바뀌었으면 다시 만들고 2번 연습도 다시 한다(약 10분).
 5. `bash apply.sh original.target.sh <자료 폴더> <저장소 밖의 빈 백업 폴더>`
    설정이 다르면 시작하지 않는다. 장소, 후기, 휴관 등의 수가 `expected-counts.txt`와 다르면 서버를 켜기 전에 멈춘다. 그때는 4번의 `databases`로 되돌린다.
-6. `bash Docker/stack-up.sh`로 서버를 켜고 가입, 로그인, 추천, 일정을 확인한다.
+6. `bash Docker/stack-up.sh`로 서버를 켜고 가입, 로그인, 추천, 일정을 확인한다. 이 스크립트의 끝까지는 원본에서 돌려 본 적이 없다.
+   몸 상태도 확인한다: "임신한 아내랑 무리 없이"에 산(구룡산)이, 목발 질문에 물놀이장이 나오지 않아야 한다.
+
+2026-12-27 복사본 연습에서 서비스를 멈춘 때부터 새 서버가 켜질 때까지 89초였다. 되돌리기는 서버만 39초, DB까지 36초였다.
+원본은 GPU에 모델을 올리는 시간이 더 있다. 10분쯤 비워 둔다. 모든 사용자가 다시 로그인해야 한다.
 
 `apply.sh`는 서비스를 멈추기 전에 다음을 보고 하나라도 틀리면 멈춘다: 자료 파일의 해시, 필요한 표가 있고 비어 있지 않은지(`check-data.sh`),
 표를 만들 SQL이 있는지, 백업 폴더가 비었는지, 설정(`check-settings.sh`), 대상 이름, 지난번에 남긴 DB.
