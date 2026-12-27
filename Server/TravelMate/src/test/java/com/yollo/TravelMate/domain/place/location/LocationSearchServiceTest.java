@@ -364,7 +364,7 @@ class LocationSearchServiceTest {
 
     private LocationSearchService service(PlaceSearchTransport.Kind transport) {
         return new LocationSearchService(
-                new LocationQueryParser(llm, mapper, new DefaultResourceLoader(), true),
+                new LocationQueryParser(llm, mapper, new DefaultResourceLoader(), false),
                 List.of(new CurrentLocationResolver(transport), new NamedPlaceResolver(places, kakao, transport), new SelectedPlaceResolver(places),
                         new AdminAreaResolver(), new NoLocationResolver()),
                 new LocationRangePolicy(500, 1000, 2000, List.of(500, 1000, 2000, 3000)),
