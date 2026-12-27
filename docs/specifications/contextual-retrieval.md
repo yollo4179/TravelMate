@@ -489,6 +489,10 @@ FROM (
 어느 방식이든 최종 결과에는 상위·하위로 연결된 장소를 하나만 남기고 다음 순위로 채운다(`one_per_linked_place`).
 상위 장소가 같은 하위 장소끼리도 함께 나오지 않는다. 연결은 `place_embeddings.parent_place_id`에 있는 것만 본다.
 
+대화 추천의 1차 판정에 넣는 후기는 순위와 따로 정한다. `CONVERSATION_JUDGMENT_REVIEWS=ALL`이면 상위 10곳이 정해진 뒤
+gRPC `GetPlaceReviews`로 저장된 후기를 질문과 가까운 순서로 장소마다 최대 10개 읽어 판정 근거에 더한다. 후보, 순위, 리랭커 점수,
+일정 만들기는 바뀌지 않는다. 읽지 못하면 검색이 준 근거로 판정한다. 기본값 `NEAREST`는 순위를 매길 때 고른 후기만 쓴다.
+
 리랭커에 넣는 글은 `CONTEXTUAL_RERANK_INPUT`으로 정한다. BGE-M3 및 기존 BGE reranker의 모델·실행 전략·정밀도는 변경하지 않는다.
 
 - `base-and-review`(기본값): 질문과 가장 가까운 기본 설명 1개와 방문 후기 최대 1개를 `[기본 설명]`, `[방문 후기]`로

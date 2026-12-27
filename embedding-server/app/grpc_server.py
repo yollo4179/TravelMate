@@ -27,6 +27,8 @@ class Recommender(Protocol):
 
     async def place_texts(self, place_ids: list[int]) -> dict[int, list[str]]: ...
 
+    async def place_reviews(self, query: str, place_ids: list[int], limit_per_place: int) -> dict[int, list[dict[str, Any]]]: ...
+
 
 def _optional(message: Any, field: str) -> Any:
     return getattr(message, field) if message.HasField(field) else None
@@ -103,6 +105,19 @@ class RecommendationServicer(pb_grpc.RecommendationSearchServicer):
             LOGGER.exception("gRPC place texts failed")
             await context.abort(grpc.StatusCode.INTERNAL, "Place texts failed")
         return pb.PlaceTextsResponse(places=[pb.PlaceTexts(place_id=place_id, texts=found) for place_id, found in texts.items()])
+
+    async def GetPlaceReviews(self, request: pb.PlaceReviewsRequest, context: grpc.aio.ServicerContext) -> pb.PlaceReviewsResponse:
+        if not request.query.strip() or request.limit_per_place < 1:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Query and a positive limit are required")
+        try:
+            reviews = await self._search.place_reviews(request.query, list(request.place_ids), request.limit_per_place)
+        except Exception:
+            LOGGER.exception("gRPC place reviews failed")
+            await context.abort(grpc.StatusCode.INTERNAL, "Place reviews failed")
+        return pb.PlaceReviewsResponse(places=[
+            pb.PlaceReviews(place_id=place_id, evidence_chunks_json=json.dumps(found, ensure_ascii=False, allow_nan=False))
+            for place_id, found in reviews.items()
+        ])
 
 
 async def start_grpc_server(search: Recommender, address: str) -> tuple[grpc.aio.Server, int]:

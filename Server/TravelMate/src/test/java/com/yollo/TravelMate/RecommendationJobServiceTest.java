@@ -232,7 +232,7 @@ class RecommendationJobServiceTest {
                 mock(PlaceConversationEvidence.class), mock(ConversationSearchPipeline.class), new ConversationToolRegistry(List.of()),
                 mock(PlaceCardRepository.class), closures, mock(RepeatedQuestions.class), mapper);
         var service = new RecommendationJobService(jobs, searches,
-                new RecommendationAnswer(new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), new PartlyConfirmedPlaces(null, null, null, null, null, mapper, false, java.time.Duration.ZERO), new RecommendationExplainer(lili, check, mapper),
+                new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), new PartlyConfirmedPlaces(null, null, null, null, null, mapper, false, java.time.Duration.ZERO), new RecommendationExplainer(lili, check, mapper),
                         new ConversationAnswerRenderer(mapper), coverage, mapper),
                 mock(KakaoAnchorDetails.class), mapper);
         var queued = service.submit("owner", UUID.randomUUID(), request, QUERY);

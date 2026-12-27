@@ -439,7 +439,7 @@ class RecommendationAnswerTest {
         });
         var lili = new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper);
         var check = new RerankerSupportCheck(new FakeReranker(), 0.01);
-        return new RecommendationAnswer(new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), partlyConfirmed(lili, check), new RecommendationExplainer(lili, check, mapper),
+        return new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), partlyConfirmed(lili, check), new RecommendationExplainer(lili, check, mapper),
                 new ConversationAnswerRenderer(mapper), coverage, mapper).execute(
                 new ConversationRequest("조용한 공원 찾아줘", null, List.of()),
                 "조용한 곳",

@@ -12,10 +12,14 @@ import com.yollo.TravelMate.config.observability.SearchTracing;
 import com.yollo.TravelMate.domain.place.client.GrpcPlaceSearchTransport;
 import com.yollo.TravelMate.domain.place.client.PlaceSearchQuery;
 import com.yollo.TravelMate.domain.place.data.result.PlaceSemanticSearchResult;
+import com.yollo.TravelMate.domain.place.data.result.SearchEvidenceChunk;
 import com.yollo.TravelMate.domain.place.service.PlaceSemanticSearchService.RankingMode;
 import com.yollo.TravelMate.domain.plan.data.request.PlanContext;
 import com.yollo.TravelMate.grpc.search.v1.AreaType;
 import com.yollo.TravelMate.grpc.search.v1.PlaceItem;
+import com.yollo.TravelMate.grpc.search.v1.PlaceReviews;
+import com.yollo.TravelMate.grpc.search.v1.PlaceReviewsRequest;
+import com.yollo.TravelMate.grpc.search.v1.PlaceReviewsResponse;
 import com.yollo.TravelMate.grpc.search.v1.PlaceTexts;
 import com.yollo.TravelMate.grpc.search.v1.PlaceTextsRequest;
 import com.yollo.TravelMate.grpc.search.v1.PlaceTextsResponse;
@@ -138,6 +142,13 @@ class GrpcPlaceSearchTransportTest {
         );
     }
 
+    @Test
+    void placeReviewsKeepTheirOrderAndAreCheckedLikeSearchEvidence() throws Exception {
+        var reviews = transportAnswering(observer -> {}).placeReviews("걷기 좋은 곳", List.of(7L), 10);
+
+        assertEquals(List.of(chunk(mapper, ORIGINAL, WALK)), reviews.get(7L).stream().map(SearchEvidenceChunk::toJson).toList());
+    }
+
     private GrpcPlaceSearchTransport transportAnswering(ThrowingAnswer answer) throws Exception {
         String name = InProcessServerBuilder.generateName();
         server = InProcessServerBuilder.forName(name)
@@ -151,6 +162,15 @@ class GrpcPlaceSearchTransportTest {
                         } catch (Exception exception) {
                             observer.onError(exception);
                         }
+                    }
+
+                    @Override
+                    public void getPlaceReviews(PlaceReviewsRequest request, StreamObserver<PlaceReviewsResponse> observer) {
+                        assertEquals(List.of("걷기 좋은 곳", 10), List.of(request.getQuery(), request.getLimitPerPlace()));
+                        observer.onNext(PlaceReviewsResponse.newBuilder().addAllPlaces(request.getPlaceIdsList().stream()
+                                .map(id -> PlaceReviews.newBuilder().setPlaceId(id)
+                                        .setEvidenceChunksJson("[" + chunk(mapper, ORIGINAL, WALK) + "]").build()).toList()).build());
+                        observer.onCompleted();
                     }
 
                     @Override

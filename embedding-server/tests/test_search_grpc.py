@@ -34,6 +34,9 @@ class FakeSearch:
     async def place_texts(self, place_ids: list[int]) -> dict[int, list[str]]:
         return {place_id: ["설명", "후기"] for place_id in place_ids if place_id != 9}
 
+    async def place_reviews(self, query: str, place_ids: list[int], limit_per_place: int) -> dict[int, list[dict[str, Any]]]:
+        return {place_id: EVIDENCE[:limit_per_place] for place_id in place_ids if place_id != 9}
+
 
 def completed(*items: dict[str, Any]) -> dict[str, Any]:
     return {"items": list(items), "candidate_count": 12, "rerank_status": "APPLIED"}
@@ -97,6 +100,17 @@ class SearchGrpcTests(unittest.IsolatedAsyncioTestCase):
         async with grpc.aio.insecure_channel(f"127.0.0.1:{port}") as channel:
             response = await pb_grpc.RecommendationSearchStub(channel).GetPlaceTexts(pb.PlaceTextsRequest(place_ids=[7, 9]), timeout=10)
         self.assertEqual([(place.place_id, list(place.texts)) for place in response.places], [(7, ["설명", "후기"])])
+
+    async def test_place_reviews_come_back_by_place_and_a_missing_limit_is_refused(self) -> None:
+        server, port = await start_grpc_server(FakeSearch({}), "127.0.0.1:0")
+        self.addAsyncCleanup(server.stop, None)
+        async with grpc.aio.insecure_channel(f"127.0.0.1:{port}") as channel:
+            stub = pb_grpc.RecommendationSearchStub(channel)
+            response = await stub.GetPlaceReviews(pb.PlaceReviewsRequest(query="공원", place_ids=[7, 9], limit_per_place=10), timeout=10)
+            self.assertEqual([(place.place_id, json.loads(place.evidence_chunks_json)) for place in response.places], [(7, EVIDENCE)])
+            with self.assertRaises(grpc.aio.AioRpcError) as raised:
+                await stub.GetPlaceReviews(pb.PlaceReviewsRequest(query="공원", place_ids=[7]), timeout=10)
+            self.assertEqual(raised.exception.code(), grpc.StatusCode.INVALID_ARGUMENT)
 
     def test_generated_code_matches_the_shared_proto(self) -> None:
         try:

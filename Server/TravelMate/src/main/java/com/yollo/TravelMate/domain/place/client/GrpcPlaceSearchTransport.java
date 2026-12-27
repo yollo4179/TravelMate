@@ -25,6 +25,8 @@ import com.yollo.TravelMate.grpc.search.v1.AreaType;
 import com.yollo.TravelMate.grpc.search.v1.Coordinate;
 import com.yollo.TravelMate.grpc.search.v1.Filters;
 import com.yollo.TravelMate.grpc.search.v1.PlaceItem;
+import com.yollo.TravelMate.grpc.search.v1.PlaceReviews;
+import com.yollo.TravelMate.grpc.search.v1.PlaceReviewsRequest;
 import com.yollo.TravelMate.grpc.search.v1.PlaceTexts;
 import com.yollo.TravelMate.grpc.search.v1.PlaceTextsRequest;
 import com.yollo.TravelMate.grpc.search.v1.RankingMode;
@@ -117,6 +119,19 @@ public class GrpcPlaceSearchTransport implements PlaceSearchTransport {
                 .getPlaceTexts(PlaceTextsRequest.newBuilder().addAllPlaceIds(placeIds).build())
                 .getPlacesList().stream()
                 .collect(Collectors.toMap(PlaceTexts::getPlaceId, place -> List.copyOf(place.getTextsList())));
+    }
+
+    @Override
+    public Map<Long, List<SearchEvidenceChunk>> placeReviews(
+            String query,
+            Collection<Long> placeIds,
+            int limitPerPlace
+    ) {
+        var request = PlaceReviewsRequest.newBuilder().setQuery(query).addAllPlaceIds(placeIds).setLimitPerPlace(limitPerPlace).build();
+        return stub.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS)
+                .getPlaceReviews(request)
+                .getPlacesList().stream()
+                .collect(Collectors.toMap(PlaceReviews::getPlaceId, place -> evidence(place.getEvidenceChunksJson())));
     }
 
     @PreDestroy

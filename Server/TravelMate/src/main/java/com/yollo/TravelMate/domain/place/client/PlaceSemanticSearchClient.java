@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 
 import com.yollo.TravelMate.domain.conversation.pipeline.ModuleSelection;
 import com.yollo.TravelMate.domain.place.data.result.PlaceSemanticSearchResult;
+import com.yollo.TravelMate.domain.place.data.result.SearchEvidenceChunk;
 import com.yollo.TravelMate.domain.place.repository.LegalDistrictRepository;
 import com.yollo.TravelMate.domain.place.service.PlaceSemanticSearchService.RankingMode;
 import com.yollo.TravelMate.domain.plan.data.request.PlanContext;
@@ -83,6 +84,15 @@ public class PlaceSemanticSearchClient {
     /** 장소마다 검색에 쓰는 설명과 후기 원문 전부. */
     public Map<Long, List<String>> placeTexts(Collection<Long> placeIds) {
         return transport.placeTexts(placeIds);
+    }
+
+    /** 장소마다 저장된 방문 후기, 질문과 가까운 순서. */
+    public Map<Long, List<SearchEvidenceChunk>> placeReviews(
+            String query,
+            Collection<Long> placeIds,
+            int limitPerPlace
+    ) {
+        return transport.placeReviews(query, placeIds, limitPerPlace);
     }
 
     private static String blankToNull(String name) {

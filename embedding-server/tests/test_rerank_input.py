@@ -8,7 +8,7 @@ import sys
 from types import SimpleNamespace
 from typing import Any
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1])]
 from app.contextual.observation_search import ObservationFilter
@@ -96,6 +96,21 @@ class RerankInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(resolve_rerank_input(RerankInputMode.NEAREST_CHUNK, None), NearestChunkInput)
         for mode in RerankInputMode:
             self.assertIsInstance(resolve_rerank_input(mode, observation), NearestChunkInput)
+
+    async def test_place_reviews_keep_similarity_order_without_repeats_up_to_the_limit(self) -> None:
+        stubs = {f"app.{name}": SimpleNamespace(**{name: None}) for name in ("embedder", "reranker")}
+        stubs["app.embedder"].embedder = SimpleNamespace(embed=lambda texts: [[1.0, 0.0]])
+        with patch.dict(sys.modules, stubs):
+            sys.modules.pop("app.recommendation_search", None)
+            from app.recommendation_search import RecommendationSearch
+        rows = [{"place_id": place_id, "document": document(identifier, "공원", text), "score": score} for place_id, identifier, text, score in (
+            (1, "r1", "바람이 시원하다.", .9), (2, "r2", "사람이 많다.", .8), (1, "r3", "바람이 시원하다.", .7), (1, "r4", "벤치가 많다.", .6), (1, "r5", "넓다.", .5))]
+        connection = SimpleNamespace(fetch=AsyncMock(return_value=rows))
+        pool = MagicMock()
+        pool.acquire.return_value.__aenter__ = AsyncMock(return_value=connection)
+        found = await RecommendationSearch(pool).place_reviews("바람", [1, 2, 3], 2)
+        self.assertEqual({place_id: [chunk["chunk_id"] for chunk in chunks] for place_id, chunks in found.items()}, {1: ["r1", "r4"], 2: ["r2"]})
+        self.assertEqual(await RecommendationSearch(pool).place_reviews("바람", [], 2), {})
 
     def test_default_rollback_and_conflicting_settings(self) -> None:
         stubs = {f"app.{name}": SimpleNamespace(**{name: None}) for name in ("embedder", "reranker")}

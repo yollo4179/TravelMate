@@ -26,7 +26,7 @@ from app.contextual.original_fields import OriginalEvidenceMode, attach_original
 from app.contextual.result_mapping import result_item
 from app.contextual.contracts import SourceType
 from app.contextual.excerpts import VISIT_TOPICS, ReviewedExcerptModule
-from app.contextual.ranking import EvidenceCount, one_per_linked_place
+from app.contextual.ranking import EvidenceCount, evidence_document, one_per_linked_place
 from app.contextual.rerank_input import RerankInputMode, resolve_rerank_input
 
 RETRIEVE_TOP_K = 30
@@ -378,6 +378,39 @@ class RecommendationSearch:
         async with self.database_pool.acquire() as connection:
             rows = await connection.fetch(query, place_ids)
         return {row["place_id"]: list(dict.fromkeys(text for text in [row["description"], *(row["chunks"] or [])] if text)) for row in rows}
+
+    async def place_reviews(self, query: str, place_ids: list[int], limit_per_place: int) -> dict[int, list[dict[str, Any]]]:
+        """장소마다 저장된 방문 후기를 질문과 가까운 순서로 돌려준다. 같은 문장은 한 번만 담는다. 후기가 없는 장소는 빠진다."""
+        if not place_ids:
+            return {}
+        embedding = (await to_thread.run_sync(lambda: embedder.embed([query])))[0]
+        sql = """
+            SELECT a.place_id, c.document || jsonb_build_object('context_version', a.context_version,
+                       'metadata', s.document->'metadata') AS document,
+                   1 - (c.embedding <=> $1::vector) AS score
+            FROM place_active_chunks a
+            JOIN place_embeddings p USING(place_id)
+            JOIN retrieval_chunk_contexts c USING(chunk_id, context_version)
+            JOIN retrieval_chunks r USING(chunk_id)
+            JOIN retrieval_source_versions s USING(source_id, source_version)
+            WHERE a.place_id = ANY($2::bigint[]) AND a.role = 'subject' AND c.embedding IS NOT NULL
+              AND p.document_status = 'READY' AND p.source_version = p.latest_seen_version
+              AND c.document->'generation'->>'provider' = $3 AND c.document->'generation'->>'aspect' = ANY($4::text[])
+            ORDER BY c.embedding <=> $1::vector, a.slot
+        """
+        async with self.database_pool.acquire() as connection:
+            rows = await connection.fetch(
+                sql,
+                "[" + ",".join(map(str, embedding)) + "]",
+                place_ids,
+                ReviewedExcerptModule.PROVIDER,
+                [topic.value for topic in VISIT_TOPICS],
+            )
+        reviews: dict[int, dict[str, dict[str, Any]]] = {}
+        for row in rows:
+            document = evidence_document(row["document"])
+            reviews.setdefault(row["place_id"], {}).setdefault(document["chunk_text"], {**document, "semantic_score": float(row["score"])})
+        return {place_id: list(found.values())[:limit_per_place] for place_id, found in reviews.items()}
 
     async def _attach_original_fields(
         self,

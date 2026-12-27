@@ -12,6 +12,8 @@ service RecommendationSearch {
   rpc Recommend(RecommendRequest) returns (RecommendResponse);
   // 장소마다 검색에 쓰는 설명과 후기 원문을 모두 돌려준다.
   rpc GetPlaceTexts(PlaceTextsRequest) returns (PlaceTextsResponse);
+  // 이미 고른 장소마다 저장된 방문 후기를 질문과 가까운 순서로 돌려준다. 순위에는 쓰지 않는다.
+  rpc GetPlaceReviews(PlaceReviewsRequest) returns (PlaceReviewsResponse);
 }
 
 enum RankingMode {
@@ -98,4 +100,20 @@ message PlaceTexts {
 
 message PlaceTextsResponse {
   repeated PlaceTexts places = 1;
+}
+
+message PlaceReviewsRequest {
+  string query = 1;
+  repeated int64 place_ids = 2;
+  int32 limit_per_place = 3;
+}
+
+message PlaceReviews {
+  int64 place_id = 1;
+  // PlaceItem.evidence_chunks_json과 같은 문서의 배열.
+  string evidence_chunks_json = 2;
+}
+
+message PlaceReviewsResponse {
+  repeated PlaceReviews places = 1;
 }

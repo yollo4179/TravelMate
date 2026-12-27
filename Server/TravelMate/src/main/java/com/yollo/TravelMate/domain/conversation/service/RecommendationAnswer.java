@@ -43,6 +43,7 @@ public class RecommendationAnswer {
     private static final Logger log = LoggerFactory.getLogger(RecommendationAnswer.class);
     private static final int JUDGMENT_ONLY = 1;
     private static final int JUDGMENT_AND_EXPLANATION = 2;
+    private final JudgmentReviews reviews;
     private final RecommendationJudge judge;
     private final SupportCheck supports;
     private final PartlyConfirmedPlaces partlyConfirmed;
@@ -72,7 +73,7 @@ public class RecommendationAnswer {
         List<JudgedPlace> checked;
         Optional<CompletableFuture<ConditionLevels.Split>> levels;
         try {
-            judged = judge.execute(request, query, applied, RecommendationEvidence.of(result, found.unusableSentences()));
+            judged = judge.execute(request, query, applied, RecommendationEvidence.of(reviews.execute(result, query), found.unusableSentences()));
             levels = partlyConfirmed.start(request.message(), judged);
             checked = supports.execute(judged);
         } catch (Exception exception) {
