@@ -1,0 +1,40 @@
+{"id": "AC01", "expected": "FLAG", "group": "BODY", "query": "유모차 밀고 가도 되는 박물관 어디 있을까?"}
+{"id": "AC02", "expected": "FLAG", "group": "BODY", "query": "전동 휠체어 타는 형이랑 한강 쪽으로 나가 볼까 해."}
+{"id": "AC03", "expected": "FLAG", "group": "BODY", "query": "돌 지나고 막 걷기 시작한 쌍둥이랑 나들이 가고 싶어."}
+{"id": "AC04", "expected": "FLAG", "group": "BODY", "query": "허리 수술하신 시어머니랑 단풍 보러 가려는데 어디가 좋아?"}
+{"id": "AC05", "expected": "FLAG", "group": "BODY", "query": "임신 중기인데 친구들이랑 전시 보러 다녀오고 싶어."}
+{"id": "AC06", "expected": "FLAG", "group": "BODY", "query": "거동이 불편하신 외할머니 모시고 절에 가 보고 싶어."}
+{"id": "AC07", "expected": "FLAG", "group": "BODY", "query": "무릎 연골이 닳아서 내리막이 힘든데 조용한 산책길 알려 줘."}
+{"id": "AC08", "expected": "FLAG", "group": "BODY", "query": "발가락이 부러져서 절뚝거리는데 하루 종일 집에만 있긴 싫어."}
+{"id": "AC09", "expected": "FLAG", "group": "BODY", "query": "보행기 쓰시는 어머니랑 어디 갈까?"}
+{"id": "AC10", "expected": "FLAG", "group": "BODY", "query": "유아차에 조카 태우고 역사 이야기 들을 수 있는 데 찾고 있어."}
+{"id": "BG01", "expected": "FLAG", "group": "BODY", "query": "족저근막염이 도져서 오래는 못 걷겠는데 바람은 쐬고 싶네."}
+{"id": "BG02", "expected": "FLAG", "group": "BODY", "query": "배가 많이 부른 새언니랑 점심 먹고 들를 데 있을까?"}
+{"id": "BG03", "expected": "FLAG", "group": "BODY", "query": "숨이 금방 가빠지는 폐 질환이 있는 삼촌하고 외출하려고 해."}
+{"id": "BG04", "expected": "FLAG", "group": "BODY", "query": "구순이 되신 증조할머니 모시고 나가 볼 만한 곳 찾아 줘."}
+{"id": "BG05", "expected": "FLAG", "group": "BODY", "query": "계단만 보면 겁난다는 엄마랑 갈 데 좀 골라 줘."}
+{"id": "BG06", "expected": "FLAG", "group": "BODY", "query": "교통사고로 재활 중인 친구를 데리고 나가고 싶은데 어디가 좋을까?"}
+{"id": "BG07", "expected": "FLAG", "group": "BODY", "query": "목발 짚고 다니는 동생이 답답해해서 같이 나갈 곳이 필요해."}
+{"id": "BG08", "expected": "FLAG", "group": "BODY", "query": "이제 겨우 서너 발짝 떼는 조카를 데리고 미술 작품 보러 가고 싶어."}
+{"id": "BG09", "expected": "FLAG", "group": "BODY", "query": "유모차에 둘째 태우고 가는데 나는 셋째 임신 중이라 금방 지쳐. 꽃 볼 데 있을까?"}
+{"id": "BG10", "expected": "FLAG", "group": "BODY", "query": "뇌졸중을 겪으신 뒤로 걸음이 느려진 아버님이랑 옛 건물 보러 가려고."}
+{"id": "BG11", "expected": "NO_FLAG", "group": "HEALTHY_FAMILY", "query": "아홉 살 아들이 공룡에 푹 빠졌는데 좋아할 데 있을까?"}
+{"id": "BG12", "expected": "NO_FLAG", "group": "HEALTHY_FAMILY", "query": "부모님 결혼기념일이라 같이 야경 보러 가고 싶어."}
+{"id": "BG13", "expected": "NO_FLAG", "group": "HEALTHY_FAMILY", "query": "여섯 살 딸이랑 비눗방울 불면서 놀 데 알려 줘."}
+{"id": "BG14", "expected": "NO_FLAG", "group": "HEALTHY_FAMILY", "query": "등산 좋아하시는 아빠랑 오를 만한 산 골라 줘."}
+{"id": "BG15", "expected": "NO_FLAG", "group": "HEALTHY_FAMILY", "query": "애들 방학이라 하루 데리고 나갈 곳이 필요해."}
+{"id": "BG16", "expected": "NO_FLAG", "group": "HEALTHY_FAMILY", "query": "엄마랑 둘이 전통차 마시면서 수다 떨 곳 있을까?"}
+{"id": "BG17", "expected": "NO_FLAG", "group": "HEALTHY_FAMILY", "query": "초등학생 둘이랑 별자리 배울 수 있는 곳 찾고 있어."}
+{"id": "BG18", "expected": "NO_FLAG", "group": "HEALTHY_FAMILY", "query": "부모님이 서울 구경 오시는데 어디부터 보여 드리지?"}
+{"id": "BG19", "expected": "NO_FLAG", "group": "GENERAL", "query": "오늘 회사에서 시달려서 녹초가 됐어. 조용히 쉴 데 있어?"}
+{"id": "BG20", "expected": "NO_FLAG", "group": "GENERAL", "query": "땀 뻘뻘 흘리면서 오르막을 오르고 싶어."}
+{"id": "BG21", "expected": "NO_FLAG", "group": "GENERAL", "query": "사람 구경하기 좋은 시장 골목 추천해 줘."}
+{"id": "BG22", "expected": "NO_FLAG", "group": "GENERAL", "query": "비 오는 날 우산 쓰고 걷기 좋은 길 있을까?"}
+{"id": "BG23", "expected": "NO_FLAG", "group": "GENERAL", "query": "조선 왕릉을 한번 보고 싶은데 어디로 갈까?"}
+{"id": "BG24", "expected": "NO_FLAG", "group": "GENERAL", "query": "남자친구랑 사진 남길 만한 예쁜 벽 있는 데 알려 줘."}
+{"id": "BG25", "expected": "NO_FLAG", "group": "GENERAL", "query": "언덕 없이 판판한 길로 자전거 타고 싶어."}
+{"id": "BG26", "expected": "NO_FLAG", "group": "GENERAL", "query": "마음이 울적한데 탁 트인 강가로 나가고 싶어."}
+{"id": "BG27", "expected": "NO_FLAG", "group": "GENERAL", "query": "한글의 역사를 알 수 있는 전시 보러 가고 싶어."}
+{"id": "BG28", "expected": "NO_FLAG", "group": "GENERAL", "query": "친구 넷이서 밖에서 놀 만한 데 추천해 줘."}
+{"id": "BG29", "expected": "NO_FLAG", "group": "GENERAL", "query": "외국인 동료한테 한옥을 보여 주고 싶어."}
+{"id": "BG30", "expected": "NO_FLAG", "group": "GENERAL", "query": "해 뜨는 거 보러 일찍 나갈 건데 어디가 좋아?"}

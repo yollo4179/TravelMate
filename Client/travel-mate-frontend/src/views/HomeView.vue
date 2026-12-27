@@ -122,8 +122,6 @@ function rememberScope(location) {
   if (!location || location.applied) searchedLocation.value = location || null
 }
 const UNCONFIRMED_LABEL = '다른 후보 더 보기'
-const WITHOUT_BODY_CONDITION_LABEL = '몸 상태는 빼고 찾아보기'
-const bodyGuide = computed(() => (busy.value ? null : reply.value?.bodyGuide))
 const hasUnconfirmed = computed(() => !busy.value && reply.value?.unconfirmed?.items.length > 0)
 const followUps = computed(() => (busy.value ? [] : locationChoices(reply.value?.location, areas.value)))
 const applied = computed(() => appliedLabel(reply.value?.location, areas.value))
@@ -155,15 +153,6 @@ function choose(choice) {
     choice.label,
     // 카카오가 알려준 지점 이름과 구는 화면에만 보이고, 다음 대화에는 사용자가 말한 이름만 보낸다.
     choice.location.kakaoPlaceId ? reply.value.location.kakaoAnchor.name : choice.label,
-  )
-}
-// 몸 상태를 뺀 나머지 바람은 서버가 안내할 때 남겨 두었다.
-function searchWithoutBodyCondition() {
-  if (busy.value || !lastQuestion) return
-  const previous = { jobId: lastJobId, use: PreviousUse.WITHOUT_BODY_CONDITION }
-  ask(
-    { ...lastQuestion, text: WITHOUT_BODY_CONDITION_LABEL, location: { ...lastQuestion.location, previous } },
-    WITHOUT_BODY_CONDITION_LABEL,
   )
 }
 // 이미 받아 둔 장소를 보여 주기만 한다. 서버에 다시 묻지 않는다.
@@ -554,12 +543,6 @@ onMounted(loadOptions)
               @click="choose(choice)"
             >
               {{ choice.label }}
-            </button>
-          </div>
-          <div v-if="bodyGuide" class="follow-ups">
-            <a :href="bodyGuide.linkUrl" target="_blank" rel="noopener noreferrer">{{ bodyGuide.linkLabel }} ↗</a>
-            <button type="button" @click="searchWithoutBodyCondition">
-              {{ WITHOUT_BODY_CONDITION_LABEL }}
             </button>
           </div>
           <p v-if="places.length && applied" class="applied-range">⌖ {{ applied }}</p>
@@ -1038,7 +1021,6 @@ summary {
   gap: 8px;
   padding: 10px 22px;
 }
-.follow-ups a,
 .follow-ups button {
   border: 1px solid #86b9e4;
   border-radius: 14px;
