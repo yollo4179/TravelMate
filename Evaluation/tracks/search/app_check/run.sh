@@ -15,6 +15,7 @@ setting() { grep -E "^$1=" "$root/Server/TravelMate/.env" | head -1 | cut -d= -f
 openai() { python -X utf8 -c "import json,sys; print(json.load(open(sys.argv[1], encoding='utf-8'))[sys.argv[2]], end='')" "$root/.env.evaluation.json" "EVAL_OPENAI_$1"; }
 cleanup() {
   [ -z "${web_pid:-}" ] || kill "$web_pid" 2>/dev/null || true
+  docker logs "$search" > "$out/search.log" 2>&1 || true
   docker rm -f "$search" "$redis" > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -24,7 +25,9 @@ export DB_PASSWORD DB_USERNAME=travel_search DB_URL="jdbc:postgresql://127.0.0.1
 export DATABASE_URL_PREFIX="postgresql://$DB_USERNAME:$DB_PASSWORD@host.docker.internal:$db_port/"
 docker rm -f "$search" "$redis" > /dev/null 2>&1 || true
 docker run -d --name "$redis" -p 127.0.0.1:16379:6379 redis:7-alpine --save "" > /dev/null
-docker run -d --name "$search" -p 127.0.0.1:50061:50061 -e DATABASE_URL_PREFIX -e MODEL_SERVER_URL=http://host.docker.internal:8000 \
+# host.docker.internal을 거치면 같은 출발 포트를 다시 쓴 연결이 1분 넘게 멈춘다. 모델 서버와 같은 네트워크에서 직접 부른다.
+model_network="$(docker inspect travelmate-embedding --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' | head -1)"
+docker run -d --name "$search" --network "$model_network" -p 127.0.0.1:50061:50061 -e DATABASE_URL_PREFIX -e MODEL_SERVER_URL=http://travelmate-embedding:8000 \
   -e HF_HUB_OFFLINE=1 -e PYTHONDONTWRITEBYTECODE=1 -v docker_stack_models:/models:ro -v "$root:/repo:ro" -v "$out:/out" \
   -w /repo --entrypoint python travelmate-embedding:local \
   Evaluation/tracks/search/review_comparison/serve.py "$search_config" > /dev/null
@@ -45,5 +48,5 @@ export LLM_PROVIDER=OPENAI OPENAI_API_KEY="$(openai API_KEY)" OPENAI_BASE_URL="$
 export OPENAI_MODEL="$(openai MODEL)" OPENAI_CONTEXT_TOKENS="$(openai CONTEXT_TOKENS)" OPENAI_MODEL_OUTPUT_LIMIT="$(openai MODEL_OUTPUT_LIMIT)"
 export OPENAI_LIMITS_MODEL="$(openai LIMITS_MODEL)" OPENAI_LIMITS_SOURCE="$(openai LIMITS_SOURCE)"
 export EXECUTION_OBSERVATION_DIRECTORY="$out/observations"
-echo "준비되면 http://localhost:5173 을 여세요. 서버 로그: $out/server.log"
+echo "준비되면 http://localhost:5173 을 여세요. 서버 로그: $out/server.log, 검색 단계별 시간: $out/stage-times.jsonl, 검색 로그(끌 때 저장): $out/search.log"
 cd "$root/Server/TravelMate" && ./gradlew bootRun --offline --console=plain ${GRADLE_ARGS:-} > "$out/server.log" 2>&1

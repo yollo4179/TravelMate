@@ -6,12 +6,13 @@
 DB_PASSWORD=... bash Evaluation/tracks/search/review_comparison/run.sh <development|final> Evaluation/runs/search/<실행 이름>
 ```
 
-먼저 있어야 하는 것: 시험 DB 컨테이너(기본 포트 15433), `/embed`와 `/rerank`를 여는 검색 서버(기본 `http://host.docker.internal:8000`), 이미지 `travelmate-embedding:local`.
+먼저 있어야 하는 것: 시험 DB 컨테이너(기본 포트 15433), `/embed`와 `/rerank`를 여는 검색 서버(`travelmate-embedding` 컨테이너와 같은 Docker 네트워크에서 `http://travelmate-embedding:8000`), 이미지 `travelmate-embedding:local`.
 
 | 파일 | 하는 일 |
 |---|---|
 | `development.json`, `final.json` | 비교할 방식의 목록. `development`는 기준을 고를 때, `final`은 정한 뒤 확인할 때 쓴다 |
-| `serve.py` | 방식마다 gRPC 포트를 하나씩 연다. 모델은 떠 있는 검색 서버를 HTTP로 쓴다. 리랭킹 시간을 `rerank-times.jsonl`에 남긴다 |
+| `serve.py` | 방식마다 gRPC 포트를 하나씩 연다. 모델은 떠 있는 검색 서버를 HTTP로 쓴다. 리랭킹 시간을 `rerank-times.jsonl`에, 단계별 시간을 요청 ID와 함께 `stage-times.jsonl`에 남긴다. 컨테이너를 지우기 전에 로그를 `search.log`에 저장한다 |
+| `model_server.py` | 모델 서버와의 연결을 다시 쓴다. 연결은 2초로 끊고 한 번만 다시 시도하며, 계산은 300초까지 기다린다 |
 | `ReviewComparisonRunTest.java` | 개발용 20개, 또는 경험 30개·위치 12개·기존 질의 76개를 Spring 검색 코드로 보내 방식별 후보 전체를 쓴다 |
 | `check_development.py` | 사실 질문의 정답 순위, 붙은 후기 수, 경험 질문의 상위 3곳을 `checks.json`에 쓴다 |
 | `check_final.py` | 위치 해석, 범위 위반, 상위 3곳과 후보의 후기 있는 장소 수, 빠진 적용 전 후보, 1위가 바뀐 기존 질의, 리랭킹 시간을 `checks.json`에 쓴다 |
