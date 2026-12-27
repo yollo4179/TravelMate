@@ -24,7 +24,7 @@
     {"id": "HISTORIC_SITE", "name": "유적지", "words": ["유적지", "사적지"], "tourApiCodes": ["HS010700", "HS011000", "HS011200"], "nameEndings": ["유적"]},
     {"id": "MODERN_BUILDING", "name": "근대 건축물", "words": ["근대 건축물", "근대건축물", "근대 건물"], "tourApiCodes": ["HS011100"], "nameEndings": []},
     {"id": "MONUMENT", "name": "동상·기념비", "words": ["동상", "기념비", "기념탑", "비석"], "tourApiCodes": ["VE010500", "HS020100"], "nameEndings": ["동상", "기념비", "기념탑"]},
-    {"id": "TEMPLE", "name": "절", "words": ["절", "사찰", "산사"], "tourApiCodes": ["HS030100", "EX0401", "EX0402"], "nameEndings": []},
+    {"id": "TEMPLE", "name": "절", "words": ["절", "사찰", "산사"], "tourApiCodes": ["HS030100", "EX0401"], "nameEndings": []},
     {"id": "CATHEDRAL", "name": "성당", "words": ["성당"], "tourApiCodes": [], "nameEndings": ["성당"]},
     {"id": "CHURCH", "name": "교회", "words": ["교회"], "tourApiCodes": [], "nameEndings": ["교회"]},
     {"id": "MUSEUM", "name": "박물관", "words": ["박물관", "뮤지엄"], "tourApiCodes": ["VE070100"], "nameEndings": ["박물관", "뮤지엄"]},

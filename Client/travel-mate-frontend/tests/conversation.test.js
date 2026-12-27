@@ -11,6 +11,7 @@ import {
   cardPreview,
   placeNoteLines,
   partlyConfirmedPlaces,
+  areaLabel,
   districtLabel,
   searchLocation,
   appliedLabel,
@@ -210,9 +211,12 @@ test('the confirmed answer stays when the section is late or the job fails after
   assert.equal((await follow({ status: 'RUNNING' })).result, null)
   await assert.rejects(follow(running(CONFIRMED.items), new Error('network')))
 })
-test('a one-letter district is shown with its suffix, longer ones as stored', () => {
+test('a district is shown with its suffix, and a full name is not changed', () => {
   assert.equal(districtLabel('중'), '중구')
-  assert.equal(districtLabel('종로'), '종로')
+  assert.equal(districtLabel('종로'), '종로구')
+  assert.equal(districtLabel('종로구'), '종로구')
+  assert.equal(areaLabel({ region: '서울', city: '중' }), '서울 중구')
+  assert.equal(areaLabel({ region: '서울', city: null }), '서울')
   assert.equal(districtLabel(''), '')
 })
 test('no location is sent unless the turn needs one', () => {
@@ -256,6 +260,10 @@ test('the applied range is shown the way the user would say it', () => {
     '현재 위치에서 걸어서 10분 안',
   )
   assert.equal(applied({ type: 'ADMIN_AREA', label: '중', radiusMeters: null }), '중구 안')
+  const district = { applied: { type: 'ADMIN_AREA', label: '중', radiusMeters: null } }
+  const seoul = { region: '서울', cities: ['종로', '중'] }
+  assert.equal(appliedLabel(district, [seoul]), '서울 중구 안')
+  assert.equal(appliedLabel(district, [seoul, { region: '부산', cities: ['중'] }]), '중구 안')
   assert.equal(appliedLabel({ status: 'NEED_LOCATION', applied: null }), '')
   assert.equal(appliedLabel(undefined), '')
 })
@@ -265,6 +273,7 @@ test('the search scope is the range the server applied, or the chosen filters', 
   assert.equal(scopeLabel(chosen, null), '모든 지역')
   assert.equal(scopeLabel(chosen, station), '홍대입구역에서 1km 안')
   const seoul = { ...chosen, region: '서울', useArea: true }
+  assert.equal(scopeLabel({ ...chosen, region: '서울', city: '종로' }, null), '서울 종로구')
   assert.equal(scopeLabel(seoul, null), '서울 전체 · 지도 핀 반경 2.0km 안')
   assert.equal(scopeLabel(seoul, station), '서울 전체 · 홍대입구역에서 1km 안')
   assert.equal(scopeLabel(seoul, { applied: { type: 'ADMIN_AREA', label: '중' } }), '중구 안')

@@ -35,6 +35,7 @@ import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ResultType;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Termination;
+import com.yollo.TravelMate.domain.conversation.data.DialogueCut;
 import com.yollo.TravelMate.domain.conversation.data.LocationGuide;
 import com.yollo.TravelMate.domain.conversation.data.PlaceNote;
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationGenerationPipeline;
@@ -359,7 +360,7 @@ class RecommendationAnswerTest {
 
     /** 확인된 곳이 있든 없든, 새 구역이 늦으면 그것만 빠진 답이 먼저 나가고 끝난 답과 나머지가 같다. */
     @ParameterizedTest
-    @CsvSource(nullValues = "-", value = {"1, -, MET, 일부 조건만 확인된 곳도 있어.", "-, 2, UNMET, 딱 맞는 곳은 못 찾았는데"})
+    @CsvSource(nullValues = "-", value = {"1, -, MET, 일부 조건만 확인된 곳도 있어.", "-, 2, UNMET, -"})
     void theConfirmedAnswerIsSentFirstWhileTheNewSectionIsStillBeingMade(
             String supports,
             String opposes,
@@ -371,8 +372,18 @@ class RecommendationAnswerTest {
         levels = LEVELS;
         levelsReady = new CountDownLatch(1);
         var late = run(4, answers);
-        assertThat(confirmedFirst).containsExactly(late.toBuilder().partlyConfirmed(null).build());
-        assertThat(late.partlyConfirmed().line().text()).startsWith(line);
+        var first = confirmedFirst.get(0);
+        assertThat(late.toBuilder().partlyConfirmed(null).message(first.message()).emotion(first.emotion()).dialogue(first.dialogue()).build())
+                .isEqualTo(first);
+        if (line == null) {
+            assertThat(first.message()).isEqualTo("찾아본 곳 중에는 확인된 곳이 없어.");
+            assertThat(late.dialogue()).extracting(DialogueCut::text)
+                    .containsExactly("찾아본 곳 중에는 조건이 모두 확인된 곳은 없지만, 일부만 확인된 곳은 있어.");
+            assertThat(late.partlyConfirmed().line()).isNull();
+        } else {
+            assertThat(late.message()).isEqualTo(first.message());
+            assertThat(late.partlyConfirmed().line().text()).isEqualTo(line);
+        }
 
         levels = "{\"conditions\":[]}";
         levelsReady = new CountDownLatch(1);

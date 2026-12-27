@@ -103,10 +103,21 @@ export function validateReply(reply, emotions) {
   return reply
 }
 
-// places.city stores districts short (종로, 중); a one-letter one reads as a word only with its suffix, and every
-// one-letter district is a 구. The value sent to the server stays the stored form.
+// places.city stores districts short (종로, 중). The value sent to the server stays the stored form.
+// shortcut: 서울에는 구만 있다. 시·군이 있는 지역을 넣으면 접미사도 함께 받는다.
 export function districtLabel(city) {
-  return typeof city === 'string' && city.length === 1 ? `${city}구` : city
+  if (!city || (city.length > 1 && /[시군구]$/.test(city))) return city
+  return `${city}구`
+}
+
+export function areaLabel(place) {
+  return [place.region, districtLabel(place.city)].filter(Boolean).join(' ')
+}
+
+// 말로 정한 구에는 시·도가 없다. 지역 목록에서 그 구가 있는 시·도를 찾고, 여러 곳에 있으면 구만 보인다.
+function areaOf(city, areas) {
+  const found = areas.filter((area) => area.cities?.includes(city))
+  return areaLabel({ region: found.length === 1 ? found[0].region : '', city })
 }
 
 // A running recommendation job carries the searched cards before LiLi's words; anything else is ignored.
@@ -195,10 +206,10 @@ export function distanceLabel(meters) {
 }
 
 // 서버가 실제로 적용한 기준과 범위. 말한 것과 다르게 이해했으면 사용자가 바로 알아챌 수 있다.
-export function appliedLabel(location) {
+export function appliedLabel(location, areas = []) {
   const applied = location?.applied
   if (!applied) return ''
-  if (applied.type === LocationType.ADMIN_AREA) return `${districtLabel(applied.label)} 안`
+  if (applied.type === LocationType.ADMIN_AREA) return `${areaOf(applied.label, areas)} 안`
   const range = applied.walkMinutes
     ? `걸어서 ${applied.walkMinutes}분`
     : distanceLabel(applied.radiusMeters)
@@ -206,11 +217,13 @@ export function appliedLabel(location) {
 }
 
 // 입력창 위에 보이는 "찾는 범위". 말로 정한 위치로 찾았으면 서버가 실제로 적용한 범위를, 아니면 왼쪽에서 고른 지역을 보인다.
-export function scopeLabel(filters, location) {
+export function scopeLabel(filters, location, areas = []) {
   const area = filters.region
-    ? `${filters.region} ${districtLabel(filters.city) || '전체'}`
+    ? filters.city
+      ? areaLabel(filters)
+      : `${filters.region} 전체`
     : '모든 지역'
-  const applied = appliedLabel(location)
+  const applied = appliedLabel(location, areas)
   if (!applied)
     return filters.useArea
       ? `${area} · 지도 핀 반경 ${(filters.radius / 1000).toFixed(1)}km 안`
@@ -253,12 +266,12 @@ export function placeDistance(place, location, here) {
 }
 
 // 서버가 이어서 고르라고 준 것. 고르면 같은 질문을 location만 바꿔 다시 보낸다.
-export function locationChoices(location) {
+export function locationChoices(location, areas = []) {
   const places = (location?.choices || []).map((place) => ({
     // 이름에 이미 구가 들어 있으면(미타사(성동)) 한 번 더 붙이지 않는다.
     label:
       place.city && !place.name.includes(`(${place.city})`)
-        ? `${place.name} (${districtLabel(place.city)})`
+        ? `${place.name} (${areaOf(place.city, areas)})`
         : place.name,
     // 우리 장소 DB에 없어 카카오에서 찾은 후보에는 카카오 장소 ID만 있다.
     location: place.kakaoPlaceId

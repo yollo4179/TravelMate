@@ -90,8 +90,13 @@ public record PlaceCoverage(
             Sido region,
             String city
     ) {
+        /** 화면과 대사에 보이는 이름. 이미 시·군·구로 끝나면 그대로 둔다. shortcut: 서울에는 구만 있다. 시·군이 있는 지역을 넣으면 접미사도 저장한다. */
+        public static String label(String city) {
+            return city == null || city.length() > 1 && city.matches(".*[시군구]") ? city : city + "구";
+        }
+
         /**
-         * How LiLi says a stored district: "송파" reads as a place, but a one-letter name ("중") does not, and every
+         * How a user says a stored district: "송파" reads as a place, but a one-letter name ("중") does not, and every
          * one-letter district in Korea is a 구 (중구, 동구, 서구, 남구, 북구).
          */
         public static String spoken(String city) {

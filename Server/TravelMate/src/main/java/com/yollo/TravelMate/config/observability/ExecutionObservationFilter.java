@@ -66,7 +66,7 @@ public class ExecutionObservationFilter extends OncePerRequestFilter {
             if (request.getRequestURI().equals("/api/v1/conversation/turns/stream")) {
                 // 응답을 버퍼에 모으면 보낸 SSE 프레임이 생성이 끝날 때까지 보이지 않으므로, 스트림 요청은 요청 본문만 기록한다.
                 chain.doFilter(cachedRequest, response);
-                String rawBody = withoutCurrentLocation(new String(cachedRequest.getContentAsByteArray(), StandardCharsets.UTF_8));
+                String rawBody = CoordinateRedaction.execute(withoutCurrentLocation(new String(cachedRequest.getContentAsByteArray(), StandardCharsets.UTF_8)));
                 var input = mapper.createObjectNode().put("method", request.getMethod()).put("path", request.getRequestURI())
                         .put("rawBody", rawBody).put("bodySha256", LlmCallGuard.sha256(rawBody));
                 ObservationContext.record(ObservationContext.Event.API_REQUEST, input);
@@ -75,7 +75,7 @@ public class ExecutionObservationFilter extends OncePerRequestFilter {
             try {
                 chain.doFilter(cachedRequest, cachedResponse);
             } finally {
-                String rawBody = withoutCurrentLocation(new String(cachedRequest.getContentAsByteArray(), StandardCharsets.UTF_8));
+                String rawBody = CoordinateRedaction.execute(withoutCurrentLocation(new String(cachedRequest.getContentAsByteArray(), StandardCharsets.UTF_8)));
                 var input = mapper.createObjectNode().put("method", request.getMethod()).put("path", request.getRequestURI())
                         .put("rawBody", rawBody).put("bodySha256", LlmCallGuard.sha256(rawBody));
                 var output = mapper.createObjectNode().put("httpStatus", cachedResponse.getStatus())

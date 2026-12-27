@@ -106,9 +106,9 @@ public class SearchScopeGate implements LiliDecisionGate {
         if (context.area() != null) event.put("radiusMeters", context.area().radiusMeters());
         ObservationContext.record(ObservationContext.Event.SEARCH_SCOPE, event);
         var cut = LiliFixedLines.filled(found.conflict().line, Map.of(
-                "city", PlaceCoverage.District.spoken(found.district().city()),
-                "selected", found.selected() == null ? "" : PlaceCoverage.District.spoken(found.selected()),
-                "pinArea", found.pinArea() == null ? "" : PlaceCoverage.District.spoken(found.pinArea()),
+                "city", PlaceCoverage.District.label(found.district().city()),
+                "selected", found.selected() == null ? "" : PlaceCoverage.District.label(found.selected()),
+                "pinArea", found.pinArea() == null ? "" : PlaceCoverage.District.label(found.pinArea()),
                 "radiusKm", radius));
         return renderer.dialogue(null, decision.intent(), List.of(), List.of(cut), List.of(), Termination.COMPLETED, 1, List.of());
     }

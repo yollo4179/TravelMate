@@ -40,7 +40,7 @@
     "emotion": "GUIDING"
   },
   "PARTLY_CONFIRMED_ONLY": {
-    "text": "딱 맞는 곳은 못 찾았는데, 일부가 맞는 곳은 있어.",
+    "text": "{within} 조건이 모두 확인된 곳은 없지만, 일부만 확인된 곳은 있어.",
     "emotion": "GUIDING"
   },
   "PARTLY_CONFIRMED_TOO": {

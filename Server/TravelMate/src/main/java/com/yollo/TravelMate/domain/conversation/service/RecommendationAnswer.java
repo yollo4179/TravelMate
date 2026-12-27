@@ -94,9 +94,7 @@ public class RecommendationAnswer {
                 .unconfirmed(unconfirmed(result, selection.unconfirmed()))
                 .build();
         partly.filter(pending -> !pending.isDone()).ifPresent(pending -> onConfirmed.accept(confirmed));
-        return confirmed.toBuilder()
-                .partlyConfirmed(partly(result, partlyConfirmed.shown(partly), selection.recommended().isEmpty()))
-                .build();
+        return withPartly(confirmed, result, partlyConfirmed.shown(partly), guide);
     }
 
     private static List<Long> hidden(
@@ -107,16 +105,31 @@ public class RecommendationAnswer {
         return Stream.concat(shownBefore.stream(), request.searchContext().excludePlaceIds().stream()).toList();
     }
 
+    /** 확인된 곳이 없으면 "없어"와 새 구역을 LiLi의 한 문장으로 말하고, 구역에는 따로 문장을 두지 않는다. */
+    private ConversationResponse withPartly(
+            ConversationResponse confirmed,
+            ConversationTool.Result result,
+            List<PartlyConfirmedPlaces.Shown> shown,
+            LocationGuide guide
+    ) {
+        if (shown.isEmpty()) return confirmed;
+        if (!confirmed.items().isEmpty()) {
+            return confirmed.toBuilder().partlyConfirmed(partly(result, shown, LiliFixedLines.line(LiliFixedLines.Line.PARTLY_CONFIRMED_TOO))).build();
+        }
+        var lines = RecommendationLines.onlyPartlyConfirmed(guide);
+        return confirmed.toBuilder().message(lines.get(0).text()).emotion(lines.get(0).emotion()).dialogue(lines)
+                .partlyConfirmed(partly(result, shown, null)).build();
+    }
+
     private PartlyConfirmed partly(
             ConversationTool.Result result,
             List<PartlyConfirmedPlaces.Shown> shown,
-            boolean noneConfirmed
+            DialogueCut line
     ) {
-        if (shown.isEmpty()) return null;
         return new PartlyConfirmed(
                 ConversationResponse.itemsOf(result.type(), cards(result, shown.stream().map(PartlyConfirmedPlaces.Shown::place).toList()).publicData()),
                 shown.stream().map(PartlyConfirmedPlaces.Shown::note).toList(),
-                LiliFixedLines.line(noneConfirmed ? LiliFixedLines.Line.PARTLY_CONFIRMED_ONLY : LiliFixedLines.Line.PARTLY_CONFIRMED_TOO)
+                line
         );
     }
 

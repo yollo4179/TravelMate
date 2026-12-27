@@ -109,7 +109,7 @@ const places = computed(() => (reply.value?.type === 'PLACES' ? reply.value.item
 const partlyConfirmed = computed(() => partlyConfirmedPlaces(reply.value))
 // What the next search is limited to, shown by the chat because a range set on the map was easy to miss.
 const searchedLocation = ref(null)
-const searchScope = computed(() => scopeLabel(filters, searchedLocation.value))
+const searchScope = computed(() => scopeLabel(filters, searchedLocation.value, areas.value))
 // 왼쪽에서 범위를 바꾸면 앞 검색의 범위가 아니라 바꾼 범위를 보인다.
 watch(
   () => [scopeLabel(filters, null), filters.useArea && [filters.latitude, filters.longitude]].join(),
@@ -121,10 +121,10 @@ watch(
 function rememberScope(location) {
   if (!location || location.applied) searchedLocation.value = location || null
 }
-const UNCONFIRMED_LABEL = '확인 안 된 곳도 보기'
+const UNCONFIRMED_LABEL = '다른 후보 더 보기'
 const hasUnconfirmed = computed(() => !busy.value && reply.value?.unconfirmed?.items.length > 0)
-const followUps = computed(() => (busy.value ? [] : locationChoices(reply.value?.location)))
-const applied = computed(() => appliedLabel(reply.value?.location))
+const followUps = computed(() => (busy.value ? [] : locationChoices(reply.value?.location, areas.value)))
+const applied = computed(() => appliedLabel(reply.value?.location, areas.value))
 const plans = computed(() => (reply.value?.type === 'DRAFT' ? reply.value.items : []))
 async function send() {
   const text = draft.value.trim()
@@ -275,6 +275,11 @@ function showReply(result, resultId = null) {
   )
   holdReply(result, resultId)
 }
+// 말은 이미 했으므로 카드와 새 구역만 채운다. "확인된 곳이 없어"만은 새 구역까지 말하는 한 문장으로 바꾼다.
+function completeReply(result, resultId) {
+  messages.value.at(-1).text = dialogueCuts(result).at(-1).text
+  holdReply(result, resultId)
+}
 function holdReply(result, resultId) {
   reply.value = result
   kakaoPlaceId = result.location?.kakaoAnchor?.placeId || kakaoPlaceId
@@ -310,8 +315,7 @@ async function followRecommendation(jobId) {
     error.value = stopped
     return null
   }
-  // 말은 이미 했으므로 끝난 답으로 카드와 새 구역만 채운다.
-  showRecommendation(result, jobId, confirmedShown ? holdReply : showReply)
+  showRecommendation(result, jobId, confirmedShown ? completeReply : showReply)
   return result
 }
 function showRecommendation(result, jobId, show) {
@@ -531,7 +535,7 @@ onMounted(loadOptions)
             </article>
             <p v-if="progress" class="turn-progress" role="status">{{ progress }}<i /><i /><i /></p>
           </div>
-          <div v-if="followUps.length || hasUnconfirmed" class="follow-ups">
+          <div v-if="followUps.length" class="follow-ups">
             <button
               v-for="choice in followUps"
               :key="choice.label"
@@ -539,9 +543,6 @@ onMounted(loadOptions)
               @click="choose(choice)"
             >
               {{ choice.label }}
-            </button>
-            <button v-if="hasUnconfirmed" type="button" @click="showUnconfirmed">
-              {{ UNCONFIRMED_LABEL }}
             </button>
           </div>
           <p v-if="places.length && applied" class="applied-range">⌖ {{ applied }}</p>
@@ -563,7 +564,7 @@ onMounted(loadOptions)
             aria-labelledby="partly-confirmed-title"
           >
             <h3 id="partly-confirmed-title">조건은 확인하지 못한 곳</h3>
-            <p class="partly-confirmed-line">{{ reply.partlyConfirmed.line.text }}</p>
+            <p v-if="reply.partlyConfirmed.line" class="partly-confirmed-line">{{ reply.partlyConfirmed.line.text }}</p>
             <p class="partly-confirmed-guide">‘못 찾음’으로 적은 조건은 뚜렷한 근거를 못 찾았어.</p>
             <div class="result-strip">
               <PlaceCard
@@ -578,6 +579,9 @@ onMounted(loadOptions)
               />
             </div>
           </section>
+          <div v-if="hasUnconfirmed" class="follow-ups">
+            <button type="button" @click="showUnconfirmed">{{ UNCONFIRMED_LABEL }}</button>
+          </div>
           <div v-for="itinerary in plans" :key="itinerary.planId" class="itinerary">
             <h3>{{ itinerary.title }}</h3>
             <ol>

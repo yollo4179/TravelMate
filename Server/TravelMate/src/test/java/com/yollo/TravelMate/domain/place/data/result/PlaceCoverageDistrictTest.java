@@ -29,6 +29,9 @@ class PlaceCoverageDistrictTest {
     void aOneLetterDistrictIsSpokenWithItsSuffix() {
         assertEquals("중구", PlaceCoverage.District.spoken("중"));
         assertEquals("송파", PlaceCoverage.District.spoken("송파"));
+        assertEquals("중구", PlaceCoverage.District.label("중"));
+        assertEquals("종로구", PlaceCoverage.District.label("종로"));
+        assertEquals("종로구", PlaceCoverage.District.label("종로구"));
     }
 
     @Test

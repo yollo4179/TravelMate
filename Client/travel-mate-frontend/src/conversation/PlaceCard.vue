@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { VisitConditionLabels, placeDistance, placeTexts } from '@/conversation/contracts'
+import { VisitConditionLabels, areaLabel, placeDistance, placeTexts } from '@/conversation/contracts'
 
 const props = defineProps({
   place: { type: Object, required: true },
@@ -32,7 +32,7 @@ watch(() => texts.value.introduction, measure)
   <article class="place-card">
     <img v-if="place.imageUrl" :src="place.imageUrl" :alt="place.name" />
     <b>{{ place.name }}</b>
-    <span>{{ place.region }} {{ place.city }}</span>
+    <span>{{ areaLabel(place) }}</span>
     <span v-if="distance" class="distance">{{ distance }}</span>
     <p v-if="place.closingNotice" class="closing-notice">{{ place.closingNotice }}</p>
     <p v-if="visitCondition" class="visit-condition">

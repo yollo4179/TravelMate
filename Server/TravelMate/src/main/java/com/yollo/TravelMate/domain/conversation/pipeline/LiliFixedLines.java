@@ -31,10 +31,11 @@ public final class LiliFixedLines {
         FEW_CONFIRMED,
         FEW_CONFIRMED_WIDEN,
         NONE_CONFIRMED,
-        // "확인 안 된 곳도 보기"를 골랐을 때.
+        // "다른 후보 더 보기"를 골랐을 때.
         UNCONFIRMED_SHOWN,
-        // "조건은 확인하지 못한 곳"을 보일 때. 확인된 곳이 없을 때와 1곳일 때.
+        // "조건은 확인하지 못한 곳"을 보일 때. 확인된 곳이 없으면 "없어"와 이 구역을 한 문장으로 말한다: {within}.
         PARTLY_CONFIRMED_ONLY,
+        // 확인된 곳이 1곳일 때.
         PARTLY_CONFIRMED_TOO,
         JUDGMENT_UNAVAILABLE,
         SEARCH_FAILED,

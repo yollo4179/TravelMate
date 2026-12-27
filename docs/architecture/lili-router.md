@@ -54,7 +54,7 @@ flowchart TD
   - 서버가 번호로 판정을 정한다(`RecommendationJudge`): 양쪽 문장이 다 있으면 엇갈림, 없는 번호나 다른 장소의 번호가 섞이면 그 판정을 버리고 근거 없음.
   - LLM이 충족이라고 해도 고른 문장이 조건과 관계없으면 근거 없음으로 바꾼다(`SupportCheck`). 조건과 문장의 리랭커 점수가 `travelmate.conversation.judgment.min-support-score`(0.01) 이상인 문장만 남긴다.
   - 말한 조건이 **모두 충족**된 장소만 원래 순위대로 최대 3곳 추천한다(`RecommendationSelection`). 모자라도 채우지 않는다. 위치만 말해 확인할 조건이 없으면 상위 3곳을 보여 준다.
-  - 0곳이면 카드를 보내지 않고 `unconfirmed {items, placeNotes, line}`에 확인하지 못한 곳을 최대 3곳 담는다(일부 충족 → 엇갈림 → 근거 없음). 앱은 "확인 안 된 곳도 보기"를 누를 때만 보여 주고 서버를 다시 부르지 않는다. 불충족은 담지 않는다.
+  - 0곳이면 카드를 보내지 않고 `unconfirmed {items, placeNotes, line}`에 확인하지 못한 곳을 최대 3곳 담는다(일부 충족 → 엇갈림 → 근거 없음). 앱은 "다른 후보 더 보기"를 누를 때만 보여 주고 서버를 다시 부르지 않는다. 불충족은 담지 않는다. 0곳이면서 "조건은 확인하지 못한 곳" 구역이 나오면 두 안내를 한 문장으로 합쳐 `message`에 두고 구역의 `line`은 비운다.
   - `widerRadiusMeters`는 3곳을 채우지 못했고 넓히면 장소가 늘 때만 보낸다.
   - 사실 문장은 `placeNotes[{placeId, lines[{kind, text, citations}]}]`에 둔다(`RecommendationExplainer`). 조건을 가장 직접 말하는 근거가 첫 줄이고, 옮긴 문장이 조건을 빠뜨리면 원문 인용으로 바꾼다. 인용문은 서버가 번호로 원문에서 꺼낸다.
   - "확인하지 못했어요"는 서버가 쓴다. LLM이 엇갈림이나 불편을 빠뜨리면 서버가 원문으로 채운다.

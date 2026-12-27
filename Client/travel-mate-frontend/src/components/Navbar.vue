@@ -128,15 +128,15 @@ const logout = async () => {
 
 .logout-btn {
   background-color: transparent;
-  border: 1px solid #5288b4;
-  color: #5288b4;
+  border: 1px solid white;
+  color: white;
   padding: 0.4rem 0.8rem;
   border-radius: 4px;
   cursor: pointer;
 }
 
 .logout-btn:hover {
-  background-color: #5288b4;
-  color: white;
+  background-color: white;
+  color: #315c7d;
 }
 </style>

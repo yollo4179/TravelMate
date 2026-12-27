@@ -252,8 +252,8 @@ class LiliRouterTest {
         verifyNoInteractions(recommendations);
         assertEquals(ResultType.TEXT, response.type());
         assertEquals(1, response.dialogue().size(), "her promise to search there is replaced, not shown");
-        assertTrue(response.message().contains("송파 쪽에 반경 9.4km"), response.message());
-        assertTrue(response.message().contains("종로 쪽은 범위 밖"), response.message());
+        assertTrue(response.message().contains("송파구 쪽에 반경 9.4km"), response.message());
+        assertTrue(response.message().contains("종로구 쪽은 범위 밖"), response.message());
     }
 
     @Test
@@ -265,8 +265,8 @@ class LiliRouterTest {
         var response = respond(withContext("종로구 궁궐 보여 줘.", new PlaceSearchContext("서울", null, null, List.of(),
                 pin(37.58, 126.98, 500))));
         verifyNoInteractions(recommendations);
-        assertTrue(response.message().contains("반경 0.5km 안에는 종로 쪽 장소가 하나도"), response.message());
-        assertFalse(response.message().contains("핀이 종로 쪽"));
+        assertTrue(response.message().contains("반경 0.5km 안에는 종로구 쪽 장소가 하나도"), response.message());
+        assertFalse(response.message().contains("핀이 종로구 쪽"));
     }
 
     @Test
@@ -275,7 +275,7 @@ class LiliRouterTest {
         answer(decision("SEARCH_PLACES", "RECOMMENDATION", "종로 카페", "HAPPY", "종로 카페 찾아볼게!", List.of()));
         var response = respond(withContext("종로 카페 추천해 줘.", new PlaceSearchContext("서울", "강남", null, List.of(), null)));
         verifyNoInteractions(recommendations, scope);
-        assertTrue(response.message().contains("구·군이 강남 쪽으로 골라져 있어서 종로 쪽은"), response.message());
+        assertTrue(response.message().contains("구·군이 강남구 쪽으로 골라져 있어서 종로구 쪽은"), response.message());
     }
 
     @Test
