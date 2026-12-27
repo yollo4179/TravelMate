@@ -26,13 +26,35 @@ final class LocationMisreads {
                     + "(?![^.?!]{0,8}거리)");
     private static final Pattern SAYS_NEAR = Pattern.compile("근처|주변|인근|가까|멀지|코앞|걸어서|걸어갈|도보|여기|이\\s*동네|내\\s*위치|현재\\s*위치|(?:지금|내가)\\s*있는|(?:우리|내)\\s*(?:집|동네)|집에서");
 
+    /** 지금 있는 곳을 가리키는 말. "이 공원"처럼 이름 없이 가리키는 말도 든다. */
+    private static final Pattern SAYS_WHERE_I_AM = Pattern.compile(
+            "근처|주변|인근|근방|부근|가까|가깝|멀지|멀리\\s*(?:안|가지)|코앞|바로\\s*앞|걸어갈|걸어\\s*가|여기|이쪽|(?<![가-힣])이\\s*(?:동네|근처|주변)|(?<![가-힣])이\\s+[가-힣]"
+                    + "|(?:내|현재|지금)\\s*위치|현위치|(?:지금|내가)\\s*있는|(?:우리|내)\\s*(?:집|동네|숙소)|집에서|숙소에서");
+    private static final String AMOUNT = "(?:" + TIME + "|" + "(?:\\d+(?:\\.\\d+)?|[일이삼사오육칠팔구십백천]+)\\s*(?:km|m|킬로|미터|키로)[가-힣]{0,2}" + ")";
+    private static final String GO = "(?:갈|가는|가서|가면|도착|닿|이동)";
+    private static final String BY = "(?:걸어서|걸어|도보로?|(?<![가-힣])차로|차\\s*타고|버스로?|지하철로?|전철로?|택시로?|자전거로?|대중교통으로?)";
+    /** 거기서 가는 거리나 시간. "걸어서 둘러보기 좋은"이나 "한 시간 안에 둘러볼"은 그곳에서 하는 일이다. */
+    private static final Pattern SAYS_GOING = Pattern.compile(
+            "(?:" + BY + "|역에서)\\s*" + AMOUNT
+                    + "|" + BY + "[^.?!]{0,6}" + GO
+                    + "|" + AMOUNT + "\\s*(?:쯤|정도)?\\s*(?:거리(?!\\s*(?:추천|알려|구경))|(?:이내|안|내)(?:에서?|로|으로|의)?(?![^.?!]{0,12}(?:둘러|구경|돌아|볼|보고|끝)))"
+                    + "|" + AMOUNT + "[^.?!]{0,12}(?:" + GO + "|거리(?:에|로|의|\\s*안|\\s*내))",
+            Pattern.CASE_INSENSITIVE);
+
     private LocationMisreads() {}
 
+    /** @param requiresSpoken 지금 위치라는 답을, 사용자가 지금 있는 곳이나 거기서 가는 거리와 시간을 말했을 때만 믿는다 */
     static LocationQuery corrected(
             String message,
-            LocationQuery query
+            LocationQuery query,
+            boolean requiresSpoken
     ) {
-        return withoutImaginedTravel(message, withoutGenericAnchor(query));
+        boolean imagined = requiresSpoken && query.location().type() == LocationType.CURRENT_LOCATION && !saysCurrentLocation(message);
+        return imagined ? nowhere(query) : withoutImaginedTravel(message, withoutGenericAnchor(query));
+    }
+
+    private static boolean saysCurrentLocation(String message) {
+        return SAYS_WHERE_I_AM.matcher(message).find() || SAYS_GOING.matcher(message).find();
     }
 
     private static LocationQuery withoutGenericAnchor(LocationQuery query) {

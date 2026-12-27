@@ -19,6 +19,7 @@ import com.yollo.TravelMate.domain.place.data.result.SearchEvidenceChunk;
 import com.yollo.TravelMate.domain.conversation.service.RerankerSupportCheck;
 import com.yollo.TravelMate.domain.conversation.service.SupportCheck;
 import com.yollo.TravelMate.domain.conversation.service.PartlyConfirmedPlaces;
+import com.yollo.TravelMate.domain.conversation.service.SkippedModifiers;
 import com.yollo.TravelMate.domain.conversation.service.SupportCheckMethod;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliPrompts;
@@ -403,7 +404,7 @@ class RecommendationJobServiceTest {
                 mock(PlaceCardRepository.class), closures, walkable, mock(RepeatedQuestions.class), mapper);
         var calls = new RetriedCalls(java.time.Duration.ofSeconds(5));
         var service = new RecommendationJobService(jobs, searches, new BodyCondition(lili, mapper, calls, checksBodyCondition), new BodyGuide(lili, mapper, calls, guidesBody),
-                new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), new PartlyConfirmedPlaces(null, null, null, null, null, mapper, false, false, java.time.Duration.ZERO), new RecommendationExplainer(lili, check, mapper),
+                new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), new SkippedModifiers(null, null, null, null, mapper, false), new PartlyConfirmedPlaces(null, null, null, null, null, mapper, false, false, java.time.Duration.ZERO), new RecommendationExplainer(lili, check, mapper),
                         new ConversationAnswerRenderer(mapper), coverage, mapper),
                 mock(KakaoAnchorDetails.class), mapper);
         var queued = service.submit("owner", UUID.randomUUID(), request, QUERY);

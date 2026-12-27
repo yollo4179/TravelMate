@@ -74,6 +74,43 @@ class LocationMisreadsTest {
         assertThat(corrected(message, HERE, range)).isEqualTo(query(HERE, range));
     }
 
+    /** 지금 위치를 말하지 않았는데 지금 위치라고 답했을 때. 끄면 답을 그대로 둔다. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "신발 구경하면서 걸을 만한 거리 알려줘",
+            "15분쯤 천천히 걸을 만한 산길",
+            "마음이 답답해서 오래 걷고 싶어",
+            "걸어서 구경하기 좋은 마을",
+            "도보 답사하기 좋은 유적지",
+            "두 시간 안에 다 둘러볼 수 있는 궁",
+            "한 시간 걷고 나면 땀나는 길",
+            "비 오는 날 갈 만한 곳"
+    })
+    void anImaginedCurrentLocationIsRemoved(String message) {
+        var walking = new Range(null, 30, TravelMode.WALK, null);
+        assertThat(corrected(message, HERE, walking).location()).isEqualTo(NOWHERE);
+        assertThat(corrected(message, HERE, walking).range()).isEqualTo(NO_RANGE);
+        var station = new Location(LocationType.NAMED_PLACE, "서울역", null);
+        assertThat(corrected(message, station, NO_RANGE).location()).isEqualTo(station);
+        assertThat(LocationMisreads.corrected("신발 구경하면서 걸을 만한 거리 알려줘", query(HERE, NO_RANGE), false).location()).isEqualTo(HERE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "1.5km 안으로 찾아줘",
+            "500미터 이내",
+            "20분 안에 갈 수 있는 곳",
+            "이 공원 말고 다른 데",
+            "멀리 가지 않고 쉴 곳",
+            "도보 5분 거리에 있는 절",
+            "15분 정도 걸려서 갈 만한 곳",
+            "지금 있는 곳에서 갈 데",
+            "우리 집에서 산책 갈 곳"
+    })
+    void aSpokenCurrentLocationStays(String message) {
+        assertThat(corrected(message, HERE, NO_RANGE).location()).isEqualTo(HERE);
+    }
+
     /** 위치를 따로 말했으면 위치는 두고 이동 범위만 지운다. */
     @Test
     void theLocationTheUserNamedSurvives() {
@@ -89,7 +126,7 @@ class LocationMisreadsTest {
             Location location,
             Range range
     ) {
-        return LocationMisreads.corrected(message, query(location, range));
+        return LocationMisreads.corrected(message, query(location, range), true);
     }
 
     private static LocationQuery query(

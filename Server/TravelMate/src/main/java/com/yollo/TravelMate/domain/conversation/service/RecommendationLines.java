@@ -33,6 +33,13 @@ final class RecommendationLines {
                     canWiden ? Stream.of(LiliFixedLines.filled(Line.FEW_RESULTS_WIDEN, values(guide, count))) : Stream.empty()
             ).toList();
         }
+        // 확인하지 못한 점이 있는 곳이 섞였으면 모두 확인됐다고 말하지 않는다.
+        if (selection.unchecked().values().stream().anyMatch(told -> !told.isEmpty())) {
+            return Stream.concat(
+                    Stream.of(LiliFixedLines.filled(Line.SOME_UNCHECKED, values(guide, count))),
+                    canWiden ? Stream.of(LiliFixedLines.filled(Line.FEW_RESULTS_WIDEN, values(guide, count))) : Stream.empty()
+            ).toList();
+        }
         if (selection.isFull()) {
             return List.of(LiliFixedLines.filled(Line.CONFIRMED, Map.of("said", said(selection.conditions()), "count", String.valueOf(count))));
         }

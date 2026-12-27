@@ -111,7 +111,7 @@ class ProviderCreditTest {
         when(llm.chat(anyList(), anyList(), any(StructuredOutput.class))).thenThrow(new ProviderCreditException("status=429"));
         var request = mock(LocationSearchRequest.class);
         when(request.message()).thenReturn(QUESTION);
-        assertThat(catchThrowable(() -> new LocationQueryParser(llm, mapper, new DefaultResourceLoader()).execute(request)))
+        assertThat(catchThrowable(() -> new LocationQueryParser(llm, mapper, new DefaultResourceLoader(), true).execute(request)))
                 .isInstanceOf(ProviderCreditException.class);
         verify(llm, times(1)).chat(anyList(), anyList(), any(StructuredOutput.class));
     }

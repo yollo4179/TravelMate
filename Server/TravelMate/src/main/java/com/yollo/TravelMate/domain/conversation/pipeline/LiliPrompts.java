@@ -14,6 +14,7 @@ public final class LiliPrompts {
         BODY_CONDITION("classpath:conversation/prompts/v4-body-condition-system.txt"),
         SUPPORT_CHECK("classpath:conversation/prompts/v1-support-check-system.txt"),
         CONDITION_LEVELS("classpath:conversation/prompts/v2-condition-levels-system.txt"),
+        CONDITION_ROLES("classpath:conversation/prompts/v1-condition-roles-system.txt"),
         OPPOSING_EVIDENCE("classpath:conversation/prompts/v1-opposing-evidence-system.txt"),
         RECOMMENDATION("classpath:conversation/prompts/v2-recommendation-explanation-system.txt");
 

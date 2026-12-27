@@ -29,14 +29,20 @@ public class PlaceTypes {
      * @param words 사용자가 이 종류를 부르는 말
      * @param tourApiCodes TourAPI 분류 코드의 앞부분
      * @param nameEndings 장소 이름이 이 말로 끝나면 이 종류다
+     * @param otherEndings 위의 말로 끝나도 이 말로 끝나면 다른 종류다. "길"은 거리지만 "숲길"은 산책길이다
      */
     public record Type(
             String id,
             String name,
             List<String> words,
             List<String> tourApiCodes,
-            List<String> nameEndings
-    ) {}
+            List<String> nameEndings,
+            List<String> otherEndings
+    ) {
+        public Type {
+            otherEndings = otherEndings == null ? List.of() : otherEndings;
+        }
+    }
 
     /** "전시"처럼 넓은 말. 묶음 안의 종류 중 하나면 맞는 것으로 본다. */
     record Group(
@@ -132,6 +138,6 @@ public class PlaceTypes {
         if (corrections.containsKey(placeName)) return corrections.get(placeName).contains(type.id());
         if (sourceCategory != null && categoryNames.get(type.id()).contains(sourceCategory)) return true;
         String name = NAME_QUALIFIER.matcher(placeName).replaceAll("");
-        return type.nameEndings().stream().anyMatch(name::endsWith);
+        return type.nameEndings().stream().anyMatch(name::endsWith) && type.otherEndings().stream().noneMatch(name::endsWith);
     }
 }

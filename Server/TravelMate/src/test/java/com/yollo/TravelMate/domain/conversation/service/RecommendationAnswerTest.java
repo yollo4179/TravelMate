@@ -73,6 +73,10 @@ class RecommendationAnswerTest {
             + "\"missedMusts\":[],\"placeTypes\":[\"PARK\"],\"excludedPlaceTypes\":[]}";
     // 조건을 나눈 답. null이면 "조건이 딱 확인되지는 않은 곳" 구역을 끈다.
     private String levels;
+    // 조건에 이름표를 붙인 답. null이면 수식어를 넘기는 규칙을 끈다.
+    private String roles;
+    private String message = "조용한 공원 찾아줘";
+    private final RetriedCalls calls = new RetriedCalls(Duration.ofSeconds(5));
     private LocationGuide location;
     private Map<Long, Pattern> unusable = Map.of();
     private String reviewSource = "https://blog.naver.com/visitor/1";
@@ -417,14 +421,68 @@ class RecommendationAnswerTest {
         assertThat(confirmedFirst).isEmpty();
     }
 
+    private PlaceTypes types() {
+        return new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper);
+    }
+
+    private static PlaceCardRepository placeCards() {
+        var cards = mock(PlaceCardRepository.class);
+        when(cards.findByIds(any())).thenAnswer(call -> call.<List<Long>>getArgument(0).stream()
+                .collect(Collectors.toMap(Function.identity(), id -> new PlaceCard(id, "근린공원", null, null, null))));
+        return cards;
+    }
+
+    /** 1은 모두 확인, 2는 수식어만 근거 없음, 3은 핵심 목적이 근거 없음, 4는 수식어에 반대 근거. */
+    @Test
+    void aPlaceWithOnlyAnUnprovenModifierFollowsTheConfirmedOnesAndSaysWhatWasNotChecked() {
+        message = "꽃을 보면서 걷기 좋은 공원 찾아줘";
+        String judged = """
+                {"conditions":["꽃 보기","걷기 좋음"],"places":[%s,%s,%s,%s]}""".formatted(
+                both(1, "[1]", "[]", "MET", "[2]", "[]", "MET"),
+                both(2, "[3]", "[]", "MET", "[]", "[]", "NO_EVIDENCE"),
+                both(3, "[]", "[]", "NO_EVIDENCE", "[5]", "[]", "MET"),
+                both(4, "[7]", "[]", "MET", "[]", "[8]", "UNMET"));
+        var off = run(4, judged, explanation(""));
+        assertThat(placeIds(off)).containsExactly(1L);
+
+        roles = """
+                {"conditions":[{"id":1,"ifNotMet":"볼 것이 없다","role":"PURPOSE","label":"꽃을 볼 수 있는지"},
+                 {"id":2,"ifNotMet":"아쉽다","role":"MODIFIER","label":"걷기 좋은지"}],
+                 "anyOf":[],"missedBlockers":[],"placeTypes":["PARK"],"excludedPlaceTypes":[]}""";
+        var on = run(4, judged, explanation(""));
+        assertThat(placeIds(on)).containsExactly(1L, 2L);
+        assertThat(shownFirst).as("모두 확인된 곳은 이름표를 기다리지 않는다").hasSize(2);
+        assertThat(lines(on, 0)).isEqualTo(lines(off, 0));
+        assertThat(lines(on, 1)).containsExactly("REASON 장소 설명에 이렇게 나와 있어요: “장소2 소개 문장이다.”", "UNVERIFIED 걷기 좋은지는 확인하지 못했어");
+        assertThat(on.message()).isEqualTo("2곳 골라 봤어. 확인하지 못한 점은 카드에 적어 뒀어.");
+
+        roles = "{\"conditions\":[]}";
+        assertThat(run(4, judged, explanation(""))).as("이름표를 받지 못하면 모두 확인된 곳만").isEqualTo(off);
+        walkableOnly = true;
+        roles = "부르면 안 된다";
+        assertThat(placeIds(run(4, judged, explanation("")))).as("몸 상태를 말한 질문에는 쓰지 않는다").containsExactly(1L);
+    }
+
+    private static String both(
+            long id,
+            String firstSupports,
+            String firstOpposes,
+            String first,
+            String secondSupports,
+            String secondOpposes,
+            String second
+    ) {
+        return """
+                {"placeId":%d,"judgments":[{"condition":1,"supports":%s,"opposes":%s,"verdict":"%s"},
+                 {"condition":2,"supports":%s,"opposes":%s,"verdict":"%s"}],"inconvenience":[]}"""
+                .formatted(id, firstSupports, firstOpposes, first, secondSupports, secondOpposes, second);
+    }
+
     private PartlyConfirmedPlaces partlyConfirmed(
             LiliTurns lili,
             RerankerSupportCheck check
     ) {
-        var types = new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper);
-        var cards = mock(PlaceCardRepository.class);
-        when(cards.findByIds(any())).thenAnswer(call -> call.<List<Long>>getArgument(0).stream()
-                .collect(Collectors.toMap(Function.identity(), id -> new PlaceCard(id, "근린공원", null, null, null))));
+        var types = types();
         var search = mock(PlaceSemanticSearchClient.class);
         when(search.placeTexts(any())).thenAnswer(call -> call.<Collection<Long>>getArgument(0).stream()
                 .collect(Collectors.toMap(Function.identity(), id -> List.of("나무가 많다."))));
@@ -433,7 +491,7 @@ class RecommendationAnswerTest {
                 check,
                 new OpposingEvidence(lili, search, mapper),
                 types,
-                cards,
+                placeCards(),
                 mapper,
                 levels != null,
                 false,
@@ -463,6 +521,9 @@ class RecommendationAnswerTest {
                 levelsReady.await(2, TimeUnit.SECONDS);
                 return LlmTurn.builder().content(levels).build();
             }
+            if (invocation.<StructuredOutput>getArgument(2).name().equals(LiliTurnContract.CONDITION_ROLES_NAME)) {
+                return LlmTurn.builder().content(roles).build();
+            }
             if (invocation.<StructuredOutput>getArgument(2).name().equals(LiliTurnContract.OPPOSING_EVIDENCE_NAME)) {
                 return LlmTurn.builder().content("{\"places\":[{\"placeId\":2,\"opposes\":[]},{\"placeId\":4,\"opposes\":[]}]}").build();
             }
@@ -473,9 +534,10 @@ class RecommendationAnswerTest {
         });
         var lili = new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper);
         var check = new RerankerSupportCheck(new FakeReranker(), 0.01);
-        return new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), partlyConfirmed(lili, check), new RecommendationExplainer(lili, check, mapper),
+        return new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), 
+                new SkippedModifiers(new ConditionRoles(lili, types(), mapper), types(), placeCards(), calls, mapper, roles != null), partlyConfirmed(lili, check), new RecommendationExplainer(lili, check, mapper),
                 new ConversationAnswerRenderer(mapper), coverage, mapper).execute(
-                new ConversationRequest("조용한 공원 찾아줘", null, List.of()),
+                new ConversationRequest(message, null, List.of()),
                 "조용한 곳",
                 new RecommendationSearch.Found(new ConversationEvidencePreparation.Prepared(ConversationEvidencePreparation.State.READY,
                         ConversationTool.Name.SEARCH_PLACES, found(places)), location, walkableOnly, unusable),

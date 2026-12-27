@@ -13,7 +13,7 @@
     {"id": "GARDEN", "name": "수목원·정원", "words": ["수목원", "식물원", "정원", "온실"], "tourApiCodes": ["NA040700"], "nameEndings": ["수목원", "식물원", "정원", "온실"]},
     {"id": "WETLAND", "name": "생태공원·습지", "words": ["생태공원", "습지"], "tourApiCodes": ["NA030400"], "nameEndings": ["생태공원", "습지"]},
     {"id": "TRAIL", "name": "산책길", "words": ["둘레길", "산책길", "산책로", "산책 코스", "숲길", "흙길", "걷는 길", "코스"], "tourApiCodes": ["VE040300"], "nameEndings": ["둘레길", "산책길", "산책로", "숲길", "나들길", "꽃길", "코스"]},
-    {"id": "STREET", "name": "거리", "words": ["거리", "골목"], "tourApiCodes": ["VE040100"], "nameEndings": ["거리", "골목", "돌담길"]},
+    {"id": "STREET", "name": "거리", "words": ["거리", "골목"], "tourApiCodes": ["VE040100"], "nameEndings": ["거리", "골목", "길"], "otherEndings": ["둘레길", "산책길", "숲길", "나들길", "꽃길"]},
     {"id": "VILLAGE", "name": "마을", "words": ["마을"], "tourApiCodes": ["HS010600", "VE040200", "EX030100"], "nameEndings": ["마을"]},
     {"id": "PALACE", "name": "궁궐", "words": ["궁", "궁궐", "고궁"], "tourApiCodes": ["HS010100"], "nameEndings": ["궁"]},
     {"id": "FORTRESS", "name": "성곽", "words": ["성곽", "산성", "도성"], "tourApiCodes": ["HS010200"], "nameEndings": ["산성", "토성", "성곽"]},
@@ -56,6 +56,9 @@
     {"id": "RELIGIOUS_SITE", "name": "종교 시설", "words": ["종교 시설", "종교시설", "성지"], "types": ["TEMPLE", "CATHEDRAL", "CHURCH"]}
   ],
   "corrections": [
+    {"name": "명동", "types": ["STREET"], "reason": "소개 글이 '명동 거리는 … 약 1㎞ 정도의 거리를 말한다'고 그곳 자체를 거리라고 부름"},
+    {"name": "홍대", "types": ["STREET"], "reason": "소개 글이 '청춘들의 아지트 홍대 거리'라고 그곳 자체를 거리라고 부름"},
+    {"name": "이태원 관광특구", "types": ["STREET"], "reason": "소개 글이 '쇼핑과 유흥의 거리'라고 그곳 자체를 거리라고 부름"},
     {"name": "거북선나루터(이촌 수상훈련장)", "types": [], "reason": "강이 아니라 도하 체험과 수상 레포츠를 하는 선착장"},
     {"name": "한강플플", "types": [], "reason": "전망대였던 뚝섬 자벌레를 실내 체험과 휴식 공간으로 바꿈"},
     {"name": "크라운해태 키즈뮤지엄", "types": [], "reason": "이름만 뮤지엄이고 놀이를 하는 어린이 체험 공간"},

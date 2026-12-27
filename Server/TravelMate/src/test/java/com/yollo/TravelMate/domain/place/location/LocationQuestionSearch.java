@@ -37,7 +37,7 @@ public final class LocationQuestionSearch {
         when(llm.chat(any(), any(), any())).thenReturn(LlmTurn.builder().content(parsedAnswer.toString()).build());
         var places = new AnchorPlaceRepository(jdbc);
         return new LocationSearchService(
-                new LocationQueryParser(llm, new ObjectMapper(), new DefaultResourceLoader()),
+                new LocationQueryParser(llm, new ObjectMapper(), new DefaultResourceLoader(), true),
                 List.of(new CurrentLocationResolver(PlaceSearchTransport.Kind.GRPC),
                         // 평가 질문의 기준 위치는 모두 장소 DB에 있다.
                         new NamedPlaceResolver(places, mock(KakaoAnchorFinder.class), PlaceSearchTransport.Kind.GRPC),

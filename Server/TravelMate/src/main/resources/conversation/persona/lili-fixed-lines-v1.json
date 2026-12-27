@@ -35,6 +35,10 @@
     "text": "{within} 확인된 곳이 없어.",
     "emotion": "THINKING"
   },
+  "SOME_UNCHECKED": {
+    "text": "{count}곳 골라 봤어. 확인하지 못한 점은 카드에 적어 뒀어.",
+    "emotion": "GUIDING"
+  },
   "UNCONFIRMED_SHOWN": {
     "text": "말한 조건에 다 맞는지는 확인하지 못했어. 카드에 어떤 점인지 적어 뒀어.",
     "emotion": "GUIDING"

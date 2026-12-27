@@ -49,7 +49,7 @@ class LocationParseRunTest {
                         .build(),
                 new LlmCallGuard(mapper, new ExecutionRecorder(directory.toString()))
         ).inputCountPolicy(InputCountPolicy.LOCAL_BOUND_FIRST);
-        var parser = new LocationQueryParser(llm, mapper, new DefaultResourceLoader());
+        var parser = new LocationQueryParser(llm, mapper, new DefaultResourceLoader(), true);
         List<String> answers = new ArrayList<>();
         for (String line : Files.readAllLines(QUESTIONS)) {
             JsonNode question = mapper.readTree(line);

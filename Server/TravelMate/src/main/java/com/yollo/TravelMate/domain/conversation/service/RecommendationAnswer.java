@@ -49,6 +49,7 @@ public class RecommendationAnswer {
     private final JudgmentReviews reviews;
     private final RecommendationJudge judge;
     private final SupportCheck supports;
+    private final SkippedModifiers skippedModifiers;
     private final PartlyConfirmedPlaces partlyConfirmed;
     private final RecommendationExplainer explainer;
     private final ConversationAnswerRenderer renderer;
@@ -91,12 +92,20 @@ public class RecommendationAnswer {
                     .location(found.location() == null ? null : found.location().withoutWider()).build();
         }
         // 몸 상태를 말했으면 어느 구역이든 볼거리를 말한 글을 인용할 수 있는 곳만 보인다.
-        var selection = RecommendationSelection.of(found.walkableOnly() ? checked.stream().filter(place -> !place.met().isEmpty()).toList() : checked);
+        var allConfirmed = RecommendationSelection.of(found.walkableOnly() ? checked.stream().filter(place -> !place.met().isEmpty()).toList() : checked);
+        if (!allConfirmed.recommended().isEmpty()) onSelected.accept(cards(result, allConfirmed.recommended()));
+        // 몸 상태를 말한 질문은 다닐 수 있다고 적힌 곳만 엄하게 고르므로 확인하지 못한 것을 넘기지 않는다.
+        var selection = found.walkableOnly() ? allConfirmed : allConfirmed.with(skippedModifiers.execute(
+                request.message(),
+                checked,
+                allConfirmed.recommended(),
+                allConfirmed.left()
+        ));
         if (found.walkableOnly() && selection.recommended().size() <= PartlyConfirmedPlaces.MAX_CONFIRMED_PLACES) levels = partlyConfirmed.start(request.message(), judged);
         // 3곳을 다 채웠으면 넓힐 까닭이 없다. 모자라도 넓히는 것은 사용자가 고른다.
         var guide = found.location() != null && selection.isFull() ? found.location().withoutWider() : found.location();
         var selected = cards(result, selection.recommended());
-        if (!selection.recommended().isEmpty()) onSelected.accept(selected);
+        if (!selection.unchecked().isEmpty()) onSelected.accept(selected);
         // 설명을 만드는 동안 함께 찾아 기다리는 시간을 줄인다.
         var partly = partlyConfirmed.execute(
                 levels,
@@ -173,18 +182,29 @@ public class RecommendationAnswer {
             List<DialogueCut> lines
     ) {
         var places = selection.recommended();
-        if (!RecommendationExplainer.hasFacts(places)) return answer(selected, RecommendationExplainer.quotedNotes(places), lines, JUDGMENT_ONLY);
+        if (!RecommendationExplainer.hasFacts(places)) return answer(selected, withUnchecked(RecommendationExplainer.quotedNotes(places), selection), lines, JUDGMENT_ONLY);
         try {
             var prepared = found.prepared();
             var notes = explainer.execute(request, facts(request, query,
                     new ConversationEvidencePreparation.Prepared(prepared.state(), prepared.source(), selected)), places);
-            return answer(selected, notes, lines, JUDGMENT_AND_EXPLANATION);
+            return answer(selected, withUnchecked(notes, selection), lines, JUDGMENT_AND_EXPLANATION);
         } catch (Exception exception) {
             log.warn("추천 설명 실패: {}", FailureCause.of(exception));
             // 판정은 끝났으므로 원문 인용으로 이유와 주의를 알린다.
-            return answer(selected, RecommendationExplainer.quotedNotes(places), lines, JUDGMENT_AND_EXPLANATION)
+            return answer(selected, withUnchecked(RecommendationExplainer.quotedNotes(places), selection), lines, JUDGMENT_AND_EXPLANATION)
                     .toBuilder().termination(LiliTurns.termination(exception)).build();
         }
+    }
+
+    /** 확인하지 못한 수식어를 정해진 말로 바꿔 적는다. 종류는 이름이나 분류로 확인했으므로 적지 않는다. */
+    private static List<PlaceNote> withUnchecked(
+            List<PlaceNote> notes,
+            RecommendationSelection selection
+    ) {
+        return notes.stream().map(note -> selection.unchecked().containsKey(note.placeId()) ? new PlaceNote(note.placeId(), Stream.concat(
+                note.lines().stream().filter(line -> line.kind() != PlaceNote.Kind.UNVERIFIED),
+                selection.unchecked().get(note.placeId()).stream().map(text -> new PlaceNote.Line(PlaceNote.Kind.UNVERIFIED, text, List.of()))
+        ).toList()) : note).toList();
     }
 
     /** 이미 받은 판정과 원문 인용만으로 만들어 두어, 사용자가 보겠다고 할 때 LLM을 다시 부르지 않는다. */

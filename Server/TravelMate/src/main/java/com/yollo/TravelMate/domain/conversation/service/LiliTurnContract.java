@@ -30,6 +30,7 @@ public final class LiliTurnContract {
     /** 시험한 방법과 같은 요청이 되도록 시험 때의 이름을 그대로 쓴다. */
     public static final String SUPPORT_CHECK_NAME = "second_judgment";
     public static final String CONDITION_LEVELS_NAME = "condition_levels_v2";
+    public static final String CONDITION_ROLES_NAME = "condition_roles_v1";
     public static final String OPPOSING_EVIDENCE_NAME = "opposing_evidence_v1";
     public static final String RECOMMENDATION_NAME = "recommendation_explanation_v2";
     public static final int MAX_CHOICES = 3;
@@ -160,6 +161,27 @@ public final class LiliTurnContract {
         properties.put("missedMusts", array(ToolSchemas.object(missed), 0, MAX_CONDITIONS));
         properties.put("placeTypes", array(labels(List.copyOf(placeTypes)), 0, MAX_PLACE_TYPES));
         properties.put("excludedPlaceTypes", array(labels(List.copyOf(placeTypes)), 0, MAX_PLACE_TYPES));
+        return ToolSchemas.object(properties);
+    }
+
+    /** @param placeTypes 사용자의 말에 나온 종류. 없으면 고를 것이 없어 빈 목록만 받는다 */
+    public static JsonNode conditionRolesSchema(
+            int conditions,
+            List<String> placeTypes
+    ) {
+        var condition = new LinkedHashMap<String, JsonNode>();
+        condition.put("id", ToolSchemas.integer(1, conditions));
+        // 맞지 않으면 생기는 일을 먼저 쓰게 해, 이름표를 낱말이 아니라 그 결과로 정하게 한다.
+        condition.put("ifNotMet", ToolSchemas.text(MAX_SAID_LENGTH));
+        condition.put("role", enumeration(Arrays.asList(ConditionRoles.Role.values())));
+        condition.put("label", ToolSchemas.text(MAX_LABEL_LENGTH));
+        JsonNode types = placeTypes.isEmpty() ? array(ToolSchemas.text(1), 0, 0) : array(labels(placeTypes), 0, placeTypes.size());
+        var properties = new LinkedHashMap<String, JsonNode>();
+        properties.put("conditions", array(ToolSchemas.object(condition), conditions, conditions));
+        properties.put("anyOf", array(ToolSchemas.object(Map.of("ids", array(ToolSchemas.integer(1, conditions), 0, conditions))), 0, conditions));
+        properties.put("missedBlockers", array(ToolSchemas.text(MAX_SAID_LENGTH), 0, MAX_CONDITIONS));
+        properties.put("placeTypes", types);
+        properties.put("excludedPlaceTypes", types);
         return ToolSchemas.object(properties);
     }
 

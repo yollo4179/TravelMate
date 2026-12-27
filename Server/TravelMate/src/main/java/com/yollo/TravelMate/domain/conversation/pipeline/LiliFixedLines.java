@@ -31,6 +31,8 @@ public final class LiliFixedLines {
         FEW_CONFIRMED,
         FEW_CONFIRMED_WIDEN,
         NONE_CONFIRMED,
+        // 수식어를 확인하지 못한 곳을 함께 추천할 때: {count}.
+        SOME_UNCHECKED,
         // "다른 후보 더 보기"를 골랐을 때.
         UNCONFIRMED_SHOWN,
         // "조건이 딱 확인되지는 않은 곳"을 보일 때.

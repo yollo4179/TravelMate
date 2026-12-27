@@ -8,6 +8,7 @@ import java.util.stream.IntStream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Component;
 
@@ -44,15 +45,18 @@ public class LocationQueryParser {
     private final LlmClient llm;
     private final ObjectMapper mapper;
     private final String systemPrompt;
+    private final boolean requiresSpoken;
     private final StructuredOutput output = new StructuredOutput(SCHEMA_NAME, schema());
 
     public LocationQueryParser(
             LlmClient llm,
             ObjectMapper mapper,
-            ResourceLoader resources
+            ResourceLoader resources,
+            @Value("${travelmate.location.require-spoken:false}") boolean requiresSpoken
     ) {
         this.llm = llm;
         this.mapper = mapper;
+        this.requiresSpoken = requiresSpoken;
         this.systemPrompt = PromptTemplates.load(resources, PROMPT);
     }
 
@@ -65,7 +69,7 @@ public class LocationQueryParser {
             ReusableAnswer reusable
     ) {
         LocationQuery query = reusable.find().map(this::parse).orElseGet(() -> asked(request, reusable));
-        return LocationMisreads.corrected(request.message(), query);
+        return LocationMisreads.corrected(request.message(), query, requiresSpoken);
     }
 
     /** LLM에 보내는 말. 현재 좌표는 넣지 않는다. */
