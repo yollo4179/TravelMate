@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from Evaluation.tracks.search.fixed_search.replay_proxy import (
-    NO_EXPLANATION, PORT, FixedAnswer, Output, Send, answer_of, append, handler, user_input,
+    NO_EXPLANATION, PORT, FixedAnswer, Output, RealAnswer, Send, answer_of, append, handler, user_input,
 )
 
 from .checks import Ledger
@@ -32,19 +32,6 @@ LOCATION_WORD = re.compile(
 class Step(StrEnum):
     PROXY = "proxy"
     ITEMS = "items"
-
-
-class RealAnswer:
-    """실제 LLM에 그대로 보낸다."""
-
-    def __init__(self, outputs: frozenset[Output]) -> None:
-        self.outputs = outputs
-
-    def is_applicable(self, output: str) -> bool:
-        return output in self.outputs
-
-    def execute(self, body: dict[str, Any], send: Send) -> str:
-        return send(body)
 
 
 class RecordedJudgment:

@@ -10,6 +10,7 @@ public final class LiliPrompts {
         ROUTER("classpath:conversation/prompts/v1-lili-router-system.txt"),
         FOLLOWUP("classpath:conversation/prompts/v1-lili-followup-system.txt"),
         JUDGMENT("classpath:conversation/prompts/v1-recommendation-judgment-system.txt"),
+        SUPPORT_CHECK("classpath:conversation/prompts/v1-support-check-system.txt"),
         RECOMMENDATION("classpath:conversation/prompts/v2-recommendation-explanation-system.txt");
 
         private final String resource;

@@ -3,6 +3,7 @@ package com.yollo.TravelMate.domain.conversation.service;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -65,6 +66,15 @@ public class RecommendationJudge {
 
         List<Condition> met() {
             return conditions.stream().filter(condition -> condition.verdict() == Verdict.MET).toList();
+        }
+
+        /** 충족한 조건만 다시 확인한 결과로 바꾼다. */
+        JudgedPlace recheckedMet(UnaryOperator<Condition> recheck) {
+            return new JudgedPlace(
+                    place,
+                    conditions.stream().map(condition -> condition.verdict() == Verdict.MET ? recheck.apply(condition) : condition).toList(),
+                    inconvenience
+            );
         }
     }
 

@@ -7,11 +7,13 @@
 | 라우터 | `queries.jsonl`에 고정한 답을 준다 |
 | 위치 분석 | "위치 없음"을 준다(58개 모두 그랬다) |
 | 판정 | 조건 문구만 고정한 것으로 묶고 실제 LLM에 보낸다. 같은 입력이면 앞 답을 다시 쓴다 |
+| 근거 확인(D를 켰을 때만) | 실제 LLM에 그대로 보낸다 |
 | 설명 | 빈 답을 준다. 앱은 원문 인용으로 이유를 보인다. 추천 장소는 바뀌지 않는다 |
 
 1. 프록시: `python -I replay_proxy.py <queries.jsonl> <결과 폴더> <비용 상한 달러> <판정 저장 파일>`
 2. 앱: `SEARCH_CONFIG=<검색 설정> OPENAI_BASE_URL=http://127.0.0.1:18080/v1 APP_CHECK_OUT=<결과 폴더>/app bash Evaluation/tracks/search/app_check/run.sh`
    - 후기 전: `fixed_search/before.json`(`travel_search_ctrl`), 후기 뒤: 기본값(`travel_search_after`)
+   - 근거 확인 방법을 바꿔 비교할 때: `CONVERSATION_SUPPORT_CHECK=SECOND_JUDGMENT`를 앞에 붙인다. 확인 시간과 되돌아간 까닭은 관측 기록의 `SUPPORT_CHECK`에 있다
 3. 질문: `APP_USER=… APP_PASSWORD=… python ask.py <queries.jsonl> <결과 폴더>/results.jsonl`
 4. 비교: `python compare.py <앞 results.jsonl> <뒤 results.jsonl>`
 

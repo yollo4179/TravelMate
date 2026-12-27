@@ -34,7 +34,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class RecommendationExplainer {
     private final LiliTurns lili;
-    private final SupportCheck check;
+    private final RerankerSupportCheck check;
     private final ObjectMapper mapper;
 
     /** 사용자가 꼭 알아야 하는 근거. opposes 가운데 하나라도 인용한 주의 문장이 있어야 한다. */

@@ -34,6 +34,7 @@ class Output(StrEnum):
     ROUTER = "lili_router_v1"
     LOCATION = "location_query_v1"
     JUDGMENT = "recommendation_judgment_v1"
+    SUPPORT_CHECK = "second_judgment"
     EXPLANATION = "recommendation_explanation_v2"
 
 
@@ -114,6 +115,19 @@ class FixedAnswer:
         return stream_of(self.answer(user_input(body)))
 
 
+class RealAnswer:
+    """실제 LLM에 그대로 보낸다."""
+
+    def __init__(self, outputs: frozenset[Output]) -> None:
+        self.outputs = outputs
+
+    def is_applicable(self, output: str) -> bool:
+        return output in self.outputs
+
+    def execute(self, body: dict[str, Any], send: Send) -> str:
+        return send(body)
+
+
 class FixedConditionJudgment:
     """조건 문구는 LLM이 판정하면서 스스로 쓴다. 프롬프트를 건드리지 않고 답의 형식에서 고정한 문구만 고르게 한다."""
 
@@ -152,6 +166,7 @@ def responders(queries_path: Path, answers_path: Path) -> list[Responder]:
         FixedAnswer(Output.LOCATION, lambda user: NO_LOCATION),
         FixedAnswer(Output.EXPLANATION, lambda user: NO_EXPLANATION),
         FixedConditionJudgment({query: row["conditions"] for query, row in queries.items()}, answers_path),
+        RealAnswer(frozenset({Output.SUPPORT_CHECK})),
     ]
 
 

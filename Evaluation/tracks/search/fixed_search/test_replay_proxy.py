@@ -38,6 +38,11 @@ def test_judgment_is_limited_to_frozen_conditions_and_reused_only_for_the_same_i
     assert sent[0]["text"]["format"]["schema"]["properties"]["conditions"]["items"]["enum"] == FIRST["conditions"]
 
 
+def test_support_check_is_really_sent(tmp_path: Path) -> None:
+    sent = body(Output.SUPPORT_CHECK)
+    assert answer_of(respond(responders(QUERIES, tmp_path / "a"), sent, lambda changed: stream_of({"items": [], "sent": changed == sent}))) == {"items": [], "sent": True}
+
+
 def test_changed_condition_and_unknown_output_fail(tmp_path: Path) -> None:
     registry = responders(QUERIES, tmp_path / "a")
     with pytest.raises(ValueError):

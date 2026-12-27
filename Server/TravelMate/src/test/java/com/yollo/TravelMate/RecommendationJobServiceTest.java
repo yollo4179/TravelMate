@@ -13,7 +13,9 @@ import com.yollo.TravelMate.domain.conversation.data.SearchLocation;
 import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
 import com.yollo.TravelMate.domain.plan.prompts.ContextPlanPromptFactory.CitationSource;
 import com.yollo.TravelMate.domain.place.data.result.SearchEvidenceChunk;
+import com.yollo.TravelMate.domain.conversation.service.RerankerSupportCheck;
 import com.yollo.TravelMate.domain.conversation.service.SupportCheck;
+import com.yollo.TravelMate.domain.conversation.service.SupportCheckMethod;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.ai.rerank.base.RerankClient;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -218,7 +220,7 @@ class RecommendationJobServiceTest {
         var reranker = mock(RerankClient.class);
         when(reranker.<Object>rerank(anyString(), anyList(), any())).thenAnswer(call -> call.<List<Object>>getArgument(1).stream()
                 .map(sentence -> new RerankClient.Scored<>(sentence, 0.9f)).toList());
-        var check = new SupportCheck(reranker, 0.01);
+        var check = new RerankerSupportCheck(reranker, 0.01);
         var lili = new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper);
         var parser = mock(LocationQueryParser.class);
         when(parser.execute(any(), any())).thenReturn(new LocationQuery("왕실 가족이 살던 궁",
@@ -229,7 +231,7 @@ class RecommendationJobServiceTest {
                 mock(PlaceConversationEvidence.class), mock(ConversationSearchPipeline.class), new ConversationToolRegistry(List.of()),
                 mock(PlaceCardRepository.class), closures, mock(RepeatedQuestions.class), mapper);
         var service = new RecommendationJobService(jobs, searches,
-                new RecommendationAnswer(new RecommendationJudge(lili, mapper), check, new RecommendationExplainer(lili, check, mapper),
+                new RecommendationAnswer(new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), new RecommendationExplainer(lili, check, mapper),
                         new ConversationAnswerRenderer(mapper), coverage, mapper),
                 mock(KakaoAnchorDetails.class), mapper);
         var queued = service.submit("owner", UUID.randomUUID(), request, QUERY);

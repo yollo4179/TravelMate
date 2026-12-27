@@ -225,8 +225,8 @@ class RecommendationReasonRunTest {
                 return List.copyOf(judged);
             }
         };
-        var supports = new SupportCheck(new BgeRerankerClient("http://127.0.0.1:8000", new SearchTracing(OpenTelemetry.noop().getTracer("evaluation"))), 0.01);
-        return new RecommendationAnswer(judge, supports, new RecommendationExplainer(lili, supports, mapper), new ConversationAnswerRenderer(mapper),
+        var reranker = new RerankerSupportCheck(new BgeRerankerClient("http://127.0.0.1:8000", new SearchTracing(OpenTelemetry.noop().getTracer("evaluation"))), 0.01);
+        return new RecommendationAnswer(judge, new SupportCheck(List.of(reranker), SupportCheckMethod.RERANKER, mapper), new RecommendationExplainer(lili, reranker, mapper), new ConversationAnswerRenderer(mapper),
                 new PlaceCoverageService(new PlaceCoverageRepository(jdbc)), mapper);
     }
 

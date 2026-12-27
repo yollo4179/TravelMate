@@ -323,8 +323,8 @@ class RecommendationAnswerTest {
             return LlmTurn.builder().content(remaining.remove(0)).build();
         });
         var lili = new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper);
-        var check = new SupportCheck(new FakeReranker(), 0.01);
-        return new RecommendationAnswer(new RecommendationJudge(lili, mapper), check, new RecommendationExplainer(lili, check, mapper),
+        var check = new RerankerSupportCheck(new FakeReranker(), 0.01);
+        return new RecommendationAnswer(new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), new RecommendationExplainer(lili, check, mapper),
                 new ConversationAnswerRenderer(mapper), coverage, mapper).execute(
                 new ConversationRequest("조용한 곳 찾아줘", null, List.of()),
                 "조용한 곳",

@@ -1,6 +1,6 @@
 # 근거 확인 방법 비교
 
-LLM이 "조건에 맞는다"고 고른 근거를 한 번 더 확인하는 네 가지 방법(A 리랭커 0.01, B 확인 없음, C 짧게 줄인 조건 + 리랭커, D 별도 LLM 판정)을 라벨로 비교한다. 앱은 A를 쓰고, 이 코드는 앱에 연결되어 있지 않다. 결과는 `SUPPORT_CHECK_TRIAL_REPORT.md`에 있다.
+LLM이 "조건에 맞는다"고 고른 근거를 한 번 더 확인하는 네 가지 방법(A 리랭커 0.01, B 확인 없음, C 짧게 줄인 조건 + 리랭커, D 별도 LLM 판정)을 라벨로 비교한다. 앱은 A를 쓴다. D는 앱에도 `SecondJudgmentSupportCheck`로 있고 `CONVERSATION_SUPPORT_CHECK=SECOND_JUDGMENT`로만 켜진다(`SUPPORT_CHECK_FIXED58_REPORT.md`). 이 폴더의 코드는 앱과 따로 돈다. 결과는 `SUPPORT_CHECK_TRIAL_REPORT.md`에 있다.
 
 `OPENAI_API_KEY=… python -m Evaluation.tracks.search.support_check.evaluate <자료 폴더> <tune|final> <비용 한도 달러> A B C D`
 

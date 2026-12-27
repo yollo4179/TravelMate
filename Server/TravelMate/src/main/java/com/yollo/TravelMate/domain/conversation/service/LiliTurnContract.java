@@ -24,6 +24,8 @@ public final class LiliTurnContract {
     public static final String ROUTER_NAME = "lili_router_v1";
     public static final String REPLY_NAME = "lili_reply_v1";
     public static final String JUDGMENT_NAME = "recommendation_judgment_v1";
+    /** 시험한 방법과 같은 요청이 되도록 시험 때의 이름을 그대로 쓴다. */
+    public static final String SUPPORT_CHECK_NAME = "second_judgment";
     public static final String RECOMMENDATION_NAME = "recommendation_explanation_v2";
     public static final int MAX_CHOICES = 3;
     private static final int MAX_QUERY_LENGTH = 300;
@@ -88,6 +90,17 @@ public final class LiliTurnContract {
         properties.put("conditions", array(ToolSchemas.text(MAX_CONDITION_LENGTH), 1, MAX_CONDITIONS));
         properties.put("places", array(ToolSchemas.object(place), 1, RecommendationEvidence.JUDGED_PLACES));
         return ToolSchemas.object(properties);
+    }
+
+    /** 무엇이 빠졌는지 먼저 적은 뒤 판정하게 한다. missing은 빈 문자열일 수 있다. */
+    public static JsonNode supportCheckSchema() {
+        var item = new LinkedHashMap<String, JsonNode>();
+        item.put("number", JSON.objectNode().put("type", "integer"));
+        item.put("missing", JSON.objectNode().put("type", "string"));
+        item.put("rating", labels(Arrays.stream(SecondJudgmentSupportCheck.Rating.values()).map(SecondJudgmentSupportCheck.Rating::label).toList()));
+        ObjectNode items = JSON.objectNode().put("type", "array");
+        items.set("items", ToolSchemas.object(item));
+        return ToolSchemas.object(Map.of("items", items));
     }
 
     public static JsonNode recommendationSchema() {
