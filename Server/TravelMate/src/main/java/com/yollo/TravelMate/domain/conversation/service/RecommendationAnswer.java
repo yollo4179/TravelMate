@@ -54,6 +54,7 @@ public class RecommendationAnswer {
     /**
      * @param shownBefore 앞에서 보여 준 장소. "조건은 확인하지 못한 곳"에만 넣지 않는다
      * @param onSelected 설명을 기다리지 않고 먼저 보여 줄, 조건이 확인된 장소를 받는다
+     * @param onConfirmed "조건은 확인하지 못한 곳"이 아직 준비되지 않았을 때, 그것만 빠진 답을 먼저 받는다
      */
     public ConversationResponse execute(
             ConversationRequest request,
@@ -61,7 +62,8 @@ public class RecommendationAnswer {
             RecommendationSearch.Found found,
             AppliedConditions applied,
             List<Long> shownBefore,
-            Consumer<ConversationTool.Result> onSelected
+            Consumer<ConversationTool.Result> onSelected,
+            Consumer<ConversationResponse> onConfirmed
     ) {
         var result = found.prepared().result();
         if (result == null || result.type() != ResultType.PLACES) return withoutJudgment(result, LiliFixedLines.Line.SEARCH_FAILED);
@@ -86,10 +88,12 @@ public class RecommendationAnswer {
         if (!selection.recommended().isEmpty()) onSelected.accept(selected);
         // 설명을 만드는 동안 함께 찾아 기다리는 시간을 줄인다.
         var partly = partlyConfirmed.execute(levels, judged, selection.recommended(), hidden(request, shownBefore), found.unusableSentences());
-        var answered = explained(request, query, found, selection, selected, RecommendationLines.execute(selection, guide));
-        return answered.toBuilder()
+        var confirmed = explained(request, query, found, selection, selected, RecommendationLines.execute(selection, guide)).toBuilder()
                 .location(guide)
                 .unconfirmed(unconfirmed(result, selection.unconfirmed()))
+                .build();
+        partly.filter(pending -> !pending.isDone()).ifPresent(pending -> onConfirmed.accept(confirmed));
+        return confirmed.toBuilder()
                 .partlyConfirmed(partly(result, partlyConfirmed.shown(partly), selection.recommended().isEmpty()))
                 .build();
     }

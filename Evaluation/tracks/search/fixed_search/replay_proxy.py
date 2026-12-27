@@ -125,6 +125,9 @@ class SavedAnswers:
         lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
         self.answers: dict[str, str] = {row["key"]: row["stream"] for row in map(json.loads, lines)}
 
+    def for_body(self, body: dict[str, Any], message: str, ask: Callable[[], str]) -> str:
+        return self.get(hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest(), message, ask)
+
     def get(self, key: str, message: str, ask: Callable[[], str]) -> str:
         if key not in self.answers:
             stream = ask()
@@ -163,6 +166,20 @@ class RealAnswer:
         return send(body)
 
 
+class SavedAnswer:
+    """입력이 같으면 앞 답을 다시 쓴다. 비용 한도를 0으로 주면 새로 부르는 일 없이 앞 실행을 되풀이한다."""
+
+    def __init__(self, outputs: frozenset[Output], saved: SavedAnswers) -> None:
+        self.outputs = outputs
+        self.saved = saved
+
+    def is_applicable(self, output: str) -> bool:
+        return output in self.outputs
+
+    def execute(self, body: dict[str, Any], send: Send) -> str:
+        return self.saved.for_body(body, body["text"]["format"]["name"], lambda: send(body))
+
+
 class FixedConditionJudgment:
     """조건 문구는 LLM이 판정하면서 스스로 쓴다. 프롬프트를 건드리지 않고 답의 형식에서 고정한 문구만 고르게 한다."""
 
@@ -183,7 +200,6 @@ class FixedConditionJudgment:
                 "maxItems": len(fixed),
                 "items": {"type": "string", "enum": fixed},
             }
-        key = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
         def ask() -> str:
             stream = send(body)
@@ -191,7 +207,7 @@ class FixedConditionJudgment:
                 raise ValueError("고정한 조건과 다른 판정 답")
             return stream
 
-        return self.saved.get(key, message, ask)
+        return self.saved.for_body(body, message, ask)
 
 
 def responders(queries_path: Path, answers_path: Path) -> list[Responder]:
@@ -202,7 +218,8 @@ def responders(queries_path: Path, answers_path: Path) -> list[Responder]:
         FixedAnswer(Output.LOCATION, lambda user: NO_LOCATION),
         FixedAnswer(Output.EXPLANATION, lambda user: NO_EXPLANATION),
         FixedConditionJudgment({query: row["conditions"] for query, row in queries.items() if "conditions" in row}, saved),
-        RealAnswer(frozenset({Output.SUPPORT_CHECK, Output.CONDITION_LEVELS, Output.OPPOSING_EVIDENCE})),
+        RealAnswer(frozenset({Output.SUPPORT_CHECK})),
+        SavedAnswer(frozenset({Output.CONDITION_LEVELS, Output.OPPOSING_EVIDENCE}), saved),
     ]
 
 

@@ -39,6 +39,12 @@ def rows_of(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
+def early(job: dict[str, Any]) -> list[str]:
+    """작업이 끝나기 전에 화면에 먼저 나온 것. CARDS는 카드만, CONFIRMED는 이유까지 붙은 확인된 추천이다."""
+    preview = job.get("preview") or {}
+    return [step for step, ready in (("CARDS", preview.get("items")), ("CONFIRMED", preview.get("answer"))) if ready]
+
+
 def ask_all(questions: Path, out: Path) -> None:
     token = app.call("auth/login", {"userId": os.environ["APP_USER"], "password": os.environ["APP_PASSWORD"]})["accessToken"]
     for question in rows_of(questions):
@@ -46,20 +52,24 @@ def ask_all(questions: Path, out: Path) -> None:
         turn = app.call("v1/conversation/turns", question["request"], token)
         replied = time.perf_counter()
         job = None
+        shown: dict[str, float] = {}
         if turn["type"] in JOB_PATHS:
             while (job := app.call(JOB_PATHS[turn["type"]] + turn["data"]["jobId"], token=token))["status"] in RUNNING:
+                for step in early(job):
+                    shown.setdefault(step, round(time.perf_counter() - started, 2))
                 time.sleep(POLL_SECONDS)
         row = {
             "id": question["id"],
             "kind": question["kind"],
             "replySeconds": round(replied - started, 2),
             "seconds": round(time.perf_counter() - started, 2),
+            "shownSeconds": shown,
             "turn": turn,
             "job": job,
         }
         with (out / "answers.jsonl").open("a", encoding="utf-8", newline="\n") as file:
             file.write(json.dumps(row, ensure_ascii=False) + "\n")
-        print(row["id"], turn["type"], (job or {}).get("status"), row["replySeconds"], row["seconds"], flush=True)
+        print(row["id"], turn["type"], (job or {}).get("status"), row["replySeconds"], shown, row["seconds"], flush=True)
 
 
 def numbers(value: Any) -> Iterator[float]:

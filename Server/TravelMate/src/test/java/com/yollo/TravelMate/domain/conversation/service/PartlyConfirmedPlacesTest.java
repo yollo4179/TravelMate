@@ -28,6 +28,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.invocation.InvocationOnMock;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.LlmClient;
@@ -147,6 +149,45 @@ class PartlyConfirmedPlacesTest {
         assertThat(places(bundled + " 곳", judged)).isEmpty();
     }
 
+    /** 88개 시험의 G2 대현문화공원. 두 조건에서 "바람 쐬기"가 나와 하나만 확인됐다. */
+    @Test
+    void aLabelThatWasAlsoNotFoundIsShownOnlyAsNotFound() {
+        String breeze = part("바람 쐬기 좋은", "바람 쐬기 좋은 곳", "바람 쐬기", "PREFER");
+        answer = levels("", condition(1, "WANTED", part("조용하고", "조용한 곳", "조용한 곳", "PREFER"), breeze), condition(2, "WANTED", breeze));
+        assertThat(labels("조용하고 바람 쐬기 좋은 데 없을까?", judged("서울역옥상정원:주제공원:MM 대현문화공원:도시공원:MN", "조용한,바람 쐬기 좋은")))
+                .containsExactly(List.of("확인: 조용한 곳, 바람 쐬기"), List.of("확인: 조용한 곳", "못 찾음: 바람 쐬기"));
+    }
+
+    /** 말한 조건은 셋이고 앞의 둘은 이름표가 같다. 뜻만 비슷한 이름표는 합치지 않는다. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', nullValues = "-", textBlock = """
+            # 첫 이름표 | 둘째 이름표 | 첫 조건의 단계 | 장소 | 보일 곳과 이름표
+            바람 쐬기   | 바람쐬기!   | PREFER | 가:고궁:MNM         | 확인: 넓음/못 찾음: 바람 쐬기
+            바람 쐬기   | 바람쐬기    | PREFER | 가:고궁:MNN 나:고궁:NNM | 확인: 넓음/못 찾음: 바람 쐬기
+            바람 쐬기   | 바람쐬기    | MUST   | 가:고궁:MNM 나:고궁:MMN | 확인: 바람 쐬기/못 찾음: 넓음
+            바람 쐬기   | 바람쐬기    | PREFER | 가:고궁:MMN         | 확인: 바람 쐬기/못 찾음: 넓음
+            바람 쐬기   | 바람 맞기   | PREFER | 가:고궁:MNM         | 확인: 바람 쐬기, 넓음/못 찾음: 바람 맞기
+            """)
+    void sameLabelsAreMergedAndAPlaceLeftWithoutAConfirmedOneIsReplaced(
+            String first,
+            String second,
+            String level,
+            String places,
+            String expected
+    ) {
+        answer = levels("",
+                condition(1, "WANTED", part("시원한", "시원한 바람", first, level)),
+                condition(2, "WANTED", part("상쾌한", "상쾌한 바람", second, "PREFER")),
+                condition(3, "WANTED", part("넓은", "넓은 곳", "넓음", "PREFER")));
+        assertThat(labels("시원한 상쾌한 넓은 곳", judged(places, "시원한,상쾌한,넓은"))).containsExactly(List.of(expected.split("/")));
+    }
+
+    @Test
+    void aPlaceTypeThatWasAlsoNotFoundIsNotConfirmed() {
+        answer = levels(quoted("PARK"), condition(1, "WANTED", part("공원 같은", "공원 같은 분위기", "공원", "PREFER")));
+        assertThat(labels("공원 같은 공원", judged("가:근린공원:N 나:근린공원:M", "공원 같은"))).containsExactly(List.of("확인: 공원"));
+    }
+
     @Test
     void whatTheUserOnlyAllowedIsNotACondition() {
         answer = levels("", condition(1, "ALLOWED"), condition(2, "WANTED", part("넓은", "넓음", "PREFER")), condition(3, "WANTED", part("조용한", "조용함", "PREFER")));
@@ -189,7 +230,7 @@ class PartlyConfirmedPlacesTest {
     }
 
     @Test
-    void aLateAnswerLeavesTheSectionOutAndTheSettingIsOffByDefault() {
+    void aLateAnswerLeavesTheSectionOutAndNothingIsAskedWhenItIsTurnedOff() {
         when(llm.chat(anyList(), anyList(), any(StructuredOutput.class))).thenAnswer(call -> {
             Thread.sleep(3 * TIMEOUT.toMillis());
             return LlmTurn.builder().content(answer("PREFER", "조용함", "PARK", null)).build();
@@ -200,6 +241,19 @@ class PartlyConfirmedPlacesTest {
         LlmClient unused = mock(LlmClient.class);
         assertThat(section(unused, false).start("조용한 공원", judged)).isEmpty();
         verify(unused, never()).chat(anyList(), anyList(), any(StructuredOutput.class));
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", value = {"-, true", "false, false"})
+    void theSectionIsOnUnlessTheSettingTurnsItOff(
+            String setting,
+            boolean enabled
+    ) {
+        new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withPropertyValues(setting == null ? new String[0] : new String[]{"CONVERSATION_PARTLY_CONFIRMED=" + setting})
+                .run(context -> assertThat(context.getEnvironment().getProperty("travelmate.conversation.partly-confirmed.enabled", Boolean.class))
+                        .isEqualTo(enabled));
     }
 
     @Test
@@ -228,6 +282,14 @@ class PartlyConfirmedPlacesTest {
             List<Long> hidden
     ) {
         return places(message, judged, recommended, hidden).stream().map(shown -> shown.place().place().name()).toList();
+    }
+
+    private List<List<String>> labels(
+            String message,
+            List<JudgedPlace> judged
+    ) {
+        return places(message, judged).stream().map(shown -> shown.note().lines().stream()
+                .filter(line -> line.kind() != PlaceNote.Kind.REASON).map(PlaceNote.Line::text).toList()).toList();
     }
 
     private List<PartlyConfirmedPlaces.Shown> places(
@@ -326,7 +388,16 @@ class PartlyConfirmedPlacesTest {
             String text,
             String level
     ) {
-        return "{\"said\":\"%s\",\"basis\":\"WISH\",\"text\":\"%s\",\"label\":\"%s 이름표\",\"ifNotMet\":\"아쉽다\",\"level\":\"%s\"}".formatted(said, text, text, level);
+        return part(said, text, text + " 이름표", level);
+    }
+
+    private static String part(
+            String said,
+            String text,
+            String label,
+            String level
+    ) {
+        return "{\"said\":\"%s\",\"basis\":\"WISH\",\"text\":\"%s\",\"label\":\"%s\",\"ifNotMet\":\"아쉽다\",\"level\":\"%s\"}".formatted(said, text, label, level);
     }
 
     private static String quoted(String id) {

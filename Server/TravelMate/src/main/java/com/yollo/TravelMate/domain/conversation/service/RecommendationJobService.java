@@ -198,7 +198,8 @@ public class RecommendationJobService {
                 found,
                 AppliedConditions.of(request.searchContext(), found.location()),
                 shownBefore,
-                selected -> preview(jobId, selected, found.location())
+                selected -> preview(jobId, selected, found.location()),
+                confirmed -> preview(jobId, confirmed)
         );
     }
 
@@ -211,7 +212,21 @@ public class RecommendationJobService {
         if (found == null) return;
         var cards = ConversationResponse.itemsOf(found.type(), found.publicData());
         if (cards.isEmpty()) return;
-        jobs.preview(jobId, mapper.valueToTree(new RecommendationJobResponse.Preview(found.type(), cards, location)).toString());
+        store(jobId, new RecommendationJobResponse.Preview(found.type(), cards, location, null));
+    }
+
+    private void preview(
+            UUID jobId,
+            ConversationResponse confirmed
+    ) {
+        store(jobId, new RecommendationJobResponse.Preview(confirmed.type(), confirmed.items(), confirmed.location(), confirmed));
+    }
+
+    private void store(
+            UUID jobId,
+            RecommendationJobResponse.Preview preview
+    ) {
+        jobs.preview(jobId, mapper.valueToTree(preview).toString());
     }
 
     private ConversationTool.Result result(RecommendationJobResponse job) {

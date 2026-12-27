@@ -22,7 +22,9 @@ import {
   sameSentence,
   MAX_DISPLAYED_PLACES,
   Intent,
+  confirmedAnswer,
 } from '../src/conversation/contracts.js'
+import { followJob } from '../src/conversation/recommendation.js'
 const radiusBounds = { min: 500, max: 10000 }
 const filters = {
   latitude: 37.58,
@@ -163,6 +165,50 @@ test('cards are drawn early only from a running job that has them', () => {
   assert.equal(cardPreview({ status: 'RUNNING', preview: null }), null)
   assert.equal(cardPreview({ status: 'RUNNING', preview: { type: 'PLACES', items: [] } }), null)
   assert.equal(cardPreview({ status: 'SUCCEEDED', preview }), null)
+})
+const CONFIRMED = { type: 'PLACES', items: [{ placeId: 1 }], placeNotes: [] }
+const SECTION = { items: [{ placeId: 2 }], placeNotes: [], line: { text: '일부 조건만 확인된 곳도 있어.' } }
+async function follow(...jobs) {
+  const shown = []
+  const answer = await followJob(
+    async () => {
+      const job = jobs.length > 1 ? jobs.shift() : jobs[0]
+      if (job instanceof Error) throw job
+      return job
+    },
+    {
+      onCards: (preview) => shown.push(['cards', preview.items.length]),
+      onConfirmed: (result) => shown.push(['confirmed', result.items.length]),
+      pause: async () => {},
+      now: ((time) => () => (time += 1000))(0),
+    },
+  )
+  return { shown, ...answer }
+}
+const running = (items, answer = null) => ({ status: 'RUNNING', preview: { type: 'PLACES', items, answer } })
+test('the confirmed answer is shown once before the section and the finished answer follows', async () => {
+  for (const items of [CONFIRMED.items, []]) {
+    const answer = { ...CONFIRMED, items }
+    const finished = { ...answer, partlyConfirmed: SECTION }
+    const { shown, result } = await follow(
+      { status: 'QUEUED' },
+      running(items),
+      running(items, answer),
+      running(items, answer),
+      { status: 'SUCCEEDED', result: finished },
+    )
+    assert.deepEqual(shown, [...(items.length ? [['cards', 1]] : []), ['confirmed', items.length]])
+    assert.deepEqual(result, finished)
+  }
+  assert.equal(confirmedAnswer({ status: 'FAILED', preview: { answer: CONFIRMED } }), null)
+})
+test('the confirmed answer stays when the section is late or the job fails after it', async () => {
+  const ready = running(CONFIRMED.items, CONFIRMED)
+  for (const after of [ready, { status: 'FAILED' }, new Error('network')])
+    assert.deepEqual((await follow(ready, after)).result, CONFIRMED)
+  assert.equal((await follow({ status: 'FAILED', errorMessage: '실패' })).error, '실패')
+  assert.equal((await follow({ status: 'RUNNING' })).result, null)
+  await assert.rejects(follow(running(CONFIRMED.items), new Error('network')))
 })
 test('a one-letter district is shown with its suffix, longer ones as stored', () => {
   assert.equal(districtLabel('중'), '중구')

@@ -7,8 +7,6 @@ import {
   IntentOptions,
   ReplyType,
   SelfExplainedTerminations,
-  TerminalJobStatuses,
-  JobStatus,
   searchContext,
   planningRequest,
   displayedResult,
@@ -16,7 +14,6 @@ import {
   partlyConfirmedPlaces,
   placeNoteLines,
   validateReply,
-  cardPreview,
   districtLabel,
   LocationStatus,
   searchLocation,
@@ -29,6 +26,7 @@ import {
 import { TurnMilestone, startTurn, reached } from '@/conversation/turnTiming'
 import { EmotionAssets, EmotionTags } from '@/conversation/character'
 import { conversationTurnStream, conversationOptions, recommendationJob } from '@/conversation/service'
+import { followJob } from '@/conversation/recommendation'
 import { currentPosition, PositionFailure } from '@/conversation/currentPosition'
 import PlaceCard from '@/conversation/PlaceCard.vue'
 import RangeMap from '@/conversation/RangeMap.vue'
@@ -104,9 +102,6 @@ const PositionGuides = Object.freeze({
   [PositionFailure.UNAVAILABLE]:
     '지금 위치를 확인하지 못했어. 어디를 기준으로 찾을까? "창경궁 근처"나 "종로에서"처럼 장소나 구 이름을 넣어서 말해 줘.',
 })
-// The job's result is read this often; at 2 s users waited about a second longer on average after it was ready.
-const RECOMMENDATION_POLL_MS = 500
-const RECOMMENDATION_WAIT_MS = 180000
 const avatar = computed(
   () => EmotionAssets[busy.value ? 'THINKING' : reply.value?.emotion || 'HAPPY'],
 )
@@ -278,6 +273,9 @@ function showReply(result, resultId = null) {
       citations: index === cuts.length - 1 && !result.placeNotes?.length ? result.citations : [],
     }),
   )
+  holdReply(result, resultId)
+}
+function holdReply(result, resultId) {
   reply.value = result
   kakaoPlaceId = result.location?.kakaoAnchor?.placeId || kakaoPlaceId
   if (result.type === ReplyType.PLACES)
@@ -296,31 +294,32 @@ function showCards(preview, resultId) {
 // LiLi's first line is already on screen; the cards come after the search and her explanation after that.
 async function followRecommendation(jobId) {
   progress.value = '장소를 찾고 조건에 맞는지 확인하고 있어요'
-  const deadline = Date.now() + RECOMMENDATION_WAIT_MS
-  let cardsShown = false
-  while (Date.now() < deadline) {
-    const job = await recommendationJob(jobId)
-    if (TerminalJobStatuses.has(job.status)) {
-      if (job.status === JobStatus.FAILED || !job.result) {
-        error.value = job.errorMessage || '추천 결과를 만들지 못했어요. 잠시 후 다시 물어봐 줘.'
-        return null
-      }
-      lastJobId = jobId
-      showReply(validateReply(job.result, EmotionTags), jobId)
-      rememberScope(job.result.location)
-      if (!cardsShown && job.result.items.length) reached(TurnMilestone.CARDS)
-      return job.result
-    }
-    const preview = cardsShown ? null : cardPreview(job)
-    if (preview) {
+  let confirmedShown = false
+  const { result, error: stopped } = await followJob(() => recommendationJob(jobId), {
+    onCards: (preview) => {
       showCards(preview, jobId)
-      cardsShown = true
       progress.value = '추천 이유를 정리하고 있어요'
-    }
-    await new Promise((resolve) => setTimeout(resolve, RECOMMENDATION_POLL_MS))
+    },
+    onConfirmed: (answer) => {
+      showRecommendation(answer, jobId, showReply)
+      confirmedShown = true
+      progress.value = '일부 조건만 확인된 곳도 있는지 보고 있어요'
+    },
+  })
+  if (!result) {
+    error.value = stopped
+    return null
   }
-  error.value = '추천 결과가 늦어지고 있어요. 잠시 후 다시 물어봐 줘.'
-  return null
+  // 말은 이미 했으므로 끝난 답으로 카드와 새 구역만 채운다.
+  showRecommendation(result, jobId, confirmedShown ? holdReply : showReply)
+  return result
+}
+function showRecommendation(result, jobId, show) {
+  const cardsShown = places.value.length > 0
+  lastJobId = jobId
+  show(validateReply(result, EmotionTags), jobId)
+  rememberScope(result.location)
+  if (!cardsShown && result.items.length) reached(TurnMilestone.CARDS)
 }
 // Moving the pin changes only the basis; the range limit stays as the user set it. A map click used to turn it on,
 // and a search for 종로 then returned only places around a pin left in 송파.

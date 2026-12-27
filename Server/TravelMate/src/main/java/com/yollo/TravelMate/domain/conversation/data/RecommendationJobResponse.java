@@ -29,10 +29,14 @@ public record RecommendationJobResponse(
         return new RecommendationJobResponse(jobId, status, statusUrl, filled, preview, errorMessage);
     }
 
-    /** The cards in the same shape as ConversationResponse.items, without any of LiLi's words. */
+    /**
+     * The cards in the same shape as ConversationResponse.items. answer is the finished answer that only lacks
+     * partlyConfirmed; null while LiLi is still explaining the cards.
+     */
     public record Preview(
             ResultType type,
             List<JsonNode> items,
-            LocationGuide location
+            LocationGuide location,
+            ConversationResponse answer
     ) {}
 }

@@ -4,7 +4,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -14,6 +14,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -51,6 +52,7 @@ public class PartlyConfirmedPlaces {
     /** 추천 작업은 둘까지 함께 돌고 작업마다 둘을 쓴다. 늦어서 버린 호출이 남아 있어도 다음 호출이 돌 자리를 둔다. */
     private static final int MAX_CALLS = 8;
     private static final long IDLE_SECONDS = 60;
+    private static final Pattern NOT_LETTERS = Pattern.compile("[^\\p{L}\\p{N}]");
     private final ConditionLevels levels;
     private final RerankerSupportCheck supports;
     private final OpposingEvidence opposing;
@@ -171,12 +173,13 @@ public class PartlyConfirmedPlaces {
         Map<Long, PlaceCard> details = cards.findByIds(places.stream().map(place -> place.place().placeId()).toList());
         List<JudgedPlace> checked = supports.execute(places.stream().map(place -> inParts(place, split)).toList());
         Set<String> musts = parts(split).filter(part -> part.level() == Level.MUST).map(Part::text).collect(Collectors.toSet());
+        Map<String, String> labels = parts(split).collect(Collectors.toMap(Part::text, Part::label, (first, second) -> first));
         List<Candidate> candidates = checked.stream()
-                .map(place -> candidate(place, split, details.get(place.place().placeId())))
+                .map(place -> withoutDoubtedLabels(place, labels))
+                .map(place -> candidate(place, split, details.get(place.place().placeId()), labels))
                 .filter(candidate -> canShow(candidate, split, musts))
                 .sorted(Comparator.comparingLong((Candidate candidate) -> confirmedPreferences(candidate.place(), musts)).reversed())
                 .toList();
-        Map<String, String> labels = parts(split).collect(Collectors.toMap(Part::text, Part::label, (first, second) -> first));
         return unopposed(candidates, unusable).stream()
                 .map(candidate -> new Shown(candidate.place(), candidate.type(), note(candidate, labels))).toList();
     }
@@ -196,6 +199,28 @@ public class PartlyConfirmedPlaces {
                         .map(part -> new Condition(part.text(), condition.verdict(), condition.supports(), condition.opposes()))).toList(),
                 place.inconvenience()
         );
+    }
+
+    /** 두 조건에서 같은 부분이 나오면 한쪽만 확인될 수 있다. 한 번이라도 못 찾은 이름표는 확인된 것으로 치지 않는다. */
+    private static JudgedPlace withoutDoubtedLabels(
+            JudgedPlace place,
+            Map<String, String> labels
+    ) {
+        Set<String> doubted = unknownLabels(place, labels);
+        return place.recheckedMet(condition ->
+                doubted.contains(comparable(labels.get(condition.text()))) ? Condition.unknown(condition.text()) : condition);
+    }
+
+    private static Set<String> unknownLabels(
+            JudgedPlace place,
+            Map<String, String> labels
+    ) {
+        return texts(place, Verdict.NO_EVIDENCE).stream().map(labels::get).map(PartlyConfirmedPlaces::comparable).collect(Collectors.toSet());
+    }
+
+    /** 띄어쓰기와 문장부호만 다르면 같은 이름표로 본다. 뜻이 비슷한 말은 합치지 않는다. */
+    private static String comparable(String label) {
+        return NOT_LETTERS.matcher(label).replaceAll("");
     }
 
     /** 보여 줄 만큼만 앞에서부터 묻고, 반대되는 문장이 있어 빠진 자리는 다음 후보로 채운다. */
@@ -231,12 +256,15 @@ public class PartlyConfirmedPlaces {
     private Candidate candidate(
             JudgedPlace place,
             Split split,
-            PlaceCard detail
+            PlaceCard detail,
+            Map<String, String> labels
     ) {
         String category = detail == null ? null : detail.sourceCategory();
+        Set<String> unknown = unknownLabels(place, labels);
         return new Candidate(
                 place,
-                types.confirmed(split.placeTypes(), place.place().name(), category).orElse(null),
+                types.confirmed(split.placeTypes(), place.place().name(), category)
+                        .filter(type -> !unknown.contains(comparable(type.name()))).orElse(null),
                 types.confirmed(split.excludedPlaceTypes(), place.place().name(), category).isPresent()
         );
     }
@@ -267,10 +295,9 @@ public class PartlyConfirmedPlaces {
             Map<String, String> labels
     ) {
         JudgedPlace place = candidate.place();
-        Set<String> confirmed = new LinkedHashSet<>();
-        if (candidate.type() != null) confirmed.add(candidate.type().name());
-        texts(place, Verdict.MET).stream().map(labels::get).forEach(confirmed::add);
-        Set<String> unknown = texts(place, Verdict.NO_EVIDENCE).stream().map(labels::get).collect(Collectors.toCollection(LinkedHashSet::new));
+        Stream<String> type = Stream.ofNullable(candidate.type()).map(PlaceTypes.Type::name);
+        Stream<String> confirmed = Stream.concat(type, texts(place, Verdict.MET).stream().map(labels::get));
+        Stream<String> unknown = texts(place, Verdict.NO_EVIDENCE).stream().map(labels::get);
         // 리랭커에서 탈락한 문장은 조건에서 이미 지워져 인용되지 않는다.
         var quotes = RecommendationExplainer.quotedNotes(List.of(place)).get(0).lines().stream()
                 .filter(quote -> quote.kind() != Kind.UNVERIFIED);
@@ -284,9 +311,11 @@ public class PartlyConfirmedPlaces {
     private static Stream<PlaceNote.Line> line(
             Kind kind,
             String title,
-            Set<String> labels
+            Stream<String> labels
     ) {
-        return labels.isEmpty() ? Stream.empty() : Stream.of(new PlaceNote.Line(kind, title + String.join(", ", labels), List.of()));
+        Collection<String> distinct = labels
+                .collect(Collectors.toMap(PartlyConfirmedPlaces::comparable, Function.identity(), (first, second) -> first, LinkedHashMap::new)).values();
+        return distinct.isEmpty() ? Stream.empty() : Stream.of(new PlaceNote.Line(kind, title + String.join(", ", distinct), List.of()));
     }
 
     private void record(

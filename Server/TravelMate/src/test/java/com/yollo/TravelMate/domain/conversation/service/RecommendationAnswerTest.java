@@ -12,6 +12,8 @@ import java.util.LinkedHashMap;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -58,10 +60,15 @@ class RecommendationAnswerTest {
     private final PlaceCoverageService coverage = mock(PlaceCoverageService.class);
     private final List<String> sent = new ArrayList<>();
     private final List<ConversationTool.Result> shownFirst = new ArrayList<>();
+    // 새 구역을 기다리지 않고 먼저 내보낸 답.
+    private final List<ConversationResponse> confirmedFirst = new ArrayList<>();
+    private CountDownLatch levelsReady = new CountDownLatch(0);
     // 리랭커가 조건과 관계없다고 볼 문장에 든 말.
     private String unrelated;
     private boolean rerankerDown;
     private static final String NO_CREDIT = "크레딧 없음";
+    private static final String LEVELS = "{\"conditions\":[{\"id\":1,\"role\":\"WANTED\",\"parts\":[{\"said\":\"조용한\",\"basis\":\"WISH\",\"text\":\"조용함\",\"label\":\"조용한지\",\"ifNotMet\":\"아쉽다\",\"level\":\"PREFER\"}]}],"
+            + "\"missedMusts\":[],\"placeTypes\":[\"PARK\"],\"excludedPlaceTypes\":[]}";
     // 조건을 나눈 답. null이면 "조건은 확인하지 못한 곳" 구역을 끈다.
     private String levels;
     private LocationGuide location;
@@ -338,8 +345,7 @@ class RecommendationAnswerTest {
         String[] answers = {judgment(place(1, "1", null, "MET"), place(2, null, null, "NO_EVIDENCE"), place(3, null, "6", "UNMET"),
                 place(4, "7", null, "MET")), explanation("")};
         var off = run(4, answers);
-        levels = "{\"conditions\":[{\"id\":1,\"role\":\"WANTED\",\"parts\":[{\"said\":\"조용한\",\"basis\":\"WISH\",\"text\":\"조용함\",\"label\":\"조용한지\",\"ifNotMet\":\"아쉽다\",\"level\":\"PREFER\"}]}],"
-                + "\"missedMusts\":[],\"placeTypes\":[\"PARK\"],\"excludedPlaceTypes\":[]}";
+        levels = LEVELS;
         var on = run(4, answers);
         levels = "{\"conditions\":[]}";
         var broken = run(4, answers);
@@ -349,6 +355,33 @@ class RecommendationAnswerTest {
         assertThat(on.partlyConfirmed().line().text()).isEqualTo("일부 조건만 확인된 곳도 있어.");
         assertThat(on.toBuilder().partlyConfirmed(null).build()).isEqualTo(off);
         assertThat(broken).isEqualTo(off);
+    }
+
+    /** 확인된 곳이 있든 없든, 새 구역이 늦으면 그것만 빠진 답이 먼저 나가고 끝난 답과 나머지가 같다. */
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", value = {"1, -, MET, 일부 조건만 확인된 곳도 있어.", "-, 2, UNMET, 딱 맞는 곳은 못 찾았는데"})
+    void theConfirmedAnswerIsSentFirstWhileTheNewSectionIsStillBeingMade(
+            String supports,
+            String opposes,
+            String verdict,
+            String line
+    ) {
+        String[] answers = {judgment(place(1, supports, opposes, verdict), place(2, null, null, "NO_EVIDENCE"), place(3, null, "6", "UNMET"),
+                place(4, null, null, "NO_EVIDENCE")), explanation("")};
+        levels = LEVELS;
+        levelsReady = new CountDownLatch(1);
+        var late = run(4, answers);
+        assertThat(confirmedFirst).containsExactly(late.toBuilder().partlyConfirmed(null).build());
+        assertThat(late.partlyConfirmed().line().text()).startsWith(line);
+
+        levels = "{\"conditions\":[]}";
+        levelsReady = new CountDownLatch(1);
+        var broken = run(4, answers);
+        assertThat(broken).isEqualTo(confirmedFirst.get(0));
+
+        levels = null;
+        run(4, answers);
+        assertThat(confirmedFirst).isEmpty();
     }
 
     private PartlyConfirmedPlaces partlyConfirmed(
@@ -388,10 +421,12 @@ class RecommendationAnswerTest {
     ) {
         sent.clear();
         shownFirst.clear();
+        confirmedFirst.clear();
         var remaining = new ArrayList<>(List.of(answers));
         when(llm.chat(anyList(), anyList(), any(StructuredOutput.class))).thenAnswer(invocation -> {
             List<LlmMessage> messages = invocation.getArgument(0);
             if (invocation.<StructuredOutput>getArgument(2).name().equals(LiliTurnContract.CONDITION_LEVELS_NAME)) {
+                levelsReady.await(2, TimeUnit.SECONDS);
                 return LlmTurn.builder().content(levels).build();
             }
             if (invocation.<StructuredOutput>getArgument(2).name().equals(LiliTurnContract.OPPOSING_EVIDENCE_NAME)) {
@@ -412,7 +447,11 @@ class RecommendationAnswerTest {
                         ConversationTool.Name.SEARCH_PLACES, found(places)), location, unusable),
                 applied,
                 List.of(),
-                shownFirst::add
+                shownFirst::add,
+                confirmed -> {
+                    confirmedFirst.add(confirmed);
+                    levelsReady.countDown();
+                }
         );
     }
 

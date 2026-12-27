@@ -1,0 +1,10 @@
+{"id": "S01", "kind": "RECOMMENDATION", "request": {"message": "돌담길 따라 걸으면서 계절 느낌 내기 좋은 데 있어?", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "S02", "kind": "RECOMMENDATION", "request": {"message": "시험 끝난 고등학생 동생이랑 가볍게 놀 만한 곳 추천해줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "S03", "kind": "RECOMMENDATION", "request": {"message": "벤치에 앉아서 그림 그리기 좋은 조용한 공원 알려줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "S04", "kind": "RECOMMENDATION", "request": {"message": "퇴근하고 잠깐 들러서 강바람 맞기 좋은 곳 있을까?", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "S05", "kind": "RECOMMENDATION", "request": {"message": "할머니랑 손잡고 천천히 둘러볼 한옥마을 추천해줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "S06", "kind": "RECOMMENDATION", "request": {"message": "향 냄새 맡으면서 마음을 가라앉힐 수 있는 절 있어?", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "S07", "kind": "RECOMMENDATION", "request": {"message": "친구들이랑 간식 사 먹으면서 구경하는 재미가 있는 전통시장 알려줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "S08", "kind": "RECOMMENDATION", "request": {"message": "아이가 곤충이나 식물을 관찰할 수 있는 공원 찾아줘.", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "S09", "kind": "RECOMMENDATION", "request": {"message": "근대사를 배우면서 산책도 할 수 있는 곳 있을까?", "history": [], "searchContext": {"region": "서울"}}}
+{"id": "S10", "kind": "RECOMMENDATION", "request": {"message": "돌아다니느라 지쳤는데 조용하고 눈도 즐거운 실내 전시 공간 추천해줘.", "history": [], "searchContext": {"region": "서울"}}}

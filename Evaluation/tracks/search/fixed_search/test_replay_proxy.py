@@ -43,6 +43,13 @@ def test_support_check_is_really_sent(tmp_path: Path) -> None:
     assert answer_of(respond(responders(QUERIES, tmp_path / "a"), sent, lambda changed: stream_of({"items": [], "sent": changed == sent}))) == {"items": [], "sent": True}
 
 
+def test_section_answers_are_reused_only_for_the_same_input(tmp_path: Path) -> None:
+    for output in (Output.CONDITION_LEVELS, Output.OPPOSING_EVIDENCE):
+        assert answer_of(respond(responders(QUERIES, tmp_path / "a"), body(output), lambda changed: stream_of({"first": True}))) == {"first": True}
+        assert answer_of(respond(responders(QUERIES, tmp_path / "a"), body(output), no_call)) == {"first": True}
+        assert answer_of(respond(responders(QUERIES, tmp_path / "a"), body(output, ["다른 장소"]), lambda changed: stream_of({}))) == {}
+
+
 def test_changed_condition_and_unknown_output_fail(tmp_path: Path) -> None:
     registry = responders(QUERIES, tmp_path / "a")
     with pytest.raises(ValueError):

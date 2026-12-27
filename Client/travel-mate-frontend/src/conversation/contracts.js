@@ -117,6 +117,11 @@ export function cardPreview(job) {
   return preview
 }
 
+// "조건은 확인하지 못한 곳"만 빠진 답. 그 구역이 아직 준비되지 않았을 때만 온다.
+export function confirmedAnswer(job) {
+  return job?.status === JobStatus.RUNNING ? (job.preview?.answer ?? null) : null
+}
+
 export const ReplyType = Object.freeze({
   PLACES: 'PLACES',
   RECOMMENDATION_JOB: 'RECOMMENDATION_JOB',
