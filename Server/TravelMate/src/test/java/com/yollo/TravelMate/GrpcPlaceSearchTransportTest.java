@@ -1,6 +1,7 @@
 package com.yollo.TravelMate;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
@@ -15,6 +16,9 @@ import com.yollo.TravelMate.domain.place.service.PlaceSemanticSearchService.Rank
 import com.yollo.TravelMate.domain.plan.data.request.PlanContext;
 import com.yollo.TravelMate.grpc.search.v1.AreaType;
 import com.yollo.TravelMate.grpc.search.v1.PlaceItem;
+import com.yollo.TravelMate.grpc.search.v1.PlaceTexts;
+import com.yollo.TravelMate.grpc.search.v1.PlaceTextsRequest;
+import com.yollo.TravelMate.grpc.search.v1.PlaceTextsResponse;
 import com.yollo.TravelMate.grpc.search.v1.RecommendRequest;
 import com.yollo.TravelMate.grpc.search.v1.RecommendResponse;
 import com.yollo.TravelMate.grpc.search.v1.RecommendationSearchGrpc;
@@ -126,6 +130,14 @@ class GrpcPlaceSearchTransportTest {
         );
     }
 
+    @Test
+    void placeTextsAreReadByPlace() throws Exception {
+        assertEquals(
+                Map.of(7L, List.of("설명", "후기"), 8L, List.of("설명", "후기")),
+                transportAnswering(observer -> {}).placeTexts(List.of(7L, 8L))
+        );
+    }
+
     private GrpcPlaceSearchTransport transportAnswering(ThrowingAnswer answer) throws Exception {
         String name = InProcessServerBuilder.generateName();
         server = InProcessServerBuilder.forName(name)
@@ -139,6 +151,13 @@ class GrpcPlaceSearchTransportTest {
                         } catch (Exception exception) {
                             observer.onError(exception);
                         }
+                    }
+
+                    @Override
+                    public void getPlaceTexts(PlaceTextsRequest request, StreamObserver<PlaceTextsResponse> observer) {
+                        observer.onNext(PlaceTextsResponse.newBuilder().addAllPlaces(request.getPlaceIdsList().stream()
+                                .map(id -> PlaceTexts.newBuilder().setPlaceId(id).addTexts("설명").addTexts("후기").build()).toList()).build());
+                        observer.onCompleted();
                     }
                 })
                 .build()

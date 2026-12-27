@@ -1,9 +1,12 @@
 package com.yollo.TravelMate.domain.place.client;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +25,8 @@ import com.yollo.TravelMate.grpc.search.v1.AreaType;
 import com.yollo.TravelMate.grpc.search.v1.Coordinate;
 import com.yollo.TravelMate.grpc.search.v1.Filters;
 import com.yollo.TravelMate.grpc.search.v1.PlaceItem;
+import com.yollo.TravelMate.grpc.search.v1.PlaceTexts;
+import com.yollo.TravelMate.grpc.search.v1.PlaceTextsRequest;
 import com.yollo.TravelMate.grpc.search.v1.RankingMode;
 import com.yollo.TravelMate.grpc.search.v1.RecommendRequest;
 import com.yollo.TravelMate.grpc.search.v1.RecommendResponse;
@@ -104,6 +109,14 @@ public class GrpcPlaceSearchTransport implements PlaceSearchTransport {
                 );
             }
         });
+    }
+
+    @Override
+    public Map<Long, List<String>> placeTexts(Collection<Long> placeIds) {
+        return stub.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS)
+                .getPlaceTexts(PlaceTextsRequest.newBuilder().addAllPlaceIds(placeIds).build())
+                .getPlacesList().stream()
+                .collect(Collectors.toMap(PlaceTexts::getPlaceId, place -> List.copyOf(place.getTextsList())));
     }
 
     @PreDestroy

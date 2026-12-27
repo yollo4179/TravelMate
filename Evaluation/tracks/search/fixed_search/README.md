@@ -8,7 +8,7 @@
 | 위치 분석 | "위치 없음"을 준다(58개 모두 그랬다) |
 | 판정 | 조건 문구만 고정한 것으로 묶고(새 질문은 묶지 않는다) 실제 LLM에 보낸다. 같은 입력이면 앞 답을 다시 쓴다 |
 | 근거 확인(D를 켰을 때만) | 실제 LLM에 그대로 보낸다 |
-| 조건 나누기(새 구역을 켰을 때만) | 실제 LLM에 그대로 보낸다 |
+| 조건 나누기, 반대 근거 찾기(새 구역을 켰을 때만) | 실제 LLM에 그대로 보낸다 |
 | 설명 | 빈 답을 준다. 앱은 원문 인용으로 이유를 보인다. 추천 장소는 바뀌지 않는다 |
 
 1. 프록시: `python -I replay_proxy.py <queries.jsonl> <결과 폴더> <비용 상한 달러> <판정 저장 파일>`
@@ -25,7 +25,9 @@
 
 ## "조건은 확인하지 못한 곳" 끄고 켠 비교
 
-`partly-confirmed-v1.0.0`의 질문 78개를 같은 판정 저장 파일로 두 번 돌린다. 둘째 실행의 앱에만 `CONVERSATION_PARTLY_CONFIRMED=true`를 준다. 그다음 `python -X utf8 partly_confirmed.py <expected.jsonl> <끈 실행 폴더> <켠 실행 폴더> <표 파일>`로 비교한다. 처음 돌릴 때 두 실행을 합쳐 약 $0.32가 든다.
+`partly-confirmed-v1.1.0`의 질문 88개를 같은 판정 저장 파일로 두 번 돌린다. 둘째 실행의 앱에만 `CONVERSATION_PARTLY_CONFIRMED=true`를 준다. 그다음 `python -X utf8 partly_confirmed.py <expected.jsonl> <끈 실행 폴더> <켠 실행 폴더> <표 파일>`로 비교한다.
+
+필수·선호 판정은 `must-prefer-v1.0.0`의 질문을 돌린 폴더로 `python -X utf8 must_prefer.py <expected.jsonl> <실행 폴더> <표 파일>`을 돌려 채점한다.
 
 ## 11~30위까지 판정해 보기
 

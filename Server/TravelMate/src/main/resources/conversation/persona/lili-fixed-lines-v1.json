@@ -39,6 +39,14 @@
     "text": "말한 조건에 다 맞는지는 확인하지 못했어. 카드에 어떤 점인지 적어 뒀어.",
     "emotion": "GUIDING"
   },
+  "PARTLY_CONFIRMED_ONLY": {
+    "text": "딱 맞는 곳은 못 찾았는데, 일부가 맞는 곳은 있어.",
+    "emotion": "GUIDING"
+  },
+  "PARTLY_CONFIRMED_TOO": {
+    "text": "일부 조건만 확인된 곳도 있어.",
+    "emotion": "GUIDING"
+  },
   "JUDGMENT_UNAVAILABLE": {
     "text": "미안, 조건에 맞는지 확인하다가 꼬여 버렸어. 잠시 뒤에 다시 말해 줄래?",
     "emotion": "CONCERNED"

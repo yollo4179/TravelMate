@@ -1,11 +1,22 @@
 package com.yollo.TravelMate.domain.conversation.service;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.slf4j.Logger;
@@ -18,12 +29,15 @@ import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.PlaceNote;
 import com.yollo.TravelMate.domain.conversation.data.PlaceNote.Kind;
 import com.yollo.TravelMate.domain.conversation.service.ConditionLevels.Level;
+import com.yollo.TravelMate.domain.conversation.service.ConditionLevels.Part;
 import com.yollo.TravelMate.domain.conversation.service.ConditionLevels.Split;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.Condition;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.JudgedPlace;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.Verdict;
 import com.yollo.TravelMate.domain.place.data.internal.PlaceCard;
 import com.yollo.TravelMate.domain.place.repository.PlaceCardRepository;
+
+import jakarta.annotation.PreDestroy;
 
 /** "조건은 확인하지 못한 곳"을 고른다. 확인된 곳을 고르는 일에는 끼어들지 않고, 여기서 실패하면 이 구역만 빠진다. */
 @Component
@@ -34,13 +48,23 @@ public class PartlyConfirmedPlaces {
     private static final int MAX_CONFIRMED_PLACES = 1;
     /** 장소 종류를 말하지 않았을 때, 하나를 확인하지 못해도 보여 줄 만한 조건의 수. */
     private static final int MIN_PREFERENCES_WITHOUT_TYPE = 2;
+    /** 추천 작업은 둘까지 함께 돌고 작업마다 둘을 쓴다. 늦어서 버린 호출이 남아 있어도 다음 호출이 돌 자리를 둔다. */
+    private static final int MAX_CALLS = 8;
+    private static final long IDLE_SECONDS = 60;
     private final ConditionLevels levels;
+    private final RerankerSupportCheck supports;
+    private final OpposingEvidence opposing;
     private final PlaceTypes types;
     private final PlaceCardRepository cards;
     private final ObjectMapper mapper;
     private final boolean enabled;
+    private final Duration timeout;
+    private final ExecutorService calls = new ThreadPoolExecutor(0, MAX_CALLS, IDLE_SECONDS, TimeUnit.SECONDS, new SynchronousQueue<>());
 
-    /** @param type 표로 확인한 장소 종류, 말하지 않았으면 null */
+    /**
+     * @param place 조건을 부분으로 바꿔 다시 확인한 장소
+     * @param type 표로 확인한 장소 종류, 말하지 않았으면 null
+     */
     record Shown(
             JudgedPlace place,
             PlaceTypes.Type type,
@@ -55,53 +79,66 @@ public class PartlyConfirmedPlaces {
 
     public PartlyConfirmedPlaces(
             ConditionLevels levels,
+            RerankerSupportCheck supports,
+            OpposingEvidence opposing,
             PlaceTypes types,
             PlaceCardRepository cards,
             ObjectMapper mapper,
-            @Value("${travelmate.conversation.partly-confirmed.enabled:false}") boolean enabled
+            @Value("${travelmate.conversation.partly-confirmed.enabled:false}") boolean enabled,
+            @Value("${travelmate.conversation.partly-confirmed.timeout:5s}") Duration timeout
     ) {
         this.levels = levels;
+        this.supports = supports;
+        this.opposing = opposing;
         this.types = types;
         this.cards = cards;
         this.mapper = mapper;
         this.enabled = enabled;
+        this.timeout = timeout;
     }
 
-    /** 근거를 확인하는 동안 조건을 나누도록 먼저 부른다. 끄거나 나눌 조건이 없으면 null이다. */
-    CompletableFuture<Split> start(
+    @PreDestroy
+    void shutdown() {
+        calls.shutdownNow();
+    }
+
+    /** 근거를 확인하는 동안 조건을 나누도록 먼저 부른다. 끄거나 나눌 조건이 없으면 빈 값이다. */
+    Optional<CompletableFuture<Split>> start(
             String message,
             List<JudgedPlace> judged
     ) {
         List<String> conditions = judged.stream().flatMap(place -> place.conditions().stream()).map(Condition::text).distinct().toList();
-        if (!enabled || conditions.isEmpty()) return null;
-        try {
-            return levels.start(message, conditions);
-        } catch (RuntimeException exception) {
-            log.warn("조건 나누기를 시작하지 못함: {}", FailureCause.of(exception));
-            return null;
-        }
+        return enabled && !conditions.isEmpty() ? called(() -> levels.execute(message, conditions)) : Optional.empty();
     }
 
     /**
-     * @param checked 근거까지 확인한 장소, 검색 순위대로
+     * 바로 돌아온다. 결과는 {@link #shown}으로 받는다.
+     *
+     * @param judged 1차 판정, 검색 순위대로. 부분은 여기서 고른 근거로 따로 확인한다
      * @param recommended 확인된 곳
      * @param hidden 앞에서 보여 줬거나 사용자가 뺀 장소
+     * @param unusable 장소마다 근거로 쓰지 않을 문장을 찾는 규칙
      */
-    List<Shown> execute(
-            CompletableFuture<Split> pending,
-            List<JudgedPlace> checked,
+    Optional<CompletableFuture<List<Shown>>> execute(
+            Optional<CompletableFuture<Split>> pending,
+            List<JudgedPlace> judged,
             List<JudgedPlace> recommended,
-            Collection<Long> hidden
+            Collection<Long> hidden,
+            Map<Long, Pattern> unusable
     ) {
-        if (pending == null || recommended.size() > MAX_CONFIRMED_PLACES) return List.of();
+        if (pending.isEmpty() || recommended.size() > MAX_CONFIRMED_PLACES) return Optional.empty();
+        Set<Long> left = Stream.concat(hidden.stream(), recommended.stream().map(place -> place.place().placeId())).collect(Collectors.toSet());
+        List<JudgedPlace> places = judged.stream().filter(place -> !left.contains(place.place().placeId())).toList();
+        return called(() -> select(pending.get().join(), places, unusable));
+    }
+
+    /** 확인된 곳의 설명까지 끝난 뒤 부른다. 실패했거나 늦으면 빈 목록이다. */
+    List<Shown> shown(Optional<CompletableFuture<List<Shown>>> pending) {
+        if (pending.isEmpty()) return List.of();
         long started = System.nanoTime();
         try {
-            Split split = pending.join();
-            double waitedMs = (System.nanoTime() - started) / 1_000_000.0;
-            var candidates = checked.stream()
-                    .filter(place -> !recommended.contains(place) && !hidden.contains(place.place().placeId())).toList();
-            List<Shown> shown = select(candidates, split);
-            record(waitedMs, shown);
+            List<Shown> shown = pending.get().join();
+            record((System.nanoTime() - started) / 1_000_000.0, shown);
             return shown;
         } catch (RuntimeException exception) {
             log.warn("조건은 확인하지 못한 곳을 만들지 못함: {}", FailureCause.of(exception));
@@ -109,18 +146,86 @@ public class PartlyConfirmedPlaces {
         }
     }
 
+    private <T> Optional<CompletableFuture<T>> called(Supplier<T> call) {
+        var context = ObservationContext.capture();
+        try {
+            // 늦어도 이미 보낸 호출은 청구되므로 끊지 않고 끝까지 두어 실제 비용이 기록에 들어가게 한다.
+            return Optional.of(CompletableFuture.supplyAsync(() -> {
+                try (var scope = ObservationContext.open(context)) {
+                    return call.get();
+                }
+            }, calls).orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS));
+        } catch (RuntimeException exception) {
+            log.warn("조건은 확인하지 못한 곳을 찾기 시작하지 못함: {}", FailureCause.of(exception));
+            return Optional.empty();
+        }
+    }
+
     private List<Shown> select(
+            Split split,
             List<JudgedPlace> places,
+            Map<Long, Pattern> unusable
+    ) {
+        // 무엇을 놓쳤는지 확인할 근거가 없으므로 갈 수 있는 곳이라고 볼 수 없다.
+        if (split.missesMust()) return List.of();
+        Map<Long, PlaceCard> details = cards.findByIds(places.stream().map(place -> place.place().placeId()).toList());
+        List<JudgedPlace> checked = supports.execute(places.stream().map(place -> inParts(place, split)).toList());
+        Set<String> musts = parts(split).filter(part -> part.level() == Level.MUST).map(Part::text).collect(Collectors.toSet());
+        List<Candidate> candidates = checked.stream()
+                .map(place -> candidate(place, split, details.get(place.place().placeId())))
+                .filter(candidate -> canShow(candidate, split, musts))
+                .sorted(Comparator.comparingLong((Candidate candidate) -> confirmedPreferences(candidate.place(), musts)).reversed())
+                .toList();
+        Map<String, String> labels = parts(split).collect(Collectors.toMap(Part::text, Part::label, (first, second) -> first));
+        return unopposed(candidates, unusable).stream()
+                .map(candidate -> new Shown(candidate.place(), candidate.type(), note(candidate, labels))).toList();
+    }
+
+    private static Stream<Part> parts(Split split) {
+        return split.parts().values().stream().flatMap(Collection::stream);
+    }
+
+    /** 1차 판정과 그 근거 문장을 부분마다 그대로 물려준다. 충족한 부분은 근거 확인을 따로 받는다. */
+    private static JudgedPlace inParts(
+            JudgedPlace place,
             Split split
     ) {
-        Map<Long, PlaceCard> details = cards.findByIds(places.stream().map(place -> place.place().placeId()).toList());
-        return places.stream()
-                .map(place -> candidate(place, split, details.get(place.place().placeId())))
-                .filter(candidate -> canShow(candidate, split))
-                .sorted(Comparator.comparingLong((Candidate candidate) -> confirmedPreferences(candidate.place(), split)).reversed())
-                .limit(MAX_PLACES)
-                .map(candidate -> new Shown(candidate.place(), candidate.type(), note(candidate, split)))
-                .toList();
+        return new JudgedPlace(
+                place.place(),
+                place.conditions().stream().flatMap(condition -> split.parts().get(condition.text()).stream()
+                        .map(part -> new Condition(part.text(), condition.verdict(), condition.supports(), condition.opposes()))).toList(),
+                place.inconvenience()
+        );
+    }
+
+    /** 보여 줄 만큼만 앞에서부터 묻고, 반대되는 문장이 있어 빠진 자리는 다음 후보로 채운다. */
+    private List<Candidate> unopposed(
+            List<Candidate> candidates,
+            Map<Long, Pattern> unusable
+    ) {
+        List<Candidate> kept = new ArrayList<>();
+        int asked = 0;
+        while (kept.size() < MAX_PLACES && asked < candidates.size()) {
+            var next = candidates.subList(asked, Math.min(candidates.size(), asked + MAX_PLACES - kept.size()));
+            asked += next.size();
+            Set<Long> opposed = opposing.execute(next.stream().map(PartlyConfirmedPlaces::asked).toList(), unusable);
+            next.stream().filter(candidate -> !opposed.contains(candidate.place().place().placeId())).forEach(kept::add);
+        }
+        return kept;
+    }
+
+    /** 부분이 모두 확인됐으면 묶인 조건을 통째로는 확인하지 못한 곳이므로 부분을 모두 묻는다. */
+    private static OpposingEvidence.Asked asked(Candidate candidate) {
+        JudgedPlace place = candidate.place();
+        List<String> unknown = texts(place, Verdict.NO_EVIDENCE);
+        return new OpposingEvidence.Asked(place.place().placeId(), place.place().name(), unknown.isEmpty() ? texts(place, Verdict.MET) : unknown);
+    }
+
+    private static List<String> texts(
+            JudgedPlace place,
+            Verdict verdict
+    ) {
+        return place.conditions().stream().filter(condition -> condition.verdict() == verdict).map(Condition::text).distinct().toList();
     }
 
     private Candidate candidate(
@@ -138,47 +243,50 @@ public class PartlyConfirmedPlaces {
 
     private static boolean canShow(
             Candidate candidate,
-            Split split
+            Split split,
+            Set<String> musts
     ) {
         JudgedPlace place = candidate.place();
-        if (candidate.excludedType() || place.has(Verdict.UNMET) || place.has(Verdict.CONFLICTING)) return false;
-        if (place.conditions().stream().anyMatch(condition -> isMust(condition, split) && condition.verdict() != Verdict.MET)) return false;
+        // 종류만 말했으면 확인하지 못한 조건이 없다.
+        if (place.conditions().isEmpty() || candidate.excludedType() || place.has(Verdict.UNMET) || place.has(Verdict.CONFLICTING)) return false;
+        if (place.conditions().stream().anyMatch(condition -> musts.contains(condition.text()) && condition.verdict() != Verdict.MET)) return false;
         if (!split.placeTypes().isEmpty()) return candidate.type() != null;
-        long preferences = place.conditions().stream().filter(condition -> !isMust(condition, split)).count();
-        return preferences >= MIN_PREFERENCES_WITHOUT_TYPE && confirmedPreferences(place, split) > 0;
-    }
-
-    private static boolean isMust(
-            Condition condition,
-            Split split
-    ) {
-        return split.levels().get(condition.text()) == Level.MUST;
+        long preferences = place.conditions().stream().filter(condition -> !musts.contains(condition.text())).count();
+        return preferences >= MIN_PREFERENCES_WITHOUT_TYPE && confirmedPreferences(place, musts) > 0;
     }
 
     private static long confirmedPreferences(
             JudgedPlace place,
-            Split split
+            Set<String> musts
     ) {
-        return place.met().stream().filter(condition -> !isMust(condition, split)).count();
+        return place.met().stream().filter(condition -> !musts.contains(condition.text())).count();
     }
 
-    private PlaceNote note(
+    private static PlaceNote note(
             Candidate candidate,
-            Split split
+            Map<String, String> labels
     ) {
         JudgedPlace place = candidate.place();
-        // "둘레길"처럼 종류만 말한 조건은 표로 확인했으므로 확인하지 못했다고 하지 않는다.
-        Set<String> typeWords = Set.copyOf(split.placeTypes().stream().flatMap(type -> types.words().get(type).stream()).toList());
-        var line = new PlaceNote.Line(Kind.UNVERIFIED, PartlyConfirmedLine.of(
-                candidate.type() == null ? null : candidate.type().name(),
-                place.met().stream().map(Condition::text).filter(text -> !typeWords.contains(text)).toList(),
-                place.conditions().stream().filter(condition -> condition.verdict() == Verdict.NO_EVIDENCE)
-                        .map(Condition::text).filter(text -> !typeWords.contains(text)).toList()
-        ), List.of());
+        Set<String> confirmed = new LinkedHashSet<>();
+        if (candidate.type() != null) confirmed.add(candidate.type().name());
+        texts(place, Verdict.MET).stream().map(labels::get).forEach(confirmed::add);
+        Set<String> unknown = texts(place, Verdict.NO_EVIDENCE).stream().map(labels::get).collect(Collectors.toCollection(LinkedHashSet::new));
         // 리랭커에서 탈락한 문장은 조건에서 이미 지워져 인용되지 않는다.
         var quotes = RecommendationExplainer.quotedNotes(List.of(place)).get(0).lines().stream()
                 .filter(quote -> quote.kind() != Kind.UNVERIFIED);
-        return new PlaceNote(place.place().placeId(), Stream.concat(Stream.of(line), quotes).toList());
+        return new PlaceNote(place.place().placeId(), Stream.of(
+                line(Kind.CONFIRMED, "확인: ", confirmed),
+                line(Kind.UNVERIFIED, "못 찾음: ", unknown),
+                quotes
+        ).flatMap(lines -> lines).toList());
+    }
+
+    private static Stream<PlaceNote.Line> line(
+            Kind kind,
+            String title,
+            Set<String> labels
+    ) {
+        return labels.isEmpty() ? Stream.empty() : Stream.of(new PlaceNote.Line(kind, title + String.join(", ", labels), List.of()));
     }
 
     private void record(

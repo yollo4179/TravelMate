@@ -1,20 +1,13 @@
 package com.yollo.TravelMate.domain.conversation.service;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.SynchronousQueue;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.StreamSupport;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -23,49 +16,48 @@ import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliPrompts;
 
-import jakarta.annotation.PreDestroy;
-
-/** 이미 뽑은 조건을 꼭 필요한 것과 있으면 좋은 것으로 나누고, 말한 장소 종류를 읽는다. 결과는 이 요청에서만 쓴다. */
+/** 이미 뽑은 조건을 따로 확인할 부분으로 나눠 꼭 필요한 것과 있으면 좋은 것을 가르고, 말한 장소 종류를 읽는다. 결과는 이 요청에서만 쓴다. */
 @Component
 public class ConditionLevels {
-    /** 추천 작업은 둘까지 함께 돈다. 늦어서 버린 호출이 남아 있어도 다음 호출이 돌 자리를 둔다. */
-    private static final int MAX_CALLS = 4;
-    private static final long IDLE_SECONDS = 60;
     /** 틀리면 갈 수 없는 조건이라 LLM이 뭐라고 답하든 꼭 필요한 것으로 본다. */
     private static final Pattern ALWAYS_MUST = Pattern.compile(
             "휠체어|유모차|유아차|계단|반려|애완|강아지|고양이|실내|연령|나이\\s*제한|\\d+\\s*(?:세|살)\\s*(?:이상|이하|미만|부터|까지)");
+    private static final Pattern NOT_LETTERS = Pattern.compile("[^\\p{L}\\p{N}]+");
     private final LiliTurns lili;
     private final PlaceTypes types;
     private final ObjectMapper mapper;
-    private final Duration timeout;
-    private final ExecutorService calls = new ThreadPoolExecutor(0, MAX_CALLS, IDLE_SECONDS, TimeUnit.SECONDS, new SynchronousQueue<>());
 
     public enum Level { MUST, PREFER }
 
-    public enum Kind {
-        ACCESS(Level.MUST),
-        AGE(Level.MUST),
-        INDOOR(Level.MUST),
-        MOOD(Level.PREFER),
-        COMPANION(Level.PREFER),
-        ACTIVITY(Level.PREFER),
-        /** 정해진 것이 없어 LLM의 답을 따른다. */
-        OTHER(null);
-
-        private final Level fixed;
-
-        Kind(Level fixed) {
-            this.fixed = fixed;
-        }
+    public enum Role {
+        WANTED,
+        /** 그래도 괜찮다고 허락한 말. 조건으로 세지 않는다. */
+        ALLOWED,
+        /** 종류만 말한 조건. 표로 확인하므로 글에서 근거를 찾지 않는다. */
+        PLACE_TYPE
     }
 
     /**
-     * @param levels 조건 문구마다 정한 단계
+     * @param said 질문에서 이 부분이 나온 말
+     * @param text 근거와 견줄 조건
+     * @param label 화면에 보일 짧은 이름표
+     */
+    public record Part(
+            String said,
+            String text,
+            String label,
+            Level level
+    ) {}
+
+    /**
+     * @param parts 조건 문구마다 나눈 부분. 조건으로 세지 않는 문구는 비어 있다
+     * @param missesMust 뽑은 조건에 없어서 확인하지 못한 필수 조건이 있는지
      * @param placeTypes 사용자가 직접 말한 장소 종류. 말하지 않았으면 비어 있다
      * @param excludedPlaceTypes 빼 달라고 한 장소 종류
      */
     public record Split(
-            Map<String, Level> levels,
+            Map<String, List<Part>> parts,
+            boolean missesMust,
             List<String> placeTypes,
             List<String> excludedPlaceTypes
     ) {}
@@ -73,35 +65,15 @@ public class ConditionLevels {
     public ConditionLevels(
             LiliTurns lili,
             PlaceTypes types,
-            ObjectMapper mapper,
-            @Value("${travelmate.conversation.partly-confirmed.timeout:5s}") Duration timeout
+            ObjectMapper mapper
     ) {
         this.lili = lili;
         this.types = types;
         this.mapper = mapper;
-        this.timeout = timeout;
     }
 
-    @PreDestroy
-    void shutdown() {
-        calls.shutdownNow();
-    }
-
-    /** 바로 돌아온다. 실패하거나, 형식이 틀리거나, 늦으면 예외로 끝난다. */
-    CompletableFuture<Split> start(
-            String message,
-            List<String> conditions
-    ) {
-        var context = ObservationContext.capture();
-        // 늦어도 이미 보낸 호출은 청구되므로 끊지 않고 끝까지 두어 실제 비용이 기록에 들어가게 한다.
-        return CompletableFuture.supplyAsync(() -> {
-            try (var scope = ObservationContext.open(context)) {
-                return split(message, conditions);
-            }
-        }, calls).orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS);
-    }
-
-    private Split split(
+    /** 부르지 못했거나 답이 약속과 다르면 예외를 던진다. */
+    Split execute(
             String message,
             List<String> conditions
     ) {
@@ -122,23 +94,56 @@ public class ConditionLevels {
                 .collect(Collectors.toMap(entry -> entry.path("id").asInt(), Function.identity()));
         if (answers.size() != conditions.size()) throw new IllegalArgumentException("모든 조건을 한 번씩 답하지 않았습니다.");
         List<String> excluded = texts(answer.path("excludedPlaceTypes"));
+        List<String> spoken = types.spoken(texts(answer.path("placeTypes")), message).stream().filter(type -> !excluded.contains(type)).toList();
+        boolean typeIsChecked = !spoken.isEmpty() || !excluded.isEmpty();
         var split = new Split(
                 IntStream.range(0, conditions.size()).boxed()
-                        .collect(Collectors.toMap(conditions::get, index -> level(conditions.get(index), answers.get(index + 1)))),
-                types.spoken(texts(answer.path("placeTypes")), message).stream().filter(type -> !excluded.contains(type)).toList(),
+                        .collect(Collectors.toMap(conditions::get, index -> parts(message, conditions.get(index), answers.get(index + 1), typeIsChecked))),
+                !answer.path("missedMusts").isEmpty(),
+                spoken,
                 excluded
         );
         record(split, answer);
         return split;
     }
 
-    static Level level(
+    static List<Part> parts(
+            String message,
             String condition,
-            JsonNode answer
+            JsonNode answer,
+            boolean typeIsChecked
     ) {
-        if (ALWAYS_MUST.matcher(condition).find()) return Level.MUST;
-        Kind kind = Kind.valueOf(answer.path("kind").asText());
-        return kind.fixed == null ? Level.valueOf(answer.path("level").asText()) : kind.fixed;
+        Role role = Role.valueOf(answer.path("role").asText());
+        if (role == Role.ALLOWED || role == Role.PLACE_TYPE && typeIsChecked) return List.of();
+        // 표에 없는 종류는 확인할 길이 없으므로, 확인하지 못한 조건으로 남겨 알린다.
+        if (role == Role.PLACE_TYPE) return List.of(new Part(condition, condition, condition, level(condition, Level.PREFER)));
+        List<Part> parts = StreamSupport.stream(answer.path("parts").spliterator(), false).map(part -> {
+            String said = part.path("said").asText();
+            String text = part.path("text").asText().strip();
+            // shortcut: 옮긴 말이 질문에 있는지만 본다. text와 label이 그 말에서 벗어났는지는 코드로 알 수 없어, 벗어난 답이 보이면 뜻을 견주는 확인이 필요하다.
+            if (!isFrom(said, message) && !isFrom(said, condition)) throw new IllegalArgumentException("질문에 없는 부분을 만들었습니다.");
+            return new Part(said, text, part.path("label").asText().strip(), level(said + " " + text, Level.valueOf(part.path("level").asText())));
+        }).toList();
+        if (parts.isEmpty()) throw new IllegalArgumentException("바란 조건을 나누지 않았습니다.");
+        // 나누면서 "휠체어" 같은 말이 사라졌으면 어느 부분인지 알 수 없으므로 모두 필수로 본다.
+        boolean lostFixedMust = ALWAYS_MUST.matcher(condition).find()
+                && parts.stream().noneMatch(part -> ALWAYS_MUST.matcher(part.said() + " " + part.text()).find());
+        return lostFixedMust ? parts.stream().map(part -> new Part(part.said(), part.text(), part.label(), Level.MUST)).toList() : parts;
+    }
+
+    private static Level level(
+            String words,
+            Level answered
+    ) {
+        return ALWAYS_MUST.matcher(words).find() ? Level.MUST : answered;
+    }
+
+    private static boolean isFrom(
+            String said,
+            String source
+    ) {
+        String letters = NOT_LETTERS.matcher(said).replaceAll("");
+        return !letters.isEmpty() && NOT_LETTERS.matcher(source).replaceAll("").contains(letters);
     }
 
     private void record(

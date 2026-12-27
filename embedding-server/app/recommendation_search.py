@@ -364,6 +364,21 @@ class RecommendationSearch:
                 )
         return await self._attach_original_fields([dict(row) for row in rows], None)
 
+    async def place_texts(self, place_ids: list[int]) -> dict[int, list[str]]:
+        """장소마다 지금 검색에 쓰는 설명과 후기 원문 전부. 모르는 장소는 빠진다."""
+        query = """
+            SELECT p.place_id, p.description,
+                   array_agg(r.chunk_text ORDER BY a.slot) FILTER (WHERE r.chunk_text IS NOT NULL) AS chunks
+            FROM place_embeddings p
+            LEFT JOIN place_active_chunks a ON a.place_id = p.place_id AND a.role = 'subject'
+            LEFT JOIN retrieval_chunks r USING(chunk_id)
+            WHERE p.place_id = ANY($1::bigint[]) AND p.document_status = 'READY' AND p.source_version = p.latest_seen_version
+            GROUP BY p.place_id, p.description
+        """
+        async with self.database_pool.acquire() as connection:
+            rows = await connection.fetch(query, place_ids)
+        return {row["place_id"]: list(dict.fromkeys(text for text in [row["description"], *(row["chunks"] or [])] if text)) for row in rows}
+
     async def _attach_original_fields(
         self,
         candidates: list[dict[str, Any]],

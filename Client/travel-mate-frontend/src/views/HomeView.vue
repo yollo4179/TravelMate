@@ -563,6 +563,8 @@ onMounted(loadOptions)
             aria-labelledby="partly-confirmed-title"
           >
             <h3 id="partly-confirmed-title">조건은 확인하지 못한 곳</h3>
+            <p class="partly-confirmed-line">{{ reply.partlyConfirmed.line.text }}</p>
+            <p class="partly-confirmed-guide">‘못 찾음’으로 적은 조건은 뚜렷한 근거를 못 찾았어.</p>
             <div class="result-strip">
               <PlaceCard
                 v-for="place in partlyConfirmed"
@@ -990,6 +992,14 @@ summary {
 .partly-confirmed h3 {
   margin: 12px 0 0;
   font-size: 14px;
+  color: #6b7f8c;
+}
+.partly-confirmed p {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+.partly-confirmed .partly-confirmed-guide {
+  font-size: 11px;
   color: #6b7f8c;
 }
 .partly-confirmed .result-strip {

@@ -170,6 +170,9 @@ p {
 .place-notes li {
   margin-top: 5px;
 }
+.confirmed {
+  color: #1f6b4a;
+}
 .caution {
   color: #a4541c;
 }

@@ -31,6 +31,9 @@ class FakeSearch:
             raise self.outcome
         return self.outcome
 
+    async def place_texts(self, place_ids: list[int]) -> dict[int, list[str]]:
+        return {place_id: ["설명", "후기"] for place_id in place_ids if place_id != 9}
+
 
 def completed(*items: dict[str, Any]) -> dict[str, Any]:
     return {"items": list(items), "candidate_count": 12, "rerank_status": "APPLIED"}
@@ -87,6 +90,13 @@ class SearchGrpcTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(grpc.aio.AioRpcError) as raised:
                     await self.call(FakeSearch(failure), request)
                 self.assertEqual((raised.exception.code(), raised.exception.details()), (status, detail))
+
+    async def test_place_texts_come_back_by_place_and_unknown_places_are_left_out(self) -> None:
+        server, port = await start_grpc_server(FakeSearch({}), "127.0.0.1:0")
+        self.addAsyncCleanup(server.stop, None)
+        async with grpc.aio.insecure_channel(f"127.0.0.1:{port}") as channel:
+            response = await pb_grpc.RecommendationSearchStub(channel).GetPlaceTexts(pb.PlaceTextsRequest(place_ids=[7, 9]), timeout=10)
+        self.assertEqual([(place.place_id, list(place.texts)) for place in response.places], [(7, ["설명", "후기"])])
 
     def test_generated_code_matches_the_shared_proto(self) -> None:
         try:

@@ -27,7 +27,8 @@ public final class LiliTurnContract {
     public static final String JUDGMENT_NAME = "recommendation_judgment_v1";
     /** 시험한 방법과 같은 요청이 되도록 시험 때의 이름을 그대로 쓴다. */
     public static final String SUPPORT_CHECK_NAME = "second_judgment";
-    public static final String CONDITION_LEVELS_NAME = "condition_levels_v1";
+    public static final String CONDITION_LEVELS_NAME = "condition_levels_v2";
+    public static final String OPPOSING_EVIDENCE_NAME = "opposing_evidence_v1";
     public static final String RECOMMENDATION_NAME = "recommendation_explanation_v2";
     public static final int MAX_CHOICES = 3;
     private static final int MAX_QUERY_LENGTH = 300;
@@ -38,6 +39,11 @@ public final class LiliTurnContract {
     /** 한 문장에서 말하는 장소 종류로 넉넉하다. */
     private static final int MAX_PLACE_TYPES = 5;
     private static final int MAX_CONDITION_LENGTH = 40;
+    /** 한 조건에 묶이는 내용으로 넉넉하다. */
+    private static final int MAX_PARTS = 4;
+    /** 12자 안팎으로 쓰게 하되 조금 넘었다고 답 전체를 버리지는 않는다. */
+    private static final int MAX_LABEL_LENGTH = 20;
+    private static final int MAX_SAID_LENGTH = 100;
     private static final int MAX_CITED_SENTENCES = 3;
     private static final int MAX_SENTENCE_ID = 9999;
     // 이유 두 문장과 주의 두 문장이면 장소 하나를 설명하기에 넉넉하다.
@@ -107,20 +113,41 @@ public final class LiliTurnContract {
         return ToolSchemas.object(Map.of("items", items));
     }
 
-    /** 받은 조건의 번호와 표에 있는 장소 종류만 답할 수 있다. 조건 문구는 답에 넣지 않아 바꿀 수 없다. */
+    /** 받은 조건의 번호와 표에 있는 장소 종류만 답할 수 있다. 부분이 질문에서 나왔는지는 said로 서버가 다시 본다. */
     public static JsonNode conditionLevelsSchema(
             int conditions,
             Collection<String> placeTypes
     ) {
         var condition = new LinkedHashMap<String, JsonNode>();
         condition.put("id", ToolSchemas.integer(1, conditions));
-        condition.put("level", enumeration(Arrays.asList(ConditionLevels.Level.values())));
-        condition.put("kind", enumeration(Arrays.asList(ConditionLevels.Kind.values())));
+        condition.put("role", enumeration(Arrays.asList(ConditionLevels.Role.values())));
+        // 맞지 않으면 생기는 일을 먼저 쓰게 해, 단계를 낱말이 아니라 그 결과로 정하게 한다.
+        var part = new LinkedHashMap<String, JsonNode>();
+        part.put("said", ToolSchemas.text(MAX_SAID_LENGTH));
+        part.put("text", ToolSchemas.text(MAX_CONDITION_LENGTH));
+        part.put("label", ToolSchemas.text(MAX_LABEL_LENGTH));
+        part.put("ifNotMet", ToolSchemas.text(MAX_SAID_LENGTH));
+        part.put("level", enumeration(Arrays.asList(ConditionLevels.Level.values())));
+        condition.put("parts", array(ToolSchemas.object(part), 0, MAX_PARTS));
+        var missed = new LinkedHashMap<String, JsonNode>();
+        missed.put("said", ToolSchemas.text(MAX_SAID_LENGTH));
+        missed.put("text", ToolSchemas.text(MAX_CONDITION_LENGTH));
         var properties = new LinkedHashMap<String, JsonNode>();
         properties.put("conditions", array(ToolSchemas.object(condition), conditions, conditions));
+        properties.put("missedMusts", array(ToolSchemas.object(missed), 0, MAX_CONDITIONS));
         properties.put("placeTypes", array(labels(List.copyOf(placeTypes)), 0, MAX_PLACE_TYPES));
         properties.put("excludedPlaceTypes", array(labels(List.copyOf(placeTypes)), 0, MAX_PLACE_TYPES));
         return ToolSchemas.object(properties);
+    }
+
+    public static JsonNode opposingEvidenceSchema(int places) {
+        var opposing = new LinkedHashMap<String, JsonNode>();
+        opposing.put("condition", ToolSchemas.integer(1, MAX_CONDITIONS * MAX_PARTS));
+        opposing.put("sentence", ToolSchemas.integer(1, MAX_SENTENCE_ID));
+        var place = new LinkedHashMap<String, JsonNode>();
+        place.put("placeId", ToolSchemas.integer(1, Long.MAX_VALUE));
+        place.put("opposes", array(ToolSchemas.object(opposing), 0, MAX_CONDITIONS));
+        return ToolSchemas.object(Map.of("places", array(ToolSchemas.object(place), places, places)));
     }
 
     public static JsonNode recommendationSchema() {

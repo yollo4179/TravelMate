@@ -35,7 +35,8 @@ class Output(StrEnum):
     LOCATION = "location_query_v1"
     JUDGMENT = "recommendation_judgment_v1"
     SUPPORT_CHECK = "second_judgment"
-    CONDITION_LEVELS = "condition_levels_v1"
+    CONDITION_LEVELS = "condition_levels_v2"
+    OPPOSING_EVIDENCE = "opposing_evidence_v1"
     EXPLANATION = "recommendation_explanation_v2"
 
 
@@ -201,7 +202,7 @@ def responders(queries_path: Path, answers_path: Path) -> list[Responder]:
         FixedAnswer(Output.LOCATION, lambda user: NO_LOCATION),
         FixedAnswer(Output.EXPLANATION, lambda user: NO_EXPLANATION),
         FixedConditionJudgment({query: row["conditions"] for query, row in queries.items() if "conditions" in row}, saved),
-        RealAnswer(frozenset({Output.SUPPORT_CHECK, Output.CONDITION_LEVELS})),
+        RealAnswer(frozenset({Output.SUPPORT_CHECK, Output.CONDITION_LEVELS, Output.OPPOSING_EVIDENCE})),
     ]
 
 

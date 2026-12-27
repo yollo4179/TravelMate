@@ -1,6 +1,7 @@
 package com.yollo.TravelMate.domain.conversation.service;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
@@ -65,10 +66,11 @@ public class RecommendationAnswer {
         var result = found.prepared().result();
         if (result == null || result.type() != ResultType.PLACES) return withoutJudgment(result, LiliFixedLines.Line.SEARCH_FAILED);
         if (result.publicData().isEmpty()) return withoutJudgment(result, LiliFixedLines.Line.NO_RESULTS);
+        List<JudgedPlace> judged;
         List<JudgedPlace> checked;
-        CompletableFuture<ConditionLevels.Split> levels;
+        Optional<CompletableFuture<ConditionLevels.Split>> levels;
         try {
-            var judged = judge.execute(request, query, applied, RecommendationEvidence.of(result, found.unusableSentences()));
+            judged = judge.execute(request, query, applied, RecommendationEvidence.of(result, found.unusableSentences()));
             levels = partlyConfirmed.start(request.message(), judged);
             checked = supports.execute(judged);
         } catch (Exception exception) {
@@ -82,11 +84,13 @@ public class RecommendationAnswer {
         var guide = found.location() != null && selection.isFull() ? found.location().withoutWider() : found.location();
         var selected = cards(result, selection.recommended());
         if (!selection.recommended().isEmpty()) onSelected.accept(selected);
+        // 설명을 만드는 동안 함께 찾아 기다리는 시간을 줄인다.
+        var partly = partlyConfirmed.execute(levels, judged, selection.recommended(), hidden(request, shownBefore), found.unusableSentences());
         var answered = explained(request, query, found, selection, selected, RecommendationLines.execute(selection, guide));
         return answered.toBuilder()
                 .location(guide)
                 .unconfirmed(unconfirmed(result, selection.unconfirmed()))
-                .partlyConfirmed(partly(result, partlyConfirmed.execute(levels, checked, selection.recommended(), hidden(request, shownBefore))))
+                .partlyConfirmed(partly(result, partlyConfirmed.shown(partly), selection.recommended().isEmpty()))
                 .build();
     }
 
@@ -100,12 +104,14 @@ public class RecommendationAnswer {
 
     private PartlyConfirmed partly(
             ConversationTool.Result result,
-            List<PartlyConfirmedPlaces.Shown> shown
+            List<PartlyConfirmedPlaces.Shown> shown,
+            boolean noneConfirmed
     ) {
         if (shown.isEmpty()) return null;
         return new PartlyConfirmed(
                 ConversationResponse.itemsOf(result.type(), cards(result, shown.stream().map(PartlyConfirmedPlaces.Shown::place).toList()).publicData()),
-                shown.stream().map(PartlyConfirmedPlaces.Shown::note).toList()
+                shown.stream().map(PartlyConfirmedPlaces.Shown::note).toList(),
+                LiliFixedLines.line(noneConfirmed ? LiliFixedLines.Line.PARTLY_CONFIRMED_ONLY : LiliFixedLines.Line.PARTLY_CONFIRMED_TOO)
         );
     }
 

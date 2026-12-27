@@ -10,6 +10,8 @@ option java_package = "com.yollo.TravelMate.grpc.search.v1";
 // 질의 하나를 받아 순위가 매겨진 장소 목록을 돌려준다.
 service RecommendationSearch {
   rpc Recommend(RecommendRequest) returns (RecommendResponse);
+  // 장소마다 검색에 쓰는 설명과 후기 원문을 모두 돌려준다.
+  rpc GetPlaceTexts(PlaceTextsRequest) returns (PlaceTextsResponse);
 }
 
 enum RankingMode {
@@ -83,4 +85,17 @@ message RecommendResponse {
   int32 candidate_count = 2;
   // APPLIED, SKIPPED, EMPTY
   string rerank_status = 3;
+}
+
+message PlaceTextsRequest {
+  repeated int64 place_ids = 1;
+}
+
+message PlaceTexts {
+  int64 place_id = 1;
+  repeated string texts = 2;
+}
+
+message PlaceTextsResponse {
+  repeated PlaceTexts places = 1;
 }

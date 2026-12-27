@@ -1,6 +1,8 @@
 package com.yollo.TravelMate.domain.place.client;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -76,6 +78,11 @@ public class PlaceSemanticSearchClient {
                 rankingMode,
                 excludePlaceIds
         ));
+    }
+
+    /** 장소마다 검색에 쓰는 설명과 후기 원문 전부. */
+    public Map<Long, List<String>> placeTexts(Collection<Long> placeIds) {
+        return transport.placeTexts(placeIds);
     }
 
     private static String blankToNull(String name) {

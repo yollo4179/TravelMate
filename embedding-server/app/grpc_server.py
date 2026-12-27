@@ -25,6 +25,8 @@ DOUBLE_FIELDS = ("latitude", "longitude", "rerank_score")
 class Recommender(Protocol):
     async def recommend(self, payload: dict[str, Any], request_id: str, context_version: int) -> dict[str, Any]: ...
 
+    async def place_texts(self, place_ids: list[int]) -> dict[int, list[str]]: ...
+
 
 def _optional(message: Any, field: str) -> Any:
     return getattr(message, field) if message.HasField(field) else None
@@ -93,6 +95,14 @@ class RecommendationServicer(pb_grpc.RecommendationSearchServicer):
             LOGGER.exception("gRPC recommendation failed: %s", request.request_id)
             await context.abort(grpc.StatusCode.INTERNAL, "Recommendation failed")
         return response_message(result)
+
+    async def GetPlaceTexts(self, request: pb.PlaceTextsRequest, context: grpc.aio.ServicerContext) -> pb.PlaceTextsResponse:
+        try:
+            texts = await self._search.place_texts(list(request.place_ids))
+        except Exception:
+            LOGGER.exception("gRPC place texts failed")
+            await context.abort(grpc.StatusCode.INTERNAL, "Place texts failed")
+        return pb.PlaceTextsResponse(places=[pb.PlaceTexts(place_id=place_id, texts=found) for place_id, found in texts.items()])
 
 
 async def start_grpc_server(search: Recommender, address: str) -> tuple[grpc.aio.Server, int]:

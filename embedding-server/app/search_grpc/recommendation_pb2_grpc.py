@@ -40,6 +40,11 @@ class RecommendationSearchStub:
                 request_serializer=app_dot_search__grpc_dot_recommendation__pb2.RecommendRequest.SerializeToString,
                 response_deserializer=app_dot_search__grpc_dot_recommendation__pb2.RecommendResponse.FromString,
                 _registered_method=True)
+        self.GetPlaceTexts = channel.unary_unary(
+                '/travelmate.search.v1.RecommendationSearch/GetPlaceTexts',
+                request_serializer=app_dot_search__grpc_dot_recommendation__pb2.PlaceTextsRequest.SerializeToString,
+                response_deserializer=app_dot_search__grpc_dot_recommendation__pb2.PlaceTextsResponse.FromString,
+                _registered_method=True)
 
 
 class RecommendationSearchServicer:
@@ -52,6 +57,13 @@ class RecommendationSearchServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def GetPlaceTexts(self, request, context):
+        """장소마다 검색에 쓰는 설명과 후기 원문을 모두 돌려준다.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_RecommendationSearchServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -59,6 +71,11 @@ def add_RecommendationSearchServicer_to_server(servicer, server):
                     servicer.Recommend,
                     request_deserializer=app_dot_search__grpc_dot_recommendation__pb2.RecommendRequest.FromString,
                     response_serializer=app_dot_search__grpc_dot_recommendation__pb2.RecommendResponse.SerializeToString,
+            ),
+            'GetPlaceTexts': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetPlaceTexts,
+                    request_deserializer=app_dot_search__grpc_dot_recommendation__pb2.PlaceTextsRequest.FromString,
+                    response_serializer=app_dot_search__grpc_dot_recommendation__pb2.PlaceTextsResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -89,6 +106,33 @@ class RecommendationSearch:
             '/travelmate.search.v1.RecommendationSearch/Recommend',
             app_dot_search__grpc_dot_recommendation__pb2.RecommendRequest.SerializeToString,
             app_dot_search__grpc_dot_recommendation__pb2.RecommendResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetPlaceTexts(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/travelmate.search.v1.RecommendationSearch/GetPlaceTexts',
+            app_dot_search__grpc_dot_recommendation__pb2.PlaceTextsRequest.SerializeToString,
+            app_dot_search__grpc_dot_recommendation__pb2.PlaceTextsResponse.FromString,
             options,
             channel_credentials,
             insecure,

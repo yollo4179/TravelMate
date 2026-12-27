@@ -3,36 +3,49 @@ package com.yollo.TravelMate.domain.conversation.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.StreamSupport;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.invocation.InvocationOnMock;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.LlmClient;
+import com.yollo.TravelMate.ai.llm.base.LlmMessage;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
 import com.yollo.TravelMate.ai.llm.base.StructuredOutput;
+import com.yollo.TravelMate.ai.rerank.base.RerankClient;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Citation;
+import com.yollo.TravelMate.domain.conversation.data.PlaceNote;
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationGenerationPipeline;
+import com.yollo.TravelMate.domain.conversation.service.ConditionLevels.Level;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationEvidence.Kind;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationEvidence.Place;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationEvidence.Sentence;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.Condition;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.JudgedPlace;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.Verdict;
+import com.yollo.TravelMate.domain.place.client.PlaceSemanticSearchClient;
 import com.yollo.TravelMate.domain.place.data.internal.PlaceCard;
 import com.yollo.TravelMate.domain.place.repository.PlaceCardRepository;
 import com.yollo.TravelMate.domain.place.source.tourapi.classification.LclsSystemCodeLookup;
@@ -45,12 +58,30 @@ class PartlyConfirmedPlacesTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final LlmClient llm = mock(LlmClient.class);
     private final PlaceCardRepository cards = mock(PlaceCardRepository.class);
+    private final PlaceSemanticSearchClient search = mock(PlaceSemanticSearchClient.class);
     private final PlaceTypes types = new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper);
+    private final Set<Long> opposed = new HashSet<>();
+    /** 근거와 관계없다고 리랭커가 볼 조건. */
+    private final Set<String> unrelated = new HashSet<>();
+    private final List<List<Long>> askedPlaces = new ArrayList<>();
     private String answer;
 
     @BeforeEach
     void answersAreGiven() {
-        when(llm.chat(anyList(), anyList(), any(StructuredOutput.class))).thenAnswer(call -> LlmTurn.builder().content(answer).build());
+        when(llm.chat(anyList(), anyList(), any(StructuredOutput.class))).thenAnswer(call -> LlmTurn.builder().content(answered(call)).build());
+        when(search.placeTexts(any())).thenAnswer(call -> call.<Collection<Long>>getArgument(0).stream()
+                .collect(Collectors.toMap(Function.identity(), id -> List.of("설명이다. 후기다.", "후기다."))));
+    }
+
+    private String answered(InvocationOnMock call) throws Exception {
+        if (!call.<StructuredOutput>getArgument(2).name().equals(LiliTurnContract.OPPOSING_EVIDENCE_NAME)) return answer;
+        List<LlmMessage> messages = call.getArgument(0);
+        var places = mapper.readTree(messages.get(messages.size() - 1).content()).path("places");
+        assertThat(places).allSatisfy(place -> assertThat(place.path("sentences")).hasSize(2));
+        List<Long> ids = StreamSupport.stream(places.spliterator(), false).map(place -> place.path("placeId").asLong()).toList();
+        askedPlaces.add(ids);
+        return "{\"places\":[%s]}".formatted(ids.stream().map(id -> "{\"placeId\":%d,\"opposes\":[%s]}".formatted(
+                id, opposed.contains(id) ? "{\"condition\":1,\"sentence\":2}" : "")).collect(Collectors.joining(",")));
     }
 
     @ParameterizedTest
@@ -73,14 +104,14 @@ class PartlyConfirmedPlacesTest {
             String places,
             String expected
     ) {
-        answer = answer("PREFER", conditions.split(",").length, said, excluded);
+        answer = answer("PREFER", conditions, said, excluded);
         assertThat(shown(message, judged(places, conditions), List.of(), List.of())).containsExactlyElementsOf(
                 expected == null ? List.of() : List.of(expected.split(" ")));
     }
 
     @Test
     void placesShownBeforeAndSecondConfirmedPlaceCloseTheSection() {
-        answer = answer("PREFER", 1, "PARK", null);
+        answer = answer("PREFER", "조용함", "PARK", null);
         var judged = judged("가:근린공원:M 나:근린공원:N 다:근린공원:N 라:근린공원:M", "조용함");
         assertThat(shown("조용한 공원", judged, List.of(judged.get(0)), List.of(2L))).containsExactly("라", "다");
         assertThat(shown("조용한 공원", judged, List.of(judged.get(0), judged.get(3)), List.of())).isEmpty();
@@ -89,25 +120,62 @@ class PartlyConfirmedPlacesTest {
     @ParameterizedTest
     @ValueSource(strings = {"휠체어로 갈 수 있음", "유모차 끌기 편한 곳", "계단이 거의 없는", "반려동물 동반 가능", "나이 제한 없음", "7세 이하 입장", "실내에서 오래 있을 곳"})
     void whatDecidesWhetherOneCanGoIsAlwaysRequired(String condition) throws Exception {
-        assertThat(level(condition, "PREFER", "MOOD")).isEqualTo(ConditionLevels.Level.MUST);
+        assertThat(parts(condition, condition, part(condition, condition, "PREFER"))).extracting(ConditionLevels.Part::level).containsExactly(Level.MUST);
+        // 나누면서 그 말이 사라졌으면 남은 부분을 모두 필수로 본다.
+        assertThat(parts(condition + " 산책", condition, part("산책", "산책하기", "PREFER"))).extracting(ConditionLevels.Part::level).containsExactly(Level.MUST);
     }
 
     @ParameterizedTest
-    @CsvSource({"MUST, MOOD, PREFER", "MUST, COMPANION, PREFER", "MUST, ACTIVITY, PREFER", "PREFER, ACCESS, MUST", "MUST, OTHER, MUST", "PREFER, OTHER, PREFER"})
-    void theKindDecidesBeforeTheModel(
+    @CsvSource({"MUST, MUST", "PREFER, PREFER"})
+    void otherConditionsFollowTheAnswer(
             String answered,
-            String kind,
-            ConditionLevels.Level expected
+            Level expected
     ) throws Exception {
-        assertThat(level("조용함", answered, kind)).isEqualTo(expected);
+        assertThat(parts("허리가 아파서", "허리가 아파서", part("허리가 아파서", "오래 걷지 않음", answered))).extracting(ConditionLevels.Part::level).containsExactly(expected);
+    }
+
+    @Test
+    void eachPartOfOneConditionIsCheckedOnItsOwn() {
+        String bundled = "간식 먹으면서 보드게임 하기 좋은";
+        answer = levels("", condition(1, "WANTED", part("간식 먹으면서", "간식 먹기", "PREFER"), part("보드게임 하기 좋은", "보드게임 하기", "PREFER")));
+        unrelated.add("보드게임 하기");
+        var judged = judged("가:근린공원:M 나:고궁:N", bundled);
+        assertThat(places(bundled + " 곳", judged)).extracting(shown -> shown.note().lines().stream().map(PlaceNote.Line::text).limit(2).toList())
+                .containsExactly(List.of("확인: 간식 먹기 이름표", "못 찾음: 보드게임 하기 이름표"));
+
+        answer = levels("", condition(1, "WANTED", part("간식 먹으면서", "간식 먹기", "PREFER"), part("보드게임 하기 좋은", "보드게임 하기", "MUST")));
+        assertThat(places(bundled + " 곳", judged)).isEmpty();
+    }
+
+    @Test
+    void whatTheUserOnlyAllowedIsNotACondition() {
+        answer = levels("", condition(1, "ALLOWED"), condition(2, "WANTED", part("넓은", "넓음", "PREFER")), condition(3, "WANTED", part("조용한", "조용함", "PREFER")));
+        var judged = judged("가:근린공원:UMN", "멀어도 됨,넓음,조용함");
+        assertThat(shown("멀어도 되니 넓은 데 조용한 곳", judged, List.of(), List.of())).containsExactly("가");
+        assertThat(judged.get(0).conditions()).hasSize(3);
+    }
+
+    @Test
+    void aPlaceWithOpposingEvidenceIsReplacedByTheNextOne() {
+        answer = answer("PREFER", "조용함", "PARK", null);
+        opposed.addAll(List.of(1L, 3L));
+        var judged = judged("가:근린공원:N 나:근린공원:N 다:근린공원:N 라:근린공원:N 마:근린공원:N", "조용함");
+        assertThat(shown("조용한 공원", judged, List.of(), List.of())).containsExactly("나", "라");
+        assertThat(askedPlaces).containsExactly(List.of(1L, 2L), List.of(3L), List.of(4L));
+
+        doThrow(new IllegalStateException()).when(search).placeTexts(any());
+        assertThat(shown("조용한 공원", judged, List.of(), List.of())).isEmpty();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
             "모르겠어요",
-            "{\"conditions\":[{\"id\":1,\"level\":\"PREFER\",\"kind\":\"MOOD\"}],\"placeTypes\":[\"PARK\"],\"excludedPlaceTypes\":[]}",
-            "{\"conditions\":[{\"id\":1,\"level\":\"PREFER\",\"kind\":\"MOOD\"},{\"id\":1,\"level\":\"PREFER\",\"kind\":\"MOOD\"}],\"placeTypes\":[\"PARK\"],\"excludedPlaceTypes\":[]}",
-            "{\"conditions\":[{\"id\":1,\"level\":\"PREFER\",\"kind\":\"MOOD\"},{\"id\":2,\"level\":\"PREFER\",\"kind\":\"MOOD\"}],\"placeTypes\":[\"BEACH\"],\"excludedPlaceTypes\":[]}"
+            // 조건 하나를 빠뜨림
+            "{\"conditions\":[{\"id\":1,\"role\":\"PLACE_TYPE\",\"parts\":[]}],\"missedMusts\":[],\"placeTypes\":[\"PARK\"],\"excludedPlaceTypes\":[]}",
+            // 바란 조건을 비워 둠
+            "{\"conditions\":[{\"id\":1,\"role\":\"WANTED\",\"parts\":[]},{\"id\":2,\"role\":\"PLACE_TYPE\",\"parts\":[]}],\"missedMusts\":[],\"placeTypes\":[\"PARK\"],\"excludedPlaceTypes\":[]}",
+            // 질문에 없는 말에서 나온 부분
+            "{\"conditions\":[{\"id\":1,\"role\":\"WANTED\",\"parts\":[{\"said\":\"그늘진\",\"text\":\"그늘\",\"label\":\"그늘\",\"ifNotMet\":\"아쉽다\",\"level\":\"PREFER\"}]},{\"id\":2,\"role\":\"PLACE_TYPE\",\"parts\":[]}],\"missedMusts\":[],\"placeTypes\":[\"PARK\"],\"excludedPlaceTypes\":[]}"
     })
     void aBrokenAnswerLeavesTheSectionOut(String broken) {
         answer = broken;
@@ -115,33 +183,23 @@ class PartlyConfirmedPlacesTest {
     }
 
     @Test
+    void aRequiredConditionNobodyCheckedLeavesTheSectionOut() {
+        answer = answer("PREFER", "조용함", "PARK", null).replace("\"missedMusts\":[]", "\"missedMusts\":[{\"said\":\"조용한\",\"text\":\"오래 걷지 않음\"}]");
+        assertThat(shown("조용한 공원", judged("가:근린공원:N", "조용함"), List.of(), List.of())).isEmpty();
+    }
+
+    @Test
     void aLateAnswerLeavesTheSectionOutAndTheSettingIsOffByDefault() {
         when(llm.chat(anyList(), anyList(), any(StructuredOutput.class))).thenAnswer(call -> {
             Thread.sleep(3 * TIMEOUT.toMillis());
-            return LlmTurn.builder().content(answer("PREFER", 1, "PARK", null)).build();
+            return LlmTurn.builder().content(answer("PREFER", "조용함", "PARK", null)).build();
         });
         var judged = judged("가:근린공원:N", "조용함");
         assertThat(shown("조용한 공원", judged, List.of(), List.of())).isEmpty();
 
         LlmClient unused = mock(LlmClient.class);
-        assertThat(section(unused, false).start("조용한 공원", judged)).isNull();
+        assertThat(section(unused, false).start("조용한 공원", judged)).isEmpty();
         verify(unused, never()).chat(anyList(), anyList(), any(StructuredOutput.class));
-    }
-
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', nullValues = "-", textBlock = """
-            공원 | -              | 이야기하기 좋음 | 공원은 맞는데, 이야기하기 좋은지는 후기에서 확인하지 못했어.
-            거리 | 활기찬 곳      | 조용한 곳,산책로 | 거리는 맞고, 활기찬 건 확인했는데, 조용한지, ‘산책로’에 맞는지는 후기에서 확인하지 못했어.
-            -    | 볼거리가 많음,그늘이 있음 | 쉴 곳 | 볼거리가 많은 것, 그늘이 있는 건 확인했는데, ‘쉴 곳’에 맞는지는 후기에서 확인하지 못했어.
-            산책길 | -            | -               | 산책길은 맞는데, 후기에서는 확인하지 못했어.
-            """)
-    void theLineTellsWhatIsKnownFromWhatIsNot(
-            String type,
-            String confirmed,
-            String unknown,
-            String expected
-    ) {
-        assertThat(PartlyConfirmedLine.of(type, list(confirmed), list(unknown))).isEqualTo(expected);
     }
 
     @Test
@@ -155,12 +213,12 @@ class PartlyConfirmedPlacesTest {
         assertThat(types.spoken(List.of("PARK", "CAFE"), "커피 마시기 좋은 공원")).containsExactly("PARK");
     }
 
-    private ConditionLevels.Level level(
+    private List<ConditionLevels.Part> parts(
+            String message,
             String condition,
-            String level,
-            String kind
+            String part
     ) throws Exception {
-        return ConditionLevels.level(condition, mapper.readTree("{\"level\":\"" + level + "\",\"kind\":\"" + kind + "\"}"));
+        return ConditionLevels.parts(message, condition, mapper.readTree(condition(1, "WANTED", part)), false);
     }
 
     private List<String> shown(
@@ -169,8 +227,24 @@ class PartlyConfirmedPlacesTest {
             List<JudgedPlace> recommended,
             List<Long> hidden
     ) {
+        return places(message, judged, recommended, hidden).stream().map(shown -> shown.place().place().name()).toList();
+    }
+
+    private List<PartlyConfirmedPlaces.Shown> places(
+            String message,
+            List<JudgedPlace> judged
+    ) {
+        return places(message, judged, List.of(), List.of());
+    }
+
+    private List<PartlyConfirmedPlaces.Shown> places(
+            String message,
+            List<JudgedPlace> judged,
+            List<JudgedPlace> recommended,
+            List<Long> hidden
+    ) {
         var section = section(llm, true);
-        return section.execute(section.start(message, judged), judged, recommended, hidden).stream().map(shown -> shown.place().place().name()).toList();
+        return section.shown(section.execute(section.start(message, judged), judged, recommended, hidden, Map.of()));
     }
 
     private PartlyConfirmedPlaces section(
@@ -178,7 +252,27 @@ class PartlyConfirmedPlacesTest {
             boolean enabled
     ) {
         var lili = new LiliTurns(ConversationGenerationPipeline.defaults(client), mapper);
-        return new PartlyConfirmedPlaces(new ConditionLevels(lili, types, mapper, TIMEOUT), types, cards, mapper, enabled);
+        return new PartlyConfirmedPlaces(
+                new ConditionLevels(lili, types, mapper),
+                new RerankerSupportCheck(new RelatedUnlessListed(), 0.01),
+                new OpposingEvidence(lili, search, mapper),
+                types,
+                cards,
+                mapper,
+                enabled,
+                TIMEOUT
+        );
+    }
+
+    private final class RelatedUnlessListed implements RerankClient {
+        @Override
+        public <T> List<Scored<T>> rerank(
+                String query,
+                List<T> candidates,
+                Function<T, String> textOf
+        ) {
+            return candidates.stream().map(candidate -> new Scored<>(candidate, unrelated.contains(query) ? 0.001f : 0.5f)).toList();
+        }
     }
 
     private List<JudgedPlace> judged(
@@ -199,15 +293,40 @@ class PartlyConfirmedPlacesTest {
         }).toList();
     }
 
+    /** 조건마다 부분 하나. 옮긴 말은 뽑은 조건의 문구 그대로다. */
     private static String answer(
             String level,
-            int conditions,
+            String conditions,
             String said,
             String excluded
     ) {
-        String levels = IntStream.rangeClosed(1, conditions)
-                .mapToObj(id -> "{\"id\":%d,\"level\":\"%s\",\"kind\":\"OTHER\"}".formatted(id, level)).collect(Collectors.joining(","));
-        return "{\"conditions\":[%s],\"placeTypes\":[%s],\"excludedPlaceTypes\":[%s]}".formatted(levels, quoted(said), quoted(excluded));
+        List<String> texts = list(conditions);
+        return levels(quoted(said), IntStream.range(0, texts.size())
+                .mapToObj(index -> condition(index + 1, "WANTED", part(texts.get(index), texts.get(index), level))).toArray(String[]::new))
+                .replace("\"excludedPlaceTypes\":[]", "\"excludedPlaceTypes\":[" + quoted(excluded) + "]");
+    }
+
+    private static String levels(
+            String placeTypes,
+            String... conditions
+    ) {
+        return "{\"conditions\":[%s],\"missedMusts\":[],\"placeTypes\":[%s],\"excludedPlaceTypes\":[]}".formatted(String.join(",", conditions), placeTypes);
+    }
+
+    private static String condition(
+            int id,
+            String role,
+            String... parts
+    ) {
+        return "{\"id\":%d,\"role\":\"%s\",\"parts\":[%s]}".formatted(id, role, String.join(",", parts));
+    }
+
+    private static String part(
+            String said,
+            String text,
+            String level
+    ) {
+        return "{\"said\":\"%s\",\"text\":\"%s\",\"label\":\"%s 이름표\",\"ifNotMet\":\"아쉽다\",\"level\":\"%s\"}".formatted(said, text, text, level);
     }
 
     private static String quoted(String id) {

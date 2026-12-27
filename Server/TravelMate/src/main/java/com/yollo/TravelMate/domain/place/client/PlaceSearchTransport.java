@@ -1,6 +1,8 @@
 package com.yollo.TravelMate.domain.place.client;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 import com.yollo.TravelMate.domain.place.data.result.PlaceSemanticSearchResult;
 
@@ -16,4 +18,9 @@ public interface PlaceSearchTransport {
     boolean supports(Kind kind);
 
     List<PlaceSemanticSearchResult> execute(PlaceSearchQuery query);
+
+    /** 장소마다 검색 서버가 가진 설명과 후기 원문 전부. 모르는 장소는 빠진다. */
+    default Map<Long, List<String>> placeTexts(Collection<Long> placeIds) {
+        throw new UnsupportedOperationException("장소 원문은 gRPC로만 읽을 수 있습니다.");
+    }
 }

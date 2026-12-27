@@ -10,12 +10,13 @@ public record PlaceNote(
         List<Line> lines
 ) {
     public enum Kind {
+        CONFIRMED,   // "조건은 확인하지 못한 곳"에서 확인한 조건의 이름표
         REASON,      // 조건에 맞는다고 확인한 사실
         CAUTION,     // 근거가 엇갈리거나 방문에 큰 불편이 되는 사실
         UNVERIFIED   // 근거가 없어 확인하지 못한 조건
     }
 
-    /** citations의 인용문은 서버가 원문에서 꺼낸 것이다. UNVERIFIED는 인용이 없다. */
+    /** citations의 인용문은 서버가 원문에서 꺼낸 것이다. CONFIRMED와 UNVERIFIED는 인용이 없다. */
     public record Line(
             Kind kind,
             String text,
