@@ -124,6 +124,7 @@ public final class LiliTurnContract {
         // 맞지 않으면 생기는 일을 먼저 쓰게 해, 단계를 낱말이 아니라 그 결과로 정하게 한다.
         var part = new LinkedHashMap<String, JsonNode>();
         part.put("said", ToolSchemas.text(MAX_SAID_LENGTH));
+        part.put("basis", enumeration(Arrays.asList(ConditionLevels.Basis.values())));
         part.put("text", ToolSchemas.text(MAX_CONDITION_LENGTH));
         part.put("label", ToolSchemas.text(MAX_LABEL_LENGTH));
         part.put("ifNotMet", ToolSchemas.text(MAX_SAID_LENGTH));
@@ -144,6 +145,9 @@ public final class LiliTurnContract {
         var opposing = new LinkedHashMap<String, JsonNode>();
         opposing.put("condition", ToolSchemas.integer(1, MAX_CONDITIONS * MAX_PARTS));
         opposing.put("sentence", ToolSchemas.integer(1, MAX_SENTENCE_ID));
+        // 문장이 하는 말을 먼저 쓰게 해, 관련 없는 문장을 반대라고 하지 않게 한다.
+        opposing.put("says", ToolSchemas.text(MAX_SAID_LENGTH));
+        opposing.put("opposite", enumeration(Arrays.asList(OpposingEvidence.Opposite.values())));
         var place = new LinkedHashMap<String, JsonNode>();
         place.put("placeId", ToolSchemas.integer(1, Long.MAX_VALUE));
         place.put("opposes", array(ToolSchemas.object(opposing), 0, MAX_CONDITIONS));

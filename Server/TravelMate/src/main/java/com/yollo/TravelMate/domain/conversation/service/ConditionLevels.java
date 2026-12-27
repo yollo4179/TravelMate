@@ -2,6 +2,7 @@ package com.yollo.TravelMate.domain.conversation.service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -29,6 +30,9 @@ public class ConditionLevels {
 
     public enum Level { MUST, PREFER }
 
+    /** 부분이 바람에서 나왔는지 사정에서 나왔는지. */
+    public enum Basis { WISH, SITUATION }
+
     public enum Role {
         WANTED,
         /** 그래도 괜찮다고 허락한 말. 조건으로 세지 않는다. */
@@ -39,11 +43,13 @@ public class ConditionLevels {
 
     /**
      * @param said 질문에서 이 부분이 나온 말
+     * @param basis 사정을 말한 것이면 text는 거기서 필요한 조건으로 바꿔 읽은 것이다
      * @param text 근거와 견줄 조건
      * @param label 화면에 보일 짧은 이름표
      */
     public record Part(
             String said,
+            Basis basis,
             String text,
             String label,
             Level level
@@ -95,10 +101,13 @@ public class ConditionLevels {
         if (answers.size() != conditions.size()) throw new IllegalArgumentException("모든 조건을 한 번씩 답하지 않았습니다.");
         List<String> excluded = texts(answer.path("excludedPlaceTypes"));
         List<String> spoken = types.spoken(texts(answer.path("placeTypes")), message).stream().filter(type -> !excluded.contains(type)).toList();
+        Set<String> typeWords = spoken.stream().flatMap(type -> types.words().get(type).stream()).collect(Collectors.toSet());
         boolean typeIsChecked = !spoken.isEmpty() || !excluded.isEmpty();
         var split = new Split(
                 IntStream.range(0, conditions.size()).boxed()
-                        .collect(Collectors.toMap(conditions::get, index -> parts(message, conditions.get(index), answers.get(index + 1), typeIsChecked))),
+                        .collect(Collectors.toMap(conditions::get, index -> parts(message, conditions.get(index), answers.get(index + 1), typeIsChecked).stream()
+                                // "공원"처럼 종류만 남은 부분은 표로 확인하므로 글에서 찾지 않는다.
+                                .filter(part -> !typeWords.contains(part.text())).toList())),
                 !answer.path("missedMusts").isEmpty(),
                 spoken,
                 excluded
@@ -116,19 +125,19 @@ public class ConditionLevels {
         Role role = Role.valueOf(answer.path("role").asText());
         if (role == Role.ALLOWED || role == Role.PLACE_TYPE && typeIsChecked) return List.of();
         // 표에 없는 종류는 확인할 길이 없으므로, 확인하지 못한 조건으로 남겨 알린다.
-        if (role == Role.PLACE_TYPE) return List.of(new Part(condition, condition, condition, level(condition, Level.PREFER)));
+        if (role == Role.PLACE_TYPE) return List.of(new Part(condition, Basis.WISH, condition, condition, level(condition, Level.PREFER)));
         List<Part> parts = StreamSupport.stream(answer.path("parts").spliterator(), false).map(part -> {
             String said = part.path("said").asText();
             String text = part.path("text").asText().strip();
             // shortcut: 옮긴 말이 질문에 있는지만 본다. text와 label이 그 말에서 벗어났는지는 코드로 알 수 없어, 벗어난 답이 보이면 뜻을 견주는 확인이 필요하다.
             if (!isFrom(said, message) && !isFrom(said, condition)) throw new IllegalArgumentException("질문에 없는 부분을 만들었습니다.");
-            return new Part(said, text, part.path("label").asText().strip(), level(said + " " + text, Level.valueOf(part.path("level").asText())));
+            return new Part(said, Basis.valueOf(part.path("basis").asText()), text, part.path("label").asText().strip(), level(said + " " + text, Level.valueOf(part.path("level").asText())));
         }).toList();
         if (parts.isEmpty()) throw new IllegalArgumentException("바란 조건을 나누지 않았습니다.");
         // 나누면서 "휠체어" 같은 말이 사라졌으면 어느 부분인지 알 수 없으므로 모두 필수로 본다.
         boolean lostFixedMust = ALWAYS_MUST.matcher(condition).find()
                 && parts.stream().noneMatch(part -> ALWAYS_MUST.matcher(part.said() + " " + part.text()).find());
-        return lostFixedMust ? parts.stream().map(part -> new Part(part.said(), part.text(), part.label(), Level.MUST)).toList() : parts;
+        return lostFixedMust ? parts.stream().map(part -> new Part(part.said(), part.basis(), part.text(), part.label(), Level.MUST)).toList() : parts;
     }
 
     private static Level level(

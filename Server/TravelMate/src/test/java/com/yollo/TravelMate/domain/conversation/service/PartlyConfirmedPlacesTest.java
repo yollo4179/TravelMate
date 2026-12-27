@@ -81,7 +81,7 @@ class PartlyConfirmedPlacesTest {
         List<Long> ids = StreamSupport.stream(places.spliterator(), false).map(place -> place.path("placeId").asLong()).toList();
         askedPlaces.add(ids);
         return "{\"places\":[%s]}".formatted(ids.stream().map(id -> "{\"placeId\":%d,\"opposes\":[%s]}".formatted(
-                id, opposed.contains(id) ? "{\"condition\":1,\"sentence\":2}" : "")).collect(Collectors.joining(",")));
+                id, "{\"condition\":1,\"sentence\":2,\"says\":\"시끄럽다\",\"opposite\":\"%s\"}".formatted(opposed.contains(id) ? "YES" : "NO"))).collect(Collectors.joining(",")));
     }
 
     @ParameterizedTest
@@ -175,7 +175,7 @@ class PartlyConfirmedPlacesTest {
             // 바란 조건을 비워 둠
             "{\"conditions\":[{\"id\":1,\"role\":\"WANTED\",\"parts\":[]},{\"id\":2,\"role\":\"PLACE_TYPE\",\"parts\":[]}],\"missedMusts\":[],\"placeTypes\":[\"PARK\"],\"excludedPlaceTypes\":[]}",
             // 질문에 없는 말에서 나온 부분
-            "{\"conditions\":[{\"id\":1,\"role\":\"WANTED\",\"parts\":[{\"said\":\"그늘진\",\"text\":\"그늘\",\"label\":\"그늘\",\"ifNotMet\":\"아쉽다\",\"level\":\"PREFER\"}]},{\"id\":2,\"role\":\"PLACE_TYPE\",\"parts\":[]}],\"missedMusts\":[],\"placeTypes\":[\"PARK\"],\"excludedPlaceTypes\":[]}"
+            "{\"conditions\":[{\"id\":1,\"role\":\"WANTED\",\"parts\":[{\"said\":\"그늘진\",\"basis\":\"WISH\",\"text\":\"그늘\",\"label\":\"그늘\",\"ifNotMet\":\"아쉽다\",\"level\":\"PREFER\"}]},{\"id\":2,\"role\":\"PLACE_TYPE\",\"parts\":[]}],\"missedMusts\":[],\"placeTypes\":[\"PARK\"],\"excludedPlaceTypes\":[]}"
     })
     void aBrokenAnswerLeavesTheSectionOut(String broken) {
         answer = broken;
@@ -326,7 +326,7 @@ class PartlyConfirmedPlacesTest {
             String text,
             String level
     ) {
-        return "{\"said\":\"%s\",\"text\":\"%s\",\"label\":\"%s 이름표\",\"ifNotMet\":\"아쉽다\",\"level\":\"%s\"}".formatted(said, text, text, level);
+        return "{\"said\":\"%s\",\"basis\":\"WISH\",\"text\":\"%s\",\"label\":\"%s 이름표\",\"ifNotMet\":\"아쉽다\",\"level\":\"%s\"}".formatted(said, text, text, level);
     }
 
     private static String quoted(String id) {

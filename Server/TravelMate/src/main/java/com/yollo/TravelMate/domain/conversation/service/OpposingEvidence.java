@@ -29,6 +29,8 @@ public class OpposingEvidence {
     private final PlaceSemanticSearchClient search;
     private final ObjectMapper mapper;
 
+    public enum Opposite { YES, NO }
+
     /** @param conditions 반대되는 문장을 찾을 조건 */
     record Asked(
             long placeId,
@@ -106,6 +108,9 @@ public class OpposingEvidence {
                 && StreamSupport.stream(answers.get(place.asked().placeId()).spliterator(), false)
                         .allMatch(each -> each.path("condition").asInt() <= place.asked().conditions().size() && each.path("sentence").asInt() <= place.sentences().size()));
         if (!valid) throw new IllegalArgumentException("반대 근거 답이 물은 장소나 문장과 맞지 않습니다.");
-        return answers.entrySet().stream().filter(entry -> !entry.getValue().isEmpty()).map(Map.Entry::getKey).collect(Collectors.toSet());
+        return answers.entrySet().stream()
+                .filter(entry -> StreamSupport.stream(entry.getValue().spliterator(), false)
+                        .anyMatch(each -> Opposite.valueOf(each.path("opposite").asText()) == Opposite.YES))
+                .map(Map.Entry::getKey).collect(Collectors.toSet());
     }
 }
