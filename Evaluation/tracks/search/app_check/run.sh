@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 시험 DB로 앱 전체를 띄워 브라우저에서 추천 대화를 직접 써 본다. Ctrl+C를 누르면 이 스크립트가 띄운 것만 끈다.
+# 시험 DB의 일회용 사본으로 앱 전체를 띄워 브라우저에서 추천 대화를 직접 써 본다. Ctrl+C를 누르면 이 스크립트가 띄운 것과 사본만 없앤다.
 # 사용법: bash Evaluation/tracks/search/app_check/run.sh   → http://localhost:5173
 # 필요한 것: travelmate-postgis-test(시험 DB)와 travelmate-embedding(모델 서버) 컨테이너, Server/TravelMate/.env, .env.evaluation.json
 # 질문 하나에 LLM을 3~4번 유료로 부른다(약 $0.01).
@@ -10,6 +10,9 @@ out="${APP_CHECK_OUT:-$root/Server/TravelMate/build/app-check}"; mkdir -p "$out"
 # 다른 시험 DB로 띄울 때 SEARCH_CONFIG에 설정 파일을 준다.
 search_config="${SEARCH_CONFIG:-Evaluation/tracks/search/review_comparison/reasons.json}"
 search=app-check-search; redis=app-check-redis; db_port="${DB_PORT:-15433}"
+# 시험 계정과 대화 기록이 시험 DB에 쌓이지 않게 앱은 사본에만 쓴다.
+db_copy=travel_db_app_check
+db_admin() { docker exec travelmate-postgis-test psql -U travel_search -d postgres -v ON_ERROR_STOP=1 -qc "$1"; }
 
 setting() { grep -E "^$1=" "$root/Server/TravelMate/.env" | head -1 | cut -d= -f2- | tr -d '\r"'; }
 openai() { python -X utf8 -c "import json,sys; print(json.load(open(sys.argv[1], encoding='utf-8'))[sys.argv[2]], end='')" "$root/.env.evaluation.json" "EVAL_OPENAI_$1"; }
@@ -17,11 +20,14 @@ cleanup() {
   [ -z "${web_pid:-}" ] || kill "$web_pid" 2>/dev/null || true
   docker logs "$search" > "$out/search.log" 2>&1 || true
   docker rm -f "$search" "$redis" > /dev/null 2>&1 || true
+  db_admin "drop database if exists $db_copy with (force)" || true
 }
 trap cleanup EXIT
 
 DB_PASSWORD="$(docker inspect travelmate-postgis-test --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^POSTGRES_PASSWORD=//p')"
-export DB_PASSWORD DB_USERNAME=travel_search DB_URL="jdbc:postgresql://127.0.0.1:$db_port/travel_db_test"
+export DB_PASSWORD DB_USERNAME=travel_search DB_URL="jdbc:postgresql://127.0.0.1:$db_port/$db_copy"
+db_admin "drop database if exists $db_copy with (force)"
+db_admin "create database $db_copy template travel_db_test"
 export DATABASE_URL_PREFIX="postgresql://$DB_USERNAME:$DB_PASSWORD@host.docker.internal:$db_port/"
 docker rm -f "$search" "$redis" > /dev/null 2>&1 || true
 docker run -d --name "$redis" -p 127.0.0.1:16379:6379 redis:7-alpine --save "" > /dev/null

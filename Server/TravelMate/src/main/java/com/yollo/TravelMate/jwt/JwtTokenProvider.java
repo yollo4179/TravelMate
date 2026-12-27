@@ -67,6 +67,10 @@ public class JwtTokenProvider {
 	/*PostConstruct: 한번만 실행 + 초기화*/
 	@PostConstruct protected void init() {
 		
+		// 기본값을 두면 누구나 아는 키로 토큰을 만들 수 있어, 키가 없으면 시작하지 않는다.
+		if (secretKey == null || secretKey.isBlank()) {
+			throw new IllegalStateException("로그인 토큰 서명 키가 없어 서버를 시작하지 않습니다. 환경 변수 JWT_SECRET에 32바이트 이상의 값을 넣어 주세요. (evaluation 프로필은 EVAL_JWT_SECRET)");
+		}
 		// Never log the secret or its encoding: startup logs leave the process and would leak the signing key.
 		secretKey = Base64.getEncoder().encodeToString(secretKey.getBytes(StandardCharsets.UTF_8));
 		log.info("[init] JwtTokenProvider: signing key initialized");
