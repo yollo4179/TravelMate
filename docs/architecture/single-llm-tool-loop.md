@@ -100,7 +100,7 @@ history는 USER/ASSISTANT 텍스트만 허용하며 SYSTEM/TOOL이나 서버 실
 서버가 `type`, `data`, 작업/장소/계획 ID와 관측 결과를 만든다.
 LLM 최종 출력은 message와 citations만 받으며 type/data를 붙이면 최종 설명을 거부한다.
 최종 JSON이 틀리거나 모델이 실패해도 이미 얻은 서버 데이터와 Job 영수증은 보존한다.
-응답의 termination은 COMPLETED/MODEL_FAILED/INVALID_RESPONSE/MODEL_LIMIT/TOOL_LIMIT으로 구분한다.
+응답의 termination은 COMPLETED/MODEL_FAILED/CREDIT_EXHAUSTED/INVALID_RESPONSE/MODEL_LIMIT/TOOL_LIMIT으로 구분한다.
 COMPLETED는 도구 대화가 종료됐다는 뜻이며 계획 완성·확정을 의미하지 않는다.
 
 턴 내부 이력·도구 캐시는 요청 범위에만 있다. 대화 세션/턴 결과의 DB 영속화는 이번 구현에 없다.

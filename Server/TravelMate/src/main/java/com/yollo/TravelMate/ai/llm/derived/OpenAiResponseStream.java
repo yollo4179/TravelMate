@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.yollo.TravelMate.ai.llm.budget.ProviderCreditException;
 
 /**
  * OpenAI Responses API의 스트리밍 응답(SSE)을 읽는 유틸리티.
@@ -70,9 +71,21 @@ public final class OpenAiResponseStream {
                 return completed;
             }
             if (type == EventType.ERROR || type == EventType.FAILED || type == EventType.INCOMPLETE) {
+                requireCredit(event);
                 throw new IOException("OpenAI stream did not complete");
             }
         }
         throw new IOException("OpenAI stream ended without a completed usage receipt");
+    }
+
+    // 스트림은 200으로 열린 뒤에 크레딧 부족을 알릴 수 있다. error는 이벤트에, response.failed는 response.error에 코드를 담는다.
+    private static void requireCredit(JsonNode event) {
+        JsonNode error = event.path("response").path("error").isObject() ? event.path("response").path("error")
+                : event.path("error").isObject() ? event.path("error") : event;
+        String type = error.path("type").asText();
+        String code = error.path("code").asText();
+        if (ProviderCreditException.matches(type, code)) {
+            throw new ProviderCreditException("OpenAI 스트림이 중단됐습니다. type=" + type + " code=" + code);
+        }
     }
 }

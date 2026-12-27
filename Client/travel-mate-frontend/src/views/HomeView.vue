@@ -6,6 +6,7 @@ import {
   Intent,
   IntentOptions,
   ReplyType,
+  SelfExplainedTerminations,
   TerminalJobStatuses,
   JobStatus,
   searchContext,
@@ -251,7 +252,7 @@ async function requestTurn(question) {
     removeLiveBubble(live)
     showReply(result)
     if (!live) reached(TurnMilestone.FIRST_LINE)
-    if (result.messageSource === 'SERVER_FALLBACK' && result.termination !== 'DAILY_LIMIT')
+    if (result.messageSource === 'SERVER_FALLBACK' && !SelfExplainedTerminations.has(result.termination))
       error.value = '서버 대체 응답입니다. 모델 설명은 생성되지 않았습니다.'
     if (result.type !== ReplyType.RECOMMENDATION_JOB) return result
     const recommended = await followRecommendation(result.data.jobId)

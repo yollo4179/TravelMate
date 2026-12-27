@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.LlmMessage;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
 import com.yollo.TravelMate.ai.llm.base.StructuredOutput;
+import com.yollo.TravelMate.ai.llm.budget.ProviderCreditException;
 import com.yollo.TravelMate.ai.llm.budget.TokenBudgetException;
 import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.CharacterEmotion;
@@ -74,6 +75,7 @@ public class LiliTurns {
 
     static Termination termination(Exception exception) {
         if (exception instanceof InvalidAnswerException) return Termination.INVALID_RESPONSE;
+        if (exception instanceof ProviderCreditException) return Termination.CREDIT_EXHAUSTED;
         if (!(exception instanceof TokenBudgetException budget)) return Termination.MODEL_FAILED;
         return switch (budget.reason()) {
             case COUNT_UNAVAILABLE -> Termination.COUNT_UNAVAILABLE;

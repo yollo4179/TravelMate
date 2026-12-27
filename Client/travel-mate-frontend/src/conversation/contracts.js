@@ -127,6 +127,8 @@ export const JobStatus = Object.freeze({
   SUCCEEDED: 'SUCCEEDED',
   FAILED: 'FAILED',
 })
+// 리리의 말이 멈춘 까닭을 이미 알려 주므로 오류 안내를 덧붙이지 않는다.
+export const SelfExplainedTerminations = Object.freeze(new Set(['DAILY_LIMIT', 'CREDIT_EXHAUSTED']))
 export const TerminalJobStatuses = Object.freeze(new Set([JobStatus.SUCCEEDED, JobStatus.FAILED]))
 export const MAX_DISPLAYED_PLACES = 20
 

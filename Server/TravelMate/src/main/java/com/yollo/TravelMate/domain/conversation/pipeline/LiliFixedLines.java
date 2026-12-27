@@ -43,6 +43,8 @@ public final class LiliFixedLines {
         REPLY_UNAVAILABLE,
         // 하루 LLM 비용 상한에 닿았을 때.
         DAILY_LIMIT,
+        // LLM 공급자 계정의 크레딧이 없을 때.
+        CREDIT_EXHAUSTED,
         PLAN_UNAVAILABLE,
         // A template: the server fills in the regions the place data holds.
         OUTSIDE_COVERAGE,

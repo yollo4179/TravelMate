@@ -1,16 +1,20 @@
 package com.yollo.TravelMate.domain.conversation.service;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
+import com.yollo.TravelMate.ai.llm.budget.ProviderCreditException;
 import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
+import com.yollo.TravelMate.domain.conversation.data.ConversationIntent;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ToolObservation;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ToolStatus;
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationRoutingModule;
+import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliPrompts;
 import com.yollo.TravelMate.domain.conversation.tool.ConversationTool;
 import lombok.RequiredArgsConstructor;
@@ -78,6 +82,11 @@ public class LiliActions {
             lili.record(LiliTurns.Stage.FOLLOW_UP, LiliPrompts.Prompt.FOLLOWUP, completion, elapsed(started));
             var reply = lili.reply(completion.content());
             return Optional.of(code.needsUserInput() ? reply : reply.withoutChoices());
+        } catch (ProviderCreditException exception) {
+            lili.record(LiliTurns.Stage.FOLLOW_UP, LiliPrompts.Prompt.FOLLOWUP, null, elapsed(started));
+            // 비워 돌려주면 "한 번만 다시 말해 줄래?"로 답해 곧바로 다시 부르게 한다.
+            var cut = LiliFixedLines.line(LiliFixedLines.Line.CREDIT_EXHAUSTED);
+            return Optional.of(new LiliTurns.Reply(ConversationIntent.CONVERSATION, cut.emotion(), cut.text(), List.of()));
         } catch (Exception exception) {
             lili.record(LiliTurns.Stage.FOLLOW_UP, LiliPrompts.Prompt.FOLLOWUP, null, elapsed(started));
             return Optional.empty();

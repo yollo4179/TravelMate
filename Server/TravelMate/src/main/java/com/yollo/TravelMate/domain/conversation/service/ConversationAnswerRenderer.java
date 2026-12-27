@@ -7,6 +7,7 @@ import com.yollo.TravelMate.domain.conversation.data.ConversationIntent;
 import com.yollo.TravelMate.domain.conversation.data.DialogueCut;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -26,6 +27,10 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class ConversationAnswerRenderer {
+    private static final Map<Termination, LiliFixedLines.Line> STOPPED_LINES = Map.of(
+            Termination.DAILY_LIMIT, LiliFixedLines.Line.DAILY_LIMIT,
+            Termination.CREDIT_EXHAUSTED, LiliFixedLines.Line.CREDIT_EXHAUSTED
+    );
     private static final Map<ResultType, Function<JsonNode, String>> RECEIPT_MESSAGES = Map.of(
             ResultType.PLACES, places -> places.isEmpty() ? "검색 조건에 맞는 장소가 없습니다." : "장소 검색 결과 " + places.size() + "개를 확인했습니다.",
             ResultType.PLANNING_JOB, ConversationAnswerRenderer::jobMessage,
@@ -139,9 +144,14 @@ public class ConversationAnswerRenderer {
             List<ToolObservation> observations
     ) {
         var fallback = render(primary, null, termination, modelTurns, observations);
-        var cut = LiliFixedLines.line(termination == Termination.DAILY_LIMIT ? LiliFixedLines.Line.DAILY_LIMIT
-                : primary == null ? LiliFixedLines.Line.REPLY_UNAVAILABLE : LiliFixedLines.Line.JUDGMENT_UNAVAILABLE);
+        var cut = LiliFixedLines.line(stoppedLine(termination)
+                .orElse(primary == null ? LiliFixedLines.Line.REPLY_UNAVAILABLE : LiliFixedLines.Line.JUDGMENT_UNAVAILABLE));
         return fallback.toBuilder().message(cut.text()).emotion(cut.emotion()).dialogue(List.of(cut)).build();
+    }
+
+    /** 다시 물어도 같은 결과라 까닭에 맞는 말을 따로 정해 둔 중단. */
+    static Optional<LiliFixedLines.Line> stoppedLine(Termination termination) {
+        return Optional.ofNullable(STOPPED_LINES.get(termination));
     }
 
     public ConversationResponse render(
@@ -196,6 +206,7 @@ public class ConversationAnswerRenderer {
         if (termination == Termination.BUDGET_REJECTED || termination == Termination.COUNT_UNAVAILABLE || termination == Termination.DAILY_LIMIT) {
             message = "토큰 예산이 확인되지 않았거나 한도를 초과해 다음 모델 호출을 중단했습니다.";
         }
+        if (termination == Termination.CREDIT_EXHAUSTED) message = LiliFixedLines.line(LiliFixedLines.Line.CREDIT_EXHAUSTED).text();
         if (type == ResultType.PLANNING_JOB) {
             // 접수 기록을 생성 완료로 바꾸는 자유문장은 현재 상태 영수증을 대신할 수 없다.
             message = jobMessage(publicData);

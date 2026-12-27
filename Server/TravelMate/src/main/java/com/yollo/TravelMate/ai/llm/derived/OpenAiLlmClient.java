@@ -330,8 +330,13 @@ public class OpenAiLlmClient implements LlmStrategy {
 
     private TokenBudget.Count providerCount(JsonNode countRequest) {
         if (apiKey.isBlank()) throw new IllegalStateException("OpenAI API 키 설정이 필요합니다.");
-        JsonNode count = restClient.post().uri("/responses/input_tokens")
-                .header("Authorization", "Bearer " + apiKey).body(countRequest).retrieve().body(JsonNode.class);
+        final JsonNode count;
+        try {
+            count = restClient.post().uri("/responses/input_tokens")
+                    .header("Authorization", "Bearer " + apiKey).body(countRequest).retrieve().body(JsonNode.class);
+        } catch (org.springframework.web.client.RestClientResponseException exception) {
+            throw rejected(exception) instanceof ProviderCreditException credit ? credit : exception;
+        }
         Long tokens = count == null ? null : TokenBudget.reported(count, "input_tokens");
         if (tokens == null || !"response.input_tokens".equals(count.path("object").asText())) {
             throw new IllegalStateException("OpenAI 입력 토큰 확인값이 없습니다.");
@@ -366,11 +371,19 @@ public class OpenAiLlmClient implements LlmStrategy {
         } catch (org.springframework.web.client.RestClientResponseException exception) {
             // 공급자 오류 본문이나 인증 헤더를 외부 응답·작업 실패 사유에 노출하지 않는다.
             // 상태 코드와 오류 type·code만 남긴다. message는 입력 일부를 담을 수 있어 제외한다.
-            throw new ProviderRejectedException("OpenAI 서버 호출에 실패했습니다. status=" + exception.getStatusCode().value()
-                    + " type=" + providerErrorField(exception, "type") + " code=" + providerErrorField(exception, "code"));
+            throw rejected(exception);
+        } catch (ProviderCreditException exception) {
+            throw exception;
         } catch (RuntimeException exception) {
             throw new IllegalStateException("OpenAI 서버 호출에 실패했습니다. " + exception.getClass().getSimpleName());
         }
+    }
+
+    private static ProviderRejectedException rejected(org.springframework.web.client.RestClientResponseException exception) {
+        String type = providerErrorField(exception, "type");
+        String code = providerErrorField(exception, "code");
+        String message = "OpenAI 서버 호출에 실패했습니다. status=" + exception.getStatusCode().value() + " type=" + type + " code=" + code;
+        return ProviderCreditException.matches(type, code) ? new ProviderCreditException(message) : new ProviderRejectedException(message);
     }
 
     private static String providerErrorField(org.springframework.web.client.RestClientResponseException exception, String field) {

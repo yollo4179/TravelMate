@@ -16,7 +16,6 @@ import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ResultType;
-import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Termination;
 import com.yollo.TravelMate.domain.conversation.data.LocationGuide;
 import com.yollo.TravelMate.domain.conversation.data.RecommendationJobResponse;
 import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousUse;
@@ -140,9 +139,9 @@ public class RecommendationJobService {
             jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answer(jobId, request, query, found, shownBefore)), null);
         } catch (Exception exception) {
             log.warn("추천 실패: jobId={}, 원인={}", jobId, FailureCause.of(exception));
-            jobs.update(jobId, JobStatus.FAILED, null, LiliTurns.termination(exception) == Termination.DAILY_LIMIT
-                    ? LiliFixedLines.line(LiliFixedLines.Line.DAILY_LIMIT).text()
-                    : "추천 결과를 만들지 못했습니다.");
+            jobs.update(jobId, JobStatus.FAILED, null, ConversationAnswerRenderer.stoppedLine(LiliTurns.termination(exception))
+                    .map(line -> LiliFixedLines.line(line).text())
+                    .orElse("추천 결과를 만들지 못했습니다."));
         }
     }
 

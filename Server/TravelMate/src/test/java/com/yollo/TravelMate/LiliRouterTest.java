@@ -193,6 +193,18 @@ class LiliRouterTest {
     }
 
     @Test
+    void withoutCreditTheTurnEndsWithItsOwnLineAfterOneCall() {
+        when(llm.chat(anyList(), anyList(), any(StructuredOutput.class)))
+                .thenThrow(new com.yollo.TravelMate.ai.llm.budget.ProviderCreditException("status=429"));
+        var response = router.execute(new ConversationRoutingModule.Turn(OWNER, UUID.randomUUID(),
+                new ConversationRequest("조용한 데 가고 싶어", null, List.of()), null));
+        assertEquals(ConversationResponse.Termination.CREDIT_EXHAUSTED, response.termination());
+        assertEquals("지금은 추천을 할 수 없어. 잠시 뒤에 다시 물어봐 줘.", response.message());
+        verify(llm, times(1)).chat(anyList(), anyList(), any(StructuredOutput.class));
+        verifyNoInteractions(recommendations);
+    }
+
+    @Test
     void clarificationOffersChoicesInsteadOfGuessing() throws Exception {
         answer(decision("CLARIFY", "RECOMMENDATION", null, "THINKING", "배고프구나! 어떤 게 땡겨?", List.of("든든한 식사", "카페랑 디저트")));
         var response = respond(new ConversationRequest("배고파", null, List.of()));

@@ -67,6 +67,10 @@
     "text": "오늘은 내가 답할 수 있는 만큼 다 했어. 내일 다시 말 걸어 줘!",
     "emotion": "CONCERNED"
   },
+  "CREDIT_EXHAUSTED": {
+    "text": "지금은 추천을 할 수 없어. 잠시 뒤에 다시 물어봐 줘.",
+    "emotion": "CONCERNED"
+  },
   "PLAN_UNAVAILABLE": {
     "text": "미안, 이번엔 일정 초안을 만들지 못했어. 같은 조건으로 다시 부탁하거나 조건을 바꿔서 요청해 줘.",
     "emotion": "CONCERNED"

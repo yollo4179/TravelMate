@@ -13,11 +13,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
 import com.yollo.TravelMate.ai.llm.observation.*;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import static com.yollo.TravelMate.ai.llm.budget.TokenBudgetException.Reason;
 
 @Component
 public class LlmCallGuard {
+    private static final Logger log = LoggerFactory.getLogger(LlmCallGuard.class);
     private final ObjectMapper mapper;
     private final ExecutionRecorder recorder;
     private final Optional<DailyCostLimit> dailyCost;
@@ -75,6 +78,7 @@ public class LlmCallGuard {
                 validateLimits(limits);
                 countStarted = System.nanoTime();
                 try { count = counter.get(); }
+                catch (ProviderCreditException exception) { throw exception; }
                 catch (RuntimeException exception) {
                     event.put("countFailure", exception.getMessage());
                     throw new TokenBudgetException(Reason.COUNT_UNAVAILABLE);
@@ -107,6 +111,7 @@ public class LlmCallGuard {
                 failure = exception.reason().name();
                 throw exception;
             } catch (RuntimeException exception) {
+                if (exception instanceof ProviderCreditException) log.error("LLM 크레딧 부족, 충전 전에는 답할 수 없음: {}", exception.getMessage());
                 failure = exception.getClass().getSimpleName();
                 // Provider clients put only a status and error type here, so operators can tell an outage from a bad request.
                 event.put("failureDetail", exception.getMessage());

@@ -27,6 +27,7 @@ import com.yollo.TravelMate.ai.llm.base.LlmClient;
 import com.yollo.TravelMate.ai.llm.base.LlmMessage;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
 import com.yollo.TravelMate.ai.llm.base.StructuredOutput;
+import com.yollo.TravelMate.ai.llm.budget.ProviderCreditException;
 import com.yollo.TravelMate.ai.rerank.base.RerankClient;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
@@ -60,6 +61,7 @@ class RecommendationAnswerTest {
     // 리랭커가 조건과 관계없다고 볼 문장에 든 말.
     private String unrelated;
     private boolean rerankerDown;
+    private static final String NO_CREDIT = "크레딧 없음";
     // 조건을 나눈 답. null이면 "조건은 확인하지 못한 곳" 구역을 끈다.
     private String levels;
     private LocationGuide location;
@@ -272,6 +274,25 @@ class RecommendationAnswerTest {
     }
 
     @Test
+    void withoutCreditTheJudgmentIsNotAskedAgainAndTheUserIsToldToComeBackLater() {
+        var response = run(5, NO_CREDIT);
+        assertThat(response.termination()).isEqualTo(Termination.CREDIT_EXHAUSTED);
+        assertThat(response.message()).isEqualTo("지금은 추천을 할 수 없어. 잠시 뒤에 다시 물어봐 줘.");
+        assertThat(response.items()).isEmpty();
+        assertThat(sent).hasSize(1);
+    }
+
+    // 판정까지 끝난 추천은 버리지 않는다. 설명만 원문 인용으로 바뀐다.
+    @Test
+    void creditThatEndsAtTheExplanationKeepsTheConfirmedPlaces() {
+        var response = run(1, judgment(place(1, "1", null, "MET")), NO_CREDIT);
+        assertThat(response.termination()).isEqualTo(Termination.CREDIT_EXHAUSTED);
+        assertThat(placeIds(response)).containsExactly(1L);
+        assertThat(lines(response, 0)).containsExactly("REASON 장소 설명에 이렇게 나와 있어요: “장소1 소개 문장이다.”");
+        assertThat(sent).hasSize(2);
+    }
+
+    @Test
     void aBrokenExplanationStillTellsReasonsFromTheOriginals() {
         var response = run(1, judgment(place(1, "1", null, "MET")), "not json");
         assertThat(response.termination()).isEqualTo(Termination.INVALID_RESPONSE);
@@ -377,7 +398,9 @@ class RecommendationAnswerTest {
                 return LlmTurn.builder().content("{\"places\":[{\"placeId\":2,\"opposes\":[]},{\"placeId\":4,\"opposes\":[]}]}").build();
             }
             sent.add(messages.get(messages.size() - 1).content());
-            return LlmTurn.builder().content(remaining.remove(0)).build();
+            String answer = remaining.remove(0);
+            if (answer.equals(NO_CREDIT)) throw new ProviderCreditException("status=429");
+            return LlmTurn.builder().content(answer).build();
         });
         var lili = new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper);
         var check = new RerankerSupportCheck(new FakeReranker(), 0.01);
