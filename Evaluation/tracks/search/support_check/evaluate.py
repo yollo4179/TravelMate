@@ -17,7 +17,8 @@ from typing import Any
 
 from .checks import Evidence, Ledger, Method, OpenAiAnswers, Rating, RerankerScores, Timed, registry, select, timed
 
-REPEATS = 3
+# LLM을 부르지 않는 방법은 몇 번을 돌려도 답이 같다.
+REPEATS = {Method.RERANKER: 1, Method.NO_CHECK: 1, Method.SHORT_CONDITION: 3, Method.SECOND_JUDGMENT: 3}
 
 
 class Part(StrEnum):
@@ -66,7 +67,7 @@ def main() -> None:
     result: dict[str, Any] = {}
     for method in methods:
         check = select(checks, method)
-        runs = [{question: timed(check, evidences, answers) for question, evidences in grouped.items()} for _ in range(REPEATS)]
+        runs = [{question: timed(check, evidences, answers) for question, evidences in grouped.items()} for _ in range(REPEATS[method])]
         result[method] = {
             "summary": summary(runs, labels),
             "passed": [{id: passed for run in question_runs.values() for id, passed in run.passed.items()} for question_runs in runs],
