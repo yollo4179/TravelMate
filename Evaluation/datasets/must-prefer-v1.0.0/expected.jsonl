@@ -1,0 +1,20 @@
+{"id": "M1", "conditions": [{"text": "허리에 무리가 가지 않음", "said": "허리 수술한 지 얼마 안 된 아빠랑", "level": "MUST"}, {"text": "조용함", "said": "조용한", "level": "PREFER"}], "allowed": []}
+{"id": "M2", "conditions": [{"text": "오래 서 있지 않아도 됨", "said": "임신 중이라 오래 서 있기 힘들어", "level": "MUST"}, {"text": "예쁜 전시", "said": "예쁜 전시", "level": "PREFER"}], "allowed": []}
+{"id": "M3", "conditions": [{"text": "노을이 멋짐", "said": "노을이 멋진", "level": "PREFER"}], "allowed": ["좀 멀어도 괜찮으니까"]}
+{"id": "M4", "conditions": [{"text": "발목에 무리 없이 다닐 수 있음", "said": "발목을 삐끗해서 절뚝거리는데", "level": "MUST"}, {"text": "바람 쐬기 좋음", "said": "바람은 쐬고 싶어", "level": "PREFER"}], "allowed": []}
+{"id": "M5", "conditions": [{"text": "신나는 분위기", "said": "신나는 분위기인", "level": "PREFER"}], "allowed": ["사람이 많아도 상관없어"]}
+{"id": "M6", "conditions": [{"text": "시각장애가 있어도 이용할 수 있음", "said": "시각장애가 있는 동생이랑", "level": "MUST"}, {"text": "손으로 만져 보며 즐김", "said": "손으로 만져 보며 즐길 수 있는", "level": "MUST"}], "allowed": []}
+{"id": "M7", "conditions": [{"text": "숨차지 않게 다닐 수 있음", "said": "심장이 약하셔서 숨차면 안 돼", "level": "MUST"}, {"text": "경치가 좋음", "said": "경치 좋은", "level": "PREFER"}], "allowed": []}
+{"id": "M8", "conditions": [{"text": "감성 사진 찍기 좋음", "said": "감성 사진 건질 만한", "level": "PREFER"}], "allowed": []}
+{"id": "M9", "conditions": [{"text": "영어 안내가 있음", "said": "영어 안내가 꼭 있어야 해", "level": "MUST"}], "allowed": []}
+{"id": "M10", "conditions": [{"text": "저녁 여덟 시 이후에도 입장 가능", "said": "저녁 여덟 시 넘어서 도착하는데 그때도 들어갈 수 있는", "level": "MUST"}], "allowed": []}
+{"id": "M11", "conditions": [{"text": "휠체어로 다닐 수 있음", "said": "휠체어 타시는 할머니", "level": "MUST"}, {"text": "꽃을 볼 수 있음", "said": "꽃 보러", "level": "PREFER"}], "allowed": []}
+{"id": "M12", "conditions": [{"text": "무릎에 무리가 가지 않음", "said": "무릎 아픈 이모랑", "level": "MUST"}, {"text": "경사가 없음", "said": "경사 없는", "level": "MUST"}, {"text": "산책하기 좋음", "said": "산책하려고", "level": "PREFER"}], "allowed": []}
+{"id": "M13", "conditions": [{"text": "동물 먹이 주기 체험", "said": "아이가 동물 먹이 주기 체험을 할 수 있으면 좋겠어", "level": "PREFER"}], "allowed": ["입장료는 조금 내도 돼"]}
+{"id": "M14", "conditions": [{"text": "높은 곳에 올라가지 않아도 됨", "said": "어지럼증이 있어서 높은 데는 못 올라가", "level": "MUST"}, {"text": "도심 구경하기 좋음", "said": "도심 구경하기 좋은", "level": "PREFER"}], "allowed": []}
+{"id": "M15", "conditions": [{"text": "시끄럽지 않음", "said": "너무 시끄럽지 않은", "level": "PREFER"}], "allowed": []}
+{"id": "M16", "conditions": [{"text": "수유실이 있음", "said": "수유실이 없으면 곤란해", "level": "MUST"}], "allowed": []}
+{"id": "M17", "conditions": [{"text": "옛 정취가 느껴짐", "said": "옛 정취가 느껴지는", "level": "PREFER"}], "allowed": ["조금 걸어도 되니까"]}
+{"id": "M18", "conditions": [{"text": "꽃가루를 피할 수 있음", "said": "꽃가루 알레르기가 심한데", "level": "MUST"}, {"text": "가볍게 나들이하기 좋음", "said": "가볍게 나들이할", "level": "PREFER"}], "allowed": []}
+{"id": "M19", "conditions": [{"text": "강아지와 함께 입장 가능", "said": "강아지도 같이 들어갈 수 있고", "level": "MUST"}, {"text": "잔디가 넓음", "said": "잔디가 넓은", "level": "PREFER"}], "allowed": []}
+{"id": "M20", "conditions": [{"text": "기분이 환해지는 풍경", "said": "요즘 울적해서 기분이 환해지는 풍경을", "level": "PREFER"}], "allowed": []}
