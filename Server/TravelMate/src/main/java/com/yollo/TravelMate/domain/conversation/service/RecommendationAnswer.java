@@ -20,7 +20,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.yollo.TravelMate.domain.conversation.data.ConversationIntent;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
-import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.BodyGuide;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Citation;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.PartlyConfirmed;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ResultType;
@@ -42,7 +41,6 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class RecommendationAnswer {
     private static final Logger log = LoggerFactory.getLogger(RecommendationAnswer.class);
-    private static final BodyGuide BODY_GUIDE = new BodyGuide("열린관광 모두의 여행", "https://access.visitkorea.or.kr");
     private static final int JUDGMENT_ONLY = 1;
     private static final int JUDGMENT_AND_EXPLANATION = 2;
     private final JudgmentReviews reviews;
@@ -70,13 +68,14 @@ public class RecommendationAnswer {
     ) {
         var result = found.prepared().result();
         if (result == null || result.type() != ResultType.PLACES) return withoutJudgment(result, LiliFixedLines.Line.SEARCH_FAILED);
-        if (result.publicData().isEmpty()) return withoutJudgment(result, LiliFixedLines.Line.NO_RESULTS);
+        if (result.publicData().isEmpty()) return withoutJudgment(result, found.walkableOnly() ? LiliFixedLines.Line.NO_WALKABLE_PLACE : LiliFixedLines.Line.NO_RESULTS);
         List<JudgedPlace> judged;
         List<JudgedPlace> checked;
         Optional<CompletableFuture<ConditionLevels.Split>> levels;
         try {
-            judged = judge.execute(request, query, applied, RecommendationEvidence.of(reviews.execute(result, query), found.unusableSentences()));
-            levels = partlyConfirmed.start(request.message(), judged);
+            judged = judge.execute(request, query, applied, RecommendationEvidence.of(reviews.execute(result, query), found.unusableSentences()), found.walkableOnly());
+            // 몸 상태를 말했으면 조건이 확인된 곳만 보여 준다. 모자라도 다른 곳으로 채우지 않는다.
+            levels = found.walkableOnly() ? Optional.empty() : partlyConfirmed.start(request.message(), judged);
             checked = supports.execute(judged);
         } catch (Exception exception) {
             log.warn("추천 판정 실패: {}", FailureCause.of(exception));
@@ -98,12 +97,25 @@ public class RecommendationAnswer {
                 hidden(request, shownBefore),
                 found.unusableSentences()
         );
-        var confirmed = explained(request, query, found, selection, selected, RecommendationLines.execute(selection, guide)).toBuilder()
+        var confirmed = explained(request, query, found, selection, selected, lines(found, selection, guide)).toBuilder()
                 .location(guide)
-                .unconfirmed(unconfirmed(result, selection.unconfirmed()))
+                .unconfirmed(found.walkableOnly() ? null : unconfirmed(result, selection.unconfirmed()))
                 .build();
         partly.filter(pending -> !pending.isDone()).ifPresent(pending -> onConfirmed.accept(confirmed));
         return withPartly(confirmed, result, partlyConfirmed.shown(partly));
+    }
+
+    private static List<DialogueCut> lines(
+            RecommendationSearch.Found found,
+            RecommendationSelection selection,
+            LocationGuide guide
+    ) {
+        if (!found.walkableOnly()) return RecommendationLines.execute(selection, guide);
+        if (selection.recommended().isEmpty()) return List.of(LiliFixedLines.line(LiliFixedLines.Line.NO_WALKABLE_PLACE));
+        return Stream.concat(
+                RecommendationLines.execute(selection, guide).stream(),
+                Stream.of(LiliFixedLines.line(LiliFixedLines.Line.WALKABLE_CHECK_AGAIN))
+        ).toList();
     }
 
     private static List<Long> hidden(
@@ -183,17 +195,15 @@ public class RecommendationAnswer {
     }
 
     /** 위치 때문에 찾지 못했거나 범위 안에 장소가 없을 때. LLM을 부르지 않는다. */
-    public ConversationResponse withoutPlaces(LocationGuide guide) {
-        var cut = withoutPlacesLine(guide);
+    public ConversationResponse withoutPlaces(
+            LocationGuide guide,
+            boolean walkableOnly
+    ) {
+        var cut = walkableOnly && guide.status() == LocationSearchStatus.NO_RESULTS
+                ? LiliFixedLines.line(LiliFixedLines.Line.NO_WALKABLE_PLACE)
+                : withoutPlacesLine(guide);
         return renderer.dialogue(null, ConversationIntent.RECOMMENDATION, List.of(), List.of(cut), List.of(),
                 Termination.COMPLETED, 0, List.of()).toBuilder().location(guide).build();
-    }
-
-    /** 몸 상태를 말한 질문. 맞는 곳인지 자료로 확인할 수 없어 장소 대신 확인할 곳을 알린다. */
-    public ConversationResponse bodyGuide() {
-        return renderer.dialogue(null, ConversationIntent.RECOMMENDATION, List.of(),
-                List.of(LiliFixedLines.line(LiliFixedLines.Line.BODY_GUIDE)), List.of(),
-                Termination.COMPLETED, 0, List.of()).toBuilder().bodyGuide(BODY_GUIDE).build();
     }
 
     private DialogueCut withoutPlacesLine(LocationGuide guide) {

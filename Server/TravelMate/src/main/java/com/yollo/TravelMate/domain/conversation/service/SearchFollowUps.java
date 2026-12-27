@@ -41,22 +41,10 @@ public class SearchFollowUps {
         ConversationRequest request = turn.request();
         if (!List.of(ConversationIntent.AUTO, ConversationIntent.RECOMMENDATION).contains(request.intentHint())) return new FollowUp(turn, null);
         return memory(turn)
-                .map(memory -> request.location().previous().use().saysNothingNew()
-                        ? again(turn, memory)
+                .map(memory -> request.location().previous().use() == PreviousUse.REPEAT
+                        ? repeated(turn, memory, request.location(), List.of())
                         : continued(turn, memory))
                 .orElseGet(() -> new FollowUp(turn, null));
-    }
-
-    /** 안내하지 않은 추천에는 뺄 몸 상태가 없으므로 그대로 되풀이한다. */
-    private static FollowUp again(
-            ConversationRoutingModule.Turn turn,
-            SearchMemory memory
-    ) {
-        SearchLocation location = turn.request().location();
-        boolean dropsBodyCondition = location.previous().use() == PreviousUse.WITHOUT_BODY_CONDITION && memory.rest() != null;
-        return dropsBodyCondition
-                ? repeated(turn, memory.withoutBodyCondition(), location, List.of(), PreviousUse.WITHOUT_BODY_CONDITION)
-                : repeated(turn, memory, location, List.of());
     }
 
     /** LLM이 뺄 순번을 읽었을 때. 순번만 말했으면 앞 검색을 그대로 되풀이한다. */
@@ -74,7 +62,7 @@ public class SearchFollowUps {
     private Optional<SearchMemory> memory(ConversationRoutingModule.Turn turn) {
         SearchLocation location = turn.request().location();
         if (location == null || location.previous() == null) return Optional.empty();
-        return jobs.findMemory(location.previous().jobId(), turn.userUid());
+        return jobs.findMemory(location.previous().jobId(), turn.userUid()).map(SearchMemory::withoutBodyCondition);
     }
 
     private FollowUp continued(
@@ -133,22 +121,12 @@ public class SearchFollowUps {
             SearchLocation location,
             List<Integer> excludePositions
     ) {
-        return repeated(turn, memory, location, excludePositions, PreviousUse.REPEAT);
-    }
-
-    private static FollowUp repeated(
-            ConversationRoutingModule.Turn turn,
-            SearchMemory memory,
-            SearchLocation location,
-            List<Integer> excludePositions,
-            PreviousUse use
-    ) {
         var again = new SearchLocation(
                 location.current(),
                 Optional.ofNullable(location.selectedPlaceId()).orElse(memory.selectedPlaceId()),
                 Optional.ofNullable(location.kakaoPlaceId()).orElse(memory.kakaoPlaceId()),
                 location.radiusMeters(),
-                new PreviousSearch(location.previous().jobId(), use)
+                new PreviousSearch(location.previous().jobId(), PreviousUse.REPEAT)
         );
         var line = LiliFixedLines.line(LiliFixedLines.Line.SEARCH_STARTED);
         return new FollowUp(

@@ -97,17 +97,15 @@ class SearchFollowUpsTest {
     }
 
     @Test
-    void droppingTheBodyConditionSearchesOnlyWhatIsLeft() {
-        var pressed = turn("몸 상태는 빼고 찾아보기", PreviousUse.WITHOUT_BODY_CONDITION, null);
-        var guided = jobs.findMemory(jobId, OWNER).orElseThrow();
-        when(jobs.findMemory(jobId, OWNER)).thenReturn(Optional.of(new SearchMemory("임신한 아내랑 갈 조용한 곳", "임신부 조용한 곳", guided.searchContext(),
-                null, "21160803", guided.wanted(), null, new RemainingWish("조용한 곳 알려줘", "조용한 곳"), false)));
+    void theBodyConditionIsNotRepeated() {
+        var before = jobs.findMemory(jobId, OWNER).orElseThrow();
+        when(jobs.findMemory(jobId, OWNER)).thenReturn(Optional.of(new SearchMemory("임신한 아내랑 갈 조용한 곳", "임신부 조용한 곳",
+                before.searchContext(), null, "21160803", before.wanted(), null, new RemainingWish("조용한 곳 알려줘", "조용한 곳"))));
 
-        var followUp = followUps.execute(pressed);
+        var followUp = followUps.execute(turn("다른 데는 없어?", PreviousUse.CONTEXT, null));
 
         assertThat(followUp.decision().searchQuery()).isEqualTo("조용한 곳");
         assertThat(followUp.turn().request().message()).isEqualTo("조용한 곳 알려줘");
-        assertThat(followUp.turn().request().location().previous().use()).isEqualTo(PreviousUse.WITHOUT_BODY_CONDITION);
     }
 
     @Test

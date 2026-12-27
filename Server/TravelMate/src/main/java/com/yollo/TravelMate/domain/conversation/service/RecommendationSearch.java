@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -39,6 +40,7 @@ import com.yollo.TravelMate.domain.place.location.LocationSearchResponse.Item;
 import com.yollo.TravelMate.domain.place.location.LocationSearchService;
 import com.yollo.TravelMate.domain.place.location.LocationType;
 import com.yollo.TravelMate.domain.place.repository.PlaceCardRepository;
+import com.yollo.TravelMate.domain.place.repository.WalkablePlaceRepository;
 import com.yollo.TravelMate.domain.place.service.PlaceSemanticSearchService.RankingMode;
 
 import lombok.RequiredArgsConstructor;
@@ -65,16 +67,19 @@ public class RecommendationSearch {
     private final ConversationToolRegistry registry;
     private final PlaceCardRepository cards;
     private final VisitClosures closures;
+    private final WalkablePlaceRepository walkable;
     private final RepeatedQuestions repeated;
     private final ObjectMapper mapper;
 
     /**
      * @param location 위치로 찾지 않았으면 null
+     * @param walkableOnly 몸 상태를 말해 다닐 수 있다고 적힌 곳에서만 찾았는가
      * @param unusableSentences 장소마다 근거로 쓰지 않을 문장을 찾는 규칙. 지금은 맞지 않는 소개와 가려는 날 멈춘 시설
      */
     public record Found(
             Prepared prepared,
             LocationGuide location,
+            boolean walkableOnly,
             Map<Long, Pattern> unusableSentences
     ) {}
 
@@ -91,7 +96,7 @@ public class RecommendationSearch {
     ) {
         LocationQuery before = previous == null ? null : previous.wanted();
         Integer chosenRadius = request.location() == null ? null : request.location().radiusMeters();
-        boolean repeated = before != null && request.location().previous().use().saysNothingNew();
+        boolean repeated = before != null && request.location().previous().use() == PreviousUse.REPEAT;
         LocationQuery wanted = repeated ? before : continued(request, spoken(userUid, request, locationRequest(request), query, before), query, before);
         return chosenRadius == null ? wanted : new LocationQuery(
                 wanted.semanticQuery(),
@@ -119,19 +124,24 @@ public class RecommendationSearch {
         );
     }
 
-    /** @param wanted understand가 나눠 담은 조건 */
+    /**
+     * @param wanted understand가 나눠 담은 조건
+     * @param walkableOnly 후보를 찾기 전에 다닐 수 있다고 적힌 곳만 남긴다
+     */
     public Found execute(
             String userUid,
             UUID turnKey,
             ConversationRequest request,
             String query,
-            LocationQuery wanted
+            LocationQuery wanted,
+            boolean walkableOnly
     ) {
         VisitClosures.Closed closed = closures.execute(request);
-        ConversationRequest open = request.withExcludedPlaces(closed.placeIds());
+        ConversationRequest open = request.withExcludedPlaces(closed.placeIds())
+                .withExcludedPlaces(walkableOnly ? walkable.findUnconfirmedIds() : List.of());
         if (wanted.location().type() == LocationType.NONE) {
             Prepared prepared = evidence.prepare(userUid, turnKey, open.withMessage(query), registry);
-            return withCardDetails(prepared, null, closed);
+            return withCardDetails(prepared, null, closed, walkableOnly);
         }
         LocationSearchRequest locationRequest = locationRequest(open);
         String searchText = themes.query(request.withMessage(wanted.semanticQuery()));
@@ -139,7 +149,7 @@ public class RecommendationSearch {
                 new LocationQuery(searchText, wanted.location(), wanted.range(), wanted.excludePlaceNames()),
                 locationRequest
         );
-        return withCardDetails(prepared(searchText, locationRequest, response), LocationGuide.of(response), closed);
+        return withCardDetails(prepared(searchText, locationRequest, response), LocationGuide.of(response), closed, walkableOnly);
     }
 
     /**
@@ -218,9 +228,10 @@ public class RecommendationSearch {
     private Found withCardDetails(
             Prepared prepared,
             LocationGuide location,
-            VisitClosures.Closed closed
+            VisitClosures.Closed closed,
+            boolean walkableOnly
     ) {
-        if (prepared.result() == null || prepared.result().type() != ResultType.PLACES) return new Found(prepared, location, Map.of());
+        if (prepared.result() == null || prepared.result().type() != ResultType.PLACES) return new Found(prepared, location, walkableOnly, Map.of());
         List<ObjectNode> shown = StreamSupport.stream(prepared.result().publicData().spliterator(), false).map(ObjectNode.class::cast).toList();
         Map<Long, PlaceCard> details = cards.findByIds(shown.stream().map(card -> card.path("placeId").asLong()).toList());
         shown.stream().filter(card -> details.containsKey(card.path("placeId").asLong())).forEach(card -> {
@@ -228,10 +239,18 @@ public class RecommendationSearch {
             card.put("description", detail.introduction()).set("visitCondition", mapper.valueToTree(detail.visitCondition()));
         });
         shown.forEach(card -> card.put("closingNotice", closed.notices().get(card.path("placeId").asLong())));
+        if (walkableOnly) showWalkableFacts(shown);
         Map<Long, Pattern> unusable = new HashMap<>(closed.sentences());
         details.values().stream().filter(detail -> detail.outdatedSentence() != null).forEach(detail ->
                 unusable.merge(detail.placeId(), Pattern.compile(Pattern.quote(detail.outdatedSentence())), VisitClosures::either));
-        return new Found(prepared, location, Map.copyOf(unusable));
+        return new Found(prepared, location, walkableOnly, Map.copyOf(unusable));
+    }
+
+    /** 근거가 없는 곳이 섞였으면 추천하지 않고 실패시킨다. */
+    private void showWalkableFacts(List<ObjectNode> shown) {
+        var facts = walkable.findAll();
+        shown.forEach(card -> card.put("walkableFact", Optional.ofNullable(facts.get(card.path("placeId").asLong()))
+                .orElseThrow(() -> new IllegalStateException("다닐 수 있다는 근거가 없는 장소가 후보에 있음")).cardText()));
     }
 
     /** 위치와 범위는 그대로 두고 찾을 조건만 바꾼 검색 문장으로 갈아 끼운다. */

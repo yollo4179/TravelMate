@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
-import com.yollo.TravelMate.domain.conversation.data.MobilityNeed;
 import com.yollo.TravelMate.domain.conversation.data.RemainingWish;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliPrompts;
 import jakarta.annotation.PreDestroy;
@@ -17,7 +16,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * 몸 상태를 말한 질문인지 본다. 라우터 프롬프트에 넣으면 몸 상태를 말하지 않은 질문의 검색 문장까지 달라지므로 따로 묻는다.
+ * 보통 방문자보다 걷기, 서 있기, 계단, 이동이 힘든 사람이 함께 가는지 보고, 그렇다면 말을 몸 상태와 나머지 바람으로 나눈다.
+ * 라우터 프롬프트에 넣으면 몸 상태를 말하지 않은 질문의 검색 문장까지 달라지므로 따로 묻는다.
  */
 @Component
 public class BodyCondition {
@@ -33,8 +33,8 @@ public class BodyCondition {
     public BodyCondition(
             LiliTurns lili,
             ObjectMapper mapper,
-            @Value("${travelmate.conversation.body-guide.enabled:false}") boolean enabled,
-            @Value("${travelmate.conversation.body-guide.timeout:5s}") Duration timeout
+            @Value("${travelmate.conversation.body-condition.enabled:false}") boolean enabled,
+            @Value("${travelmate.conversation.body-condition.timeout:5s}") Duration timeout
     ) {
         this.lili = lili;
         this.mapper = mapper;
@@ -42,12 +42,9 @@ public class BodyCondition {
         this.timeout = timeout;
     }
 
-    /** @param rest 안내할 질문에만 있다. 나머지는 null */
-    record Checked(
-            MobilityNeed need,
-            RemainingWish rest
-    ) {
-        static final Checked NONE = new Checked(MobilityNeed.NONE, null);
+    /** @param rest 이동이 힘든 사람이 함께 가면 몸 상태를 뺀 나머지 바람, 아니면 null */
+    record Checked(RemainingWish rest) {
+        static final Checked NONE = new Checked(null);
     }
 
     @PreDestroy
@@ -85,9 +82,8 @@ public class BodyCondition {
                 LiliTurnContract.BODY_CONDITION_NAME,
                 LiliTurnContract.bodyConditionSchema()
         );
-        var need = MobilityNeed.valueOf(answer.path("mobility").asText());
-        if (need != MobilityNeed.OTHER) return new Checked(need, null);
-        return new Checked(need, new RemainingWish(
+        if (!answer.path("hard_to_move").asBoolean()) return Checked.NONE;
+        return new Checked(new RemainingWish(
                 textOr(answer.path("rest_message"), ANY_PLACE),
                 textOr(answer.path("rest_query"), ANY_PLACE)
         ));

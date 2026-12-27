@@ -102,14 +102,14 @@ class RecommendationAnswerTest {
             RecommendationJudge.Verdict expected
     ) throws Exception {
         var answer = judgment(place(1, supports, opposes, answered), place(2, "3", null, "MET"));
-        var judged = RecommendationJudge.judged(mapper.readTree(answer), AppliedConditions.NONE, RecommendationEvidence.of(found(2), Map.of()));
+        var judged = RecommendationJudge.judged(mapper.readTree(answer), AppliedConditions.NONE, RecommendationEvidence.of(found(2), Map.of()), false);
         assertThat(judged.get(0).conditions().get(0).verdict()).isEqualTo(expected);
     }
 
     @Test
     void anUnknownPlaceOrAPlaceAnsweredTwiceIsNotTrusted() throws Exception {
         var answer = judgment(place(77, "1", null, "MET"), place(1, "1", null, "MET"), place(1, null, "2", "UNMET"));
-        var judged = RecommendationJudge.judged(mapper.readTree(answer), AppliedConditions.NONE, RecommendationEvidence.of(found(2), Map.of()));
+        var judged = RecommendationJudge.judged(mapper.readTree(answer), AppliedConditions.NONE, RecommendationEvidence.of(found(2), Map.of()), false);
         assertThat(judged).extracting(entry -> entry.place().placeId()).containsExactly(1L, 2L);
         assertThat(judged).allMatch(entry -> entry.has(RecommendationJudge.Verdict.NO_EVIDENCE));
     }
@@ -456,7 +456,7 @@ class RecommendationAnswerTest {
                 new ConversationRequest("조용한 공원 찾아줘", null, List.of()),
                 "조용한 곳",
                 new RecommendationSearch.Found(new ConversationEvidencePreparation.Prepared(ConversationEvidencePreparation.State.READY,
-                        ConversationTool.Name.SEARCH_PLACES, found(places)), location, unusable),
+                        ConversationTool.Name.SEARCH_PLACES, found(places)), location, false, unusable),
                 applied,
                 List.of(),
                 shownFirst::add,

@@ -33,7 +33,7 @@ NO_EXPLANATION = {"facts": [], "talk": {"text": "같이 볼까?", "emotion": "GU
 class Output(StrEnum):
     ROUTER = "lili_router_v1"
     LOCATION = "location_query_v1"
-    BODY_CONDITION = "body_condition_v2"
+    BODY_CONDITION = "body_condition_v3"
     JUDGMENT = "recommendation_judgment_v1"
     SUPPORT_CHECK = "second_judgment"
     CONDITION_LEVELS = "condition_levels_v2"

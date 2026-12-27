@@ -59,16 +59,15 @@ public class RecommendationJobRepository {
     /**
      * 말을 나눠 담은 조건과 그 전까지 보여 준 장소를 남긴다. 다음 말이 이어지는 말일 때 쓴다.
      *
-     * @param rest 몸 상태를 말해 안내만 하면 몸 상태를 뺀 나머지 바람, 아니면 null
+     * @param rest 몸 상태를 말했으면 몸 상태를 뺀 나머지 바람, 아니면 null
      */
     public void remember(
             UUID jobId,
             LocationQuery wanted,
             Collection<Long> shownPlaceIds,
-            RemainingWish rest,
-            boolean bodyConditionIgnored
+            RemainingWish rest
     ) {
-        var memory = mapper.createObjectNode().put("bodyConditionIgnored", bodyConditionIgnored);
+        var memory = mapper.createObjectNode();
         memory.set("wanted", mapper.valueToTree(wanted));
         memory.set("shownPlaceIds", mapper.valueToTree(shownPlaceIds));
         memory.set("rest", mapper.valueToTree(rest));
@@ -100,8 +99,7 @@ public class RecommendationJobRepository {
                 mapper.convertValue(payload.get("kakaoPlaceId"), String.class),
                 mapper.convertValue(payload.get("wanted"), LocationQuery.class),
                 mapper.convertValue(payload.get("shownPlaceIds"), new TypeReference<List<Long>>() {}),
-                mapper.convertValue(payload.get("rest"), RemainingWish.class),
-                payload.path("bodyConditionIgnored").asBoolean()
+                mapper.convertValue(payload.get("rest"), RemainingWish.class)
         );
     }
 

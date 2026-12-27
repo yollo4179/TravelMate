@@ -134,8 +134,8 @@ class DeeperCandidatesRunTest {
         when(preparation.prepare(any(), any(), any(), any())).thenReturn(new ConversationEvidencePreparation.Prepared(
                 ConversationEvidencePreparation.State.READY, ConversationTool.Name.SEARCH_PLACES, result));
         var found = new RecommendationSearch(null, null, preparation, null, null, new ConversationToolRegistry(List.of()),
-                new PlaceCardRepository(jdbc), closures, null, mapper).execute("", UUID.randomUUID(), request, query, new LocationQuery(
-                        query, new LocationQuery.Location(LocationType.NONE, null, null), new LocationQuery.Range(null, null, null, null), List.of()));
+                new PlaceCardRepository(jdbc), closures, null, null, mapper).execute("", UUID.randomUUID(), request, query, new LocationQuery(
+                        query, new LocationQuery.Location(LocationType.NONE, null, null), new LocationQuery.Range(null, null, null, null), List.of()), false);
         return RecommendationEvidence.of(found.prepared().result(), found.unusableSentences());
     }
 
@@ -143,7 +143,7 @@ class DeeperCandidatesRunTest {
             Window window,
             RecommendationJudge judge
     ) {
-        List<JudgedPlace> judged = judge.execute(window.request(), window.query(), AppliedConditions.of(window.request().searchContext(), null), window.evidence());
+        List<JudgedPlace> judged = judge.execute(window.request(), window.query(), AppliedConditions.of(window.request().searchContext(), null), window.evidence(), false);
         ObjectNode row = mapper.createObjectNode().put("id", window.id()).put("firstRank", window.firstRank());
         row.set("judged", mapper.valueToTree(judged));
         row.set("checked", mapper.valueToTree(check.execute(judged)));

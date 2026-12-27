@@ -36,6 +36,7 @@ import com.yollo.TravelMate.domain.place.location.LocationSearchRequest;
 import com.yollo.TravelMate.domain.place.location.LocationSearchService;
 import com.yollo.TravelMate.domain.place.location.LocationType;
 import com.yollo.TravelMate.domain.place.repository.PlaceCardRepository;
+import com.yollo.TravelMate.domain.place.repository.WalkablePlaceRepository;
 
 class RecommendationSearchTest {
 
@@ -43,6 +44,7 @@ class RecommendationSearchTest {
     private final LocationSearchService locations = mock(LocationSearchService.class);
     private final ConversationEvidencePreparation evidence = mock(ConversationEvidencePreparation.class);
     private final VisitClosures closures = mock(VisitClosures.class);
+    private final WalkablePlaceRepository walkable = mock(WalkablePlaceRepository.class);
     private final RecommendationSearch search = new RecommendationSearch(
             parser,
             locations,
@@ -52,6 +54,7 @@ class RecommendationSearchTest {
             new ConversationToolRegistry(List.of()),
             mock(PlaceCardRepository.class),
             closures,
+            walkable,
             mock(RepeatedQuestions.class),
             new ObjectMapper()
     );
@@ -112,7 +115,7 @@ class RecommendationSearchTest {
         when(evidence.prepare(any(), any(), any(), any())).thenThrow(new IllegalStateException("전체 지역에서 검색함"));
         var request = new ConversationRequest(message, null, List.of(new HistoryMessage(HistoryRole.ASSISTANT, "어디 근처에서 찾을까?")));
 
-        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳", search.understand("owner", request, "조용한 곳", null)))
+        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳", search.understand("owner", request, "조용한 곳", null), false))
                 .hasMessage(expected == LocationType.NONE ? "전체 지역에서 검색함" : "위치로 검색함");
         if (expected == LocationType.NONE) return;
         var searched = ArgumentCaptor.forClass(LocationQuery.class);
@@ -128,8 +131,8 @@ class RecommendationSearchTest {
         when(evidence.prepare(any(), any(), any(), any())).thenThrow(new IllegalStateException("전체 지역에서 검색함"));
         var request = new ConversationRequest("조용한 곳", null, List.of()).withExcludedPlaces(List.of(7L));
 
-        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳", named(null))).hasMessage("전체 지역에서 검색함");
-        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳", named("창경궁"))).hasMessage("위치로 검색함");
+        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳", named(null), false)).hasMessage("전체 지역에서 검색함");
+        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳", named("창경궁"), false)).hasMessage("위치로 검색함");
 
         var everywhere = ArgumentCaptor.forClass(ConversationRequest.class);
         var nearby = ArgumentCaptor.forClass(LocationSearchRequest.class);
@@ -138,6 +141,26 @@ class RecommendationSearchTest {
         assertThat(everywhere.getValue().searchContext().excludePlaceIds()).containsExactly(7L, 34L);
         assertThat(nearby.getValue().excludePlaceIds()).containsExactly(7L, 34L);
         assertThat(request.searchContext().excludePlaceIds()).containsExactly(7L);
+    }
+
+    /** 몸 상태를 말했으면 다닐 수 있다고 적히지 않은 곳도 후보를 고르기 전에 뺀다. */
+    @Test
+    void placesWithoutAWalkableFactAreDroppedBeforeTheSearch() {
+        when(closures.execute(any())).thenReturn(new VisitClosures.Closed(List.of(34L), Map.of(), Map.of()));
+        when(walkable.findUnconfirmedIds()).thenReturn(List.of(34L, 50L));
+        when(locations.search(any(), any())).thenThrow(new IllegalStateException("위치로 검색함"));
+        when(evidence.prepare(any(), any(), any(), any())).thenThrow(new IllegalStateException("전체 지역에서 검색함"));
+        var request = new ConversationRequest("임신한 아내랑 갈 조용한 곳", null, List.of());
+
+        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳", named(null), true)).hasMessage("전체 지역에서 검색함");
+        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳", named("창경궁"), true)).hasMessage("위치로 검색함");
+
+        var everywhere = ArgumentCaptor.forClass(ConversationRequest.class);
+        var nearby = ArgumentCaptor.forClass(LocationSearchRequest.class);
+        verify(evidence).prepare(any(), any(), everywhere.capture(), any());
+        verify(locations).search(any(), nearby.capture());
+        assertThat(everywhere.getValue().searchContext().excludePlaceIds()).containsExactly(34L, 50L);
+        assertThat(nearby.getValue().excludePlaceIds()).containsExactly(34L, 50L);
     }
 
     /** 첫 말에서도 위치 분석이 역 이름을 놓칠 때가 있다. */

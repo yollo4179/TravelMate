@@ -1,0 +1,149 @@
+{
+ "text_facts": [
+  {
+   "place_id": 18,
+   "name": "계남근린공원",
+   "basis": "DESCRIPTION",
+   "sha256": "1d4d29e6276343fe169a4377ef506aeab4e2972f6ac19851b11194d841335bdf"
+  },
+  {
+   "place_id": 28,
+   "name": "관악산자연공원",
+   "basis": "DESCRIPTION",
+   "sha256": "0f72ae43892216bd4ccbd78de03fdd1f2a8d34bf5d7c9911a6904f7a8d3d0ecf"
+  },
+  {
+   "place_id": 66,
+   "name": "남산순환나들길",
+   "basis": "DESCRIPTION",
+   "sha256": "8394079904d9c50ab87b6465a69ec29024f618207154fb165f761dca217fb8f4"
+  },
+  {
+   "place_id": 1149,
+   "name": "문래동꽃밭정원",
+   "basis": "DESCRIPTION",
+   "sha256": "5fafc9f1d4203edeab10d5b4e9faf34edd91f4e4aa0b4317550c5413b419fd01"
+  },
+  {
+   "place_id": 1200,
+   "name": "서대문 안산(안산자락길)",
+   "basis": "DESCRIPTION",
+   "sha256": "a0f9d92ede370130b08ae31546121e49612d9111c4a699cbb368f182e2dcdd5e"
+  },
+  {
+   "place_id": 1280,
+   "name": "용마산 스카이워크",
+   "basis": "DESCRIPTION",
+   "sha256": "c11b781172bd3c07c48c2d5caaf80a3e7976b13750e5334f3638b957c18d3eb8"
+  },
+  {
+   "place_id": 1287,
+   "name": "월드컵공원 유아숲체험원",
+   "basis": "DESCRIPTION",
+   "sha256": "14045089336d6fb4ba8cba6837fe875bb48a4915b6fc9d6df4cd79316e0dc96c"
+  },
+  {
+   "place_id": 222,
+   "name": "서울창포원",
+   "basis": "REVIEW",
+   "sha256": "70721c5571e05b2019c9bb2971e501a844dfaf3297ef67bfc4ed054f2a051579"
+  },
+  {
+   "place_id": 1172,
+   "name": "봉제산공원",
+   "basis": "REVIEW",
+   "sha256": "48c1e9ef9012f8d8e4c898755ac612096ca33a33760907225f96d870d6b26817"
+  },
+  {
+   "place_id": 1216,
+   "name": "서울 효창공원",
+   "basis": "REVIEW",
+   "sha256": "fb9255b32b1899ac8e06f741cf3ab97d09b2c85d14f1815f8842ef0b942c3224"
+  },
+  {
+   "place_id": 1271,
+   "name": "열린송현 녹지광장",
+   "basis": "REVIEW",
+   "sha256": "e91c5067b54051b3af042a088ef49c4f470657009ccde69ebc55f7fd66949daa"
+  },
+  {
+   "place_id": 1395,
+   "name": "[서울둘레길 14코스] 안양천 하류코스",
+   "basis": "REVIEW",
+   "sha256": "1536afa4ffd10e258c509617fef288efadd02fef7086aeece009537c1b986c4e"
+  },
+  {
+   "place_id": 1396,
+   "name": "[서울둘레길 15코스] 노을·하늘공원코스",
+   "basis": "REVIEW",
+   "sha256": "df17e32c919de6ec770457a44308786d716a1dc17d3d611000743844638b5725"
+  }
+ ],
+ "conflicts": [
+  {
+   "place_id": 27,
+   "name": "관악산",
+   "reason": "소개: 등산로로 오르는 험준한 산"
+  },
+  {
+   "place_id": 83,
+   "name": "대모산도시자연공원",
+   "reason": "소개는 노약자도 다닐 수 있다지만 후기는 내내 계단이라고 함"
+  },
+  {
+   "place_id": 155,
+   "name": "봉화산(서울)",
+   "reason": "후기: 계단이 많고 오르막이 있음"
+  },
+  {
+   "place_id": 169,
+   "name": "불암산",
+   "reason": "소개: 등산객이 찾는 산, 후기: 암벽 구간의 계단길"
+  },
+  {
+   "place_id": 309,
+   "name": "온수공원",
+   "reason": "소개: 시설이 등산로 곳곳에 있음"
+  },
+  {
+   "place_id": 313,
+   "name": "와룡공원",
+   "reason": "후기: 경사도와 고도가 높음"
+  },
+  {
+   "place_id": 376,
+   "name": "지양산",
+   "reason": "후기: 마지막 길은 계단이 이어짐"
+  },
+  {
+   "place_id": 385,
+   "name": "채석장 전망대",
+   "reason": "소개: 계단을 따라 올라가야 나옴"
+  },
+  {
+   "place_id": 1107,
+   "name": "낙산공원",
+   "reason": "후기: 오르막과 계단이 있음"
+  },
+  {
+   "place_id": 1255,
+   "name": "아차산",
+   "reason": "소개: 등산로를 40분쯤 오름"
+  },
+  {
+   "place_id": 1354,
+   "name": "하늘공원",
+   "reason": "후기: 계단을 타고 올라가야 함"
+  },
+  {
+   "place_id": 1384,
+   "name": "효사정",
+   "reason": "후기: 계단이 가파름"
+  },
+  {
+   "place_id": 1402,
+   "name": "[서울둘레길 21코스] 북한산 도봉코스",
+   "reason": "후기: 등산 난이도 3/5인 산길"
+  }
+ ]
+}

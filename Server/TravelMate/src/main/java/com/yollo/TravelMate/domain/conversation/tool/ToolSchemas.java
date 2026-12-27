@@ -51,6 +51,7 @@ public final class ToolSchemas {
             case "object" -> argument.isObject();
             case "array" -> argument.isArray();
             case "string" -> argument.isTextual();
+            case "boolean" -> argument.isBoolean();
             case "integer" -> argument.isNumber() && argument.canConvertToExactIntegral();
             case "number" -> argument.isNumber() && Double.isFinite(argument.doubleValue());
             default -> throw new IllegalArgumentException("Unsupported tool schema type: " + type);
@@ -103,6 +104,10 @@ public final class ToolSchemas {
 
     public static ObjectNode text(int maximum) {
         return JSON.createObjectNode().put("type", "string").put("minLength", 1).put("maxLength", maximum);
+    }
+
+    public static ObjectNode bool() {
+        return JSON.createObjectNode().put("type", "boolean");
     }
 
     public static ObjectNode integer(long minimum, long maximum) {

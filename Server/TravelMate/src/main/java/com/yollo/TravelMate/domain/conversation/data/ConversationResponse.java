@@ -26,8 +26,7 @@ public record ConversationResponse(
         List<PlaceNote> placeNotes,
         LocationGuide location,
         Unconfirmed unconfirmed,
-        PartlyConfirmed partlyConfirmed,
-        BodyGuide bodyGuide
+        PartlyConfirmed partlyConfirmed
 ) {
     public ConversationResponse {
         emotion = emotion == null ? CharacterEmotion.NEUTRAL : emotion;
@@ -69,12 +68,6 @@ public record ConversationResponse(
             List<JsonNode> items,
             List<PlaceNote> placeNotes,
             DialogueCut line
-    ) {}
-
-    /** 몸 상태를 말한 질문에 추천 대신 보내는 안내. 앱은 링크와 "몸 상태는 빼고 찾아보기"를 보여 준다. */
-    public record BodyGuide(
-            String linkLabel,
-            String linkUrl
     ) {}
 
     public record Citation(Long placeId, String evidenceId, String sourceId, String quote) {}

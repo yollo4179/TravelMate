@@ -34,6 +34,7 @@ watch(() => texts.value.introduction, measure)
     <b>{{ place.name }}</b>
     <span>{{ areaLabel(place) }}</span>
     <span v-if="distance" class="distance">{{ distance }}</span>
+    <p v-if="place.walkableFact" class="walkable-fact">{{ place.walkableFact }}</p>
     <p v-if="place.closingNotice" class="closing-notice">{{ place.closingNotice }}</p>
     <p v-if="visitCondition" class="visit-condition">
       <strong>{{ VisitConditionLabels[visitCondition.type] }}</strong>
@@ -112,6 +113,9 @@ span {
 }
 p {
   margin: 7px 0 0;
+}
+.walkable-fact {
+  color: #1f6b4a;
 }
 .closing-notice {
   color: #a4541c;
