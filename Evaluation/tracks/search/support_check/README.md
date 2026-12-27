@@ -16,3 +16,7 @@ D를 고쳐 새 질문으로 다시 시험했고 불합격이라 앱은 A 그대
 1. `python -m Evaluation.tracks.search.support_check.collect proxy <자료 폴더> <비용 한도 달러>`: 앱과 OpenAI 사이에 두고 판정의 입력과 답을 적는다. 설명 호출은 보내지 않는다.
 2. `OPENAI_BASE_URL=http://127.0.0.1:18080/v1`로 `app_check/run.sh`를 띄우고 `fixed_search/ask.py`로 `queries.jsonl`을 묻는다.
 3. `python -m Evaluation.tracks.search.support_check.collect items <자료 폴더>`: "충족" 조건을 모두 `new-items.jsonl`에 쓴다. 라벨을 고정할 때까지 앱 안의 A 결과는 보지 않는다.
+
+## 작은 NLI 모델 (멈춤)
+
+`hypothesis.py`와 `nli.py`는 근거 확인을 다국어 NLI 모델로 바꾸는 시험에 쓴 코드다. 2026-12-28에 멈췄고 앱에서는 쓰지 않는다. 잰 값은 `SUPPORT_CHECK_REPLACE_REPORT.md`에 있다.
