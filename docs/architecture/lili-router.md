@@ -18,7 +18,7 @@ flowchart TD
     LOC -->|위치가 필요함·이름이 여러 곳 등| GUIDE[고정 대사 + location 안내, LLM 없음]
     NEAR --> JUDGE
     RETR --> JUDGE[recommendation_judgment_v1: 상위 10곳을 조건마다 판정]
-    JUDGE --> CHECK[SupportCheck: 근거가 조건을 말하는지 리랭커로 확인]
+    JUDGE --> CHECK[SupportCheck: 근거가 조건을 말하는지 별도 LLM 호출로 확인]
     CHECK --> PICK[서버: 조건이 모두 확인된 곳만 0~3곳]
     PICK -->|1곳 이상| REC[recommendation_explanation_v2: 사실 문장]
     PICK -->|0곳| NONE[고정 대사 + 넓히기, 확인 안 된 곳 최대 3곳]
@@ -52,7 +52,7 @@ flowchart TD
 - 추천은 **판정 후 설명**이다(`RecommendationAnswer`). LLM을 두 번 부른다. 추천할 곳이 없거나 쓸 이유가 없으면 설명은 부르지 않는다.
   - 리랭킹 상위 10곳의 근거를 문장으로 나눠 번호를 붙이고(`RecommendationEvidence`), 조건마다 맞는 문장과 반대되는 문장의 번호를 받는다.
   - 서버가 번호로 판정을 정한다(`RecommendationJudge`): 양쪽 문장이 다 있으면 엇갈림, 없는 번호나 다른 장소의 번호가 섞이면 그 판정을 버리고 근거 없음.
-  - LLM이 충족이라고 해도 고른 문장이 조건과 관계없으면 근거 없음으로 바꾼다(`SupportCheck`). 조건과 문장의 리랭커 점수가 `travelmate.conversation.judgment.min-support-score`(0.01) 이상인 문장만 남긴다.
+  - LLM이 충족이라고 해도 고른 문장이 조건과 관계없으면 근거 없음으로 바꾼다(`SupportCheck`). 별도 LLM 호출(`SecondJudgmentSupportCheck`)이 "맞음"이라고 한 것만 남긴다. 실패하거나 5초를 넘기거나 일부만 답하면 다시 확인하지 않고, 1차 판정이 모든 조건을 충족이라고 한 곳만 "확실하지 않음"으로 보인다.
   - 말한 조건이 **모두 충족**된 장소만 원래 순위대로 최대 3곳 추천한다(`RecommendationSelection`). 모자라도 채우지 않는다. 위치만 말해 확인할 조건이 없으면 상위 3곳을 보여 준다.
   - 0곳이면 카드를 보내지 않고 `unconfirmed {items, placeNotes, line}`에 확인하지 못한 곳을 최대 3곳 담는다(일부 충족 → 엇갈림 → 근거 없음). 앱은 "다른 후보 더 보기"를 누를 때만 보여 주고 서버를 다시 부르지 않는다. 불충족은 담지 않는다. 0곳이면서 "조건이 딱 확인되지는 않은 곳" 구역이 나오면 그 구역의 안내를 `message`에 두고 구역의 `line`은 비운다.
   - 확인된 곳이 0곳일 때 그 구역의 남는 자리(합쳐서 최대 2곳)를, LLM은 모든 조건을 충족이라 했으나 리랭커를 통과하지 못한 곳으로 채우는 설정이 있다(`CONVERSATION_UNCERTAIN_PLACES`, 기본 켬). 필수 조건이 통과하지 못했으면 넣지 않고 반대 근거 거르기를 똑같이 거친다. 몸 상태를 말한 질문에는 채우지 않는다. 시험에서 틀린 문장이 10%를 넘었지만(`UNCERTAIN_PLACES_REPORT.md`) 빈손을 줄이려고 켰다(`TURN_ON_REPORT.md`).

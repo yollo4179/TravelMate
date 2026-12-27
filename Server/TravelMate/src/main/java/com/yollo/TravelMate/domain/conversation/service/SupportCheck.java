@@ -1,6 +1,7 @@
 package com.yollo.TravelMate.domain.conversation.service;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,59 +14,48 @@ import com.yollo.TravelMate.domain.conversation.pipeline.ModuleSelection;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationEvidence.Sentence;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.JudgedPlace;
 
-/** 설정에서 고른 방법으로 근거를 확인한다. 그 방법이 실패하거나 늦으면 리랭커로 확인한다. */
+/** 설정에서 고른 방법으로 근거를 확인한다. 실패하거나 늦어도 다른 방법으로 다시 확인하지 않는다. */
 @Component
 public class SupportCheck {
     private static final Logger log = LoggerFactory.getLogger(SupportCheck.class);
-    private static final SupportCheckMethod FALLBACK = SupportCheckMethod.RERANKER;
     private final SupportCheckMethod method;
     private final SupportCheckStrategy selected;
-    private final SupportCheckStrategy fallback;
     private final ObjectMapper mapper;
-
-    private record Checked(
-            SupportCheckMethod used,
-            List<JudgedPlace> places,
-            String failure
-    ) {}
 
     public SupportCheck(
             List<SupportCheckStrategy> strategies,
-            @Value("${travelmate.conversation.judgment.support-check:RERANKER}") SupportCheckMethod method,
+            @Value("${travelmate.conversation.judgment.support-check:SECOND_JUDGMENT}") SupportCheckMethod method,
             ObjectMapper mapper
     ) {
         this.method = method;
         this.selected = ModuleSelection.requireOne(strategies, strategy -> strategy.supports(method), "support check");
-        this.fallback = ModuleSelection.requireOne(strategies, strategy -> strategy.supports(FALLBACK), "support check fallback");
         this.mapper = mapper;
     }
 
-    public List<JudgedPlace> execute(List<JudgedPlace> places) {
+    /** 확인을 마친 판정. 확인하지 못했으면 빈 값이다. */
+    public Optional<List<JudgedPlace>> execute(List<JudgedPlace> places) {
         long started = System.nanoTime();
-        Checked checked = checked(places);
-        record(checked, (System.nanoTime() - started) / 1_000_000.0);
-        return checked.places();
-    }
-
-    private Checked checked(List<JudgedPlace> places) {
         try {
-            return new Checked(method, selected.execute(places), null);
+            List<JudgedPlace> checked = selected.execute(places);
+            record(checked, null, started);
+            return Optional.of(checked);
         } catch (RuntimeException exception) {
-            if (selected == fallback) throw exception;
             String failure = FailureCause.of(exception);
-            log.warn("근거 확인 실패, 리랭커로 확인: {}", failure);
-            return new Checked(FALLBACK, fallback.execute(places), failure);
+            log.warn("근거 확인 실패, 확인된 곳 없이 답함: {}", failure);
+            record(List.of(), failure, started);
+            return Optional.empty();
         }
     }
 
     private void record(
-            Checked checked,
-            double durationMs
+            List<JudgedPlace> checked,
+            String failure,
+            long started
     ) {
-        var event = mapper.createObjectNode().put("method", method.name()).put("used", checked.used().name())
-                .put("fallbackCause", checked.failure()).put("durationMs", durationMs);
+        var event = mapper.createObjectNode().put("method", method.name())
+                .put("failureCause", failure).put("durationMs", (System.nanoTime() - started) / 1_000_000.0);
         var confirmed = event.putArray("confirmed");
-        checked.places().forEach(place -> place.met().forEach(condition -> confirmed.addObject()
+        checked.forEach(place -> place.met().forEach(condition -> confirmed.addObject()
                 .put("placeId", place.place().placeId()).put("condition", condition.text())
                 .set("sentenceIds", mapper.valueToTree(condition.supports().stream().map(Sentence::id).toList()))));
         ObservationContext.record(ObservationContext.Event.SUPPORT_CHECK, event);

@@ -132,8 +132,8 @@ public class PartlyConfirmedPlaces {
     /**
      * 바로 돌아온다. 결과는 {@link #shown}으로 받는다.
      *
-     * @param judged 1차 판정, 검색 순위대로. 부분은 여기서 고른 근거로 따로 확인한다
-     * @param checked 같은 판정에서 근거 확인까지 마친 것
+     * @param judged 1차 판정, 검색 순위대로
+     * @param checked 같은 판정에서 근거 확인까지 마친 것. 부분은 나뉘기 전 조건의 결과를 물려받는다
      * @param recommended 확인된 곳
      * @param hidden 앞에서 보여 줬거나 사용자가 뺀 장소
      * @param unusable 장소마다 근거로 쓰지 않을 문장을 찾는 규칙
@@ -150,9 +150,36 @@ public class PartlyConfirmedPlaces {
     ) {
         if (pending.isEmpty() || recommended.size() > MAX_CONFIRMED_PLACES) return Optional.empty();
         Set<Long> left = Stream.concat(hidden.stream(), recommended.stream().map(place -> place.place().placeId())).collect(Collectors.toSet());
-        List<JudgedPlace> places = judged.stream().filter(place -> !left.contains(place.place().placeId())).toList();
         boolean fillsWithUncertain = uncertainEnabled && allowsUncertain && recommended.isEmpty();
-        return called(() -> select(pending.get().join(), places, fillsWithUncertain ? unsupported(checked) : Optional.empty(), unusable));
+        return called(() -> select(pending.get().join(), without(judged, left), without(checked, left), fillsWithUncertain, unusable));
+    }
+
+    /**
+     * 근거 확인이 실패했을 때. LLM을 더 부르지 않고, 1차 판정이 모든 조건을 충족이라고 한 곳만 확실하지 않다고 보인다.
+     *
+     * @param hidden 앞에서 보여 줬거나 사용자가 뺀 장소
+     */
+    List<Shown> withoutCheck(
+            List<JudgedPlace> judged,
+            Collection<Long> hidden
+    ) {
+        if (!uncertainEnabled) return List.of();
+        return without(judged, hidden).stream()
+                .filter(place -> !place.conditions().isEmpty() && isAllMet(place))
+                .limit(MAX_PLACES)
+                .map(place -> new Shown(place, null, new PlaceNote(place.place().placeId(), Stream.of(
+                        line(Kind.UNCERTAIN, "확실하지 않음: ", texts(place, Verdict.MET).stream()),
+                        place.met().stream().flatMap(condition -> condition.supports().stream()).limit(1).map(sentence -> quoted(Kind.UNCERTAIN, sentence)),
+                        cautions(place)
+                ).flatMap(lines -> lines).toList())))
+                .toList();
+    }
+
+    private static List<JudgedPlace> without(
+            List<JudgedPlace> places,
+            Collection<Long> placeIds
+    ) {
+        return places.stream().filter(place -> !placeIds.contains(place.place().placeId())).toList();
     }
 
     /** 확인된 곳의 설명까지 끝난 뒤 부른다. 실패했거나 늦으면 빈 목록이다. */
@@ -184,32 +211,28 @@ public class PartlyConfirmedPlaces {
         }
     }
 
-    /** 장소마다 근거 확인을 통과하지 못한 조건 문구. */
-    private static Optional<Map<Long, Set<String>>> unsupported(List<JudgedPlace> checked) {
-        return Optional.of(checked.stream().collect(Collectors.toMap(
-                place -> place.place().placeId(),
-                place -> Set.copyOf(texts(place, Verdict.NO_EVIDENCE))
-        )));
-    }
-
-    /** @param unsupported 남는 자리를 확실하지 않은 곳으로 채울 때만 있다 */
+    /**
+     * @param judged 1차 판정
+     * @param confirmed 같은 장소를 같은 순서로 둔, 근거 확인까지 마친 판정
+     */
     private List<Shown> select(
             Split split,
-            List<JudgedPlace> places,
-            Optional<Map<Long, Set<String>>> unsupported,
+            List<JudgedPlace> judged,
+            List<JudgedPlace> confirmed,
+            boolean fillsWithUncertain,
             Map<Long, Pattern> unusable
     ) {
         // 무엇을 놓쳤는지 확인할 근거가 없으므로 갈 수 있는 곳이라고 볼 수 없다.
         if (split.missesMust()) return List.of();
-        Map<Long, PlaceCard> details = cards.findByIds(places.stream().map(place -> place.place().placeId()).toList());
+        Map<Long, PlaceCard> details = cards.findByIds(judged.stream().map(place -> place.place().placeId()).toList());
         var rules = new Rules(
                 split,
                 parts(split).filter(part -> part.level() == Level.MUST).map(Part::text).collect(Collectors.toSet()),
                 parts(split).collect(Collectors.toMap(Part::text, Part::label, (first, second) -> first)),
                 details
         );
-        List<JudgedPlace> inParts = places.stream().map(place -> inParts(place, split)).toList();
-        List<JudgedPlace> checked = supports.execute(inParts);
+        List<JudgedPlace> inParts = judged.stream().map(place -> inParts(place, split)).toList();
+        List<JudgedPlace> checked = confirmed.stream().map(place -> inParts(place, split)).toList();
         List<Candidate> candidates = checked.stream()
                 .map(place -> candidate(place, rules))
                 .filter(candidate -> canShow(candidate, rules) && isWorthShowing(candidate, rules))
@@ -217,13 +240,11 @@ public class PartlyConfirmedPlaces {
                 .toList();
         List<Shown> partly = unopposed(candidates, unusable, MAX_PLACES).stream()
                 .map(candidate -> new Shown(candidate.place(), candidate.type(), note(candidate, rules.labels()))).toList();
-        if (unsupported.isEmpty() || partly.size() == MAX_PLACES) return partly;
+        if (!fillsWithUncertain || partly.size() == MAX_PLACES) return partly;
         Set<Long> considered = candidates.stream().map(candidate -> candidate.place().place().placeId()).collect(Collectors.toSet());
-        // 부분만 떼어 보면 통과해도 원래 조건이 통과하지 못했으면 확실하지 않다.
         List<Candidate> uncertain = IntStream.range(0, checked.size())
                 .filter(index -> isAllMet(inParts.get(index)) && !considered.contains(inParts.get(index).place().placeId()))
-                .mapToObj(index -> withoutUnsupported(checked.get(index), split, unsupported.get().get(checked.get(index).place().placeId())))
-                .map(place -> candidate(place, rules))
+                .mapToObj(index -> candidate(checked.get(index), rules))
                 .filter(candidate -> canShow(candidate, rules) && candidate.place().has(Verdict.NO_EVIDENCE))
                 .toList();
         Map<Long, JudgedPlace> said = inParts.stream().collect(Collectors.toMap(place -> place.place().placeId(), Function.identity()));
@@ -239,20 +260,11 @@ public class PartlyConfirmedPlaces {
         return place.conditions().stream().allMatch(condition -> condition.verdict() == Verdict.MET);
     }
 
-    private static JudgedPlace withoutUnsupported(
-            JudgedPlace place,
-            Split split,
-            Set<String> unsupported
-    ) {
-        Set<String> doubted = unsupported.stream().flatMap(condition -> split.parts().get(condition).stream()).map(Part::text).collect(Collectors.toSet());
-        return place.recheckedMet(condition -> doubted.contains(condition.text()) ? Condition.unknown(condition.text()) : condition);
-    }
-
     private static Stream<Part> parts(Split split) {
         return split.parts().values().stream().flatMap(Collection::stream);
     }
 
-    /** 1차 판정과 그 근거 문장을 부분마다 그대로 물려준다. 충족한 부분은 근거 확인을 따로 받는다. */
+    /** 조건의 판정과 그 근거 문장을 부분마다 그대로 물려준다. */
     private static JudgedPlace inParts(
             JudgedPlace place,
             Split split
@@ -372,7 +384,7 @@ public class PartlyConfirmedPlaces {
             Map<String, String> labels
     ) {
         JudgedPlace place = candidate.place();
-        // 리랭커에서 탈락한 문장은 조건에서 이미 지워져 인용되지 않는다.
+        // 근거 확인에서 탈락한 문장은 조건에서 이미 지워져 인용되지 않는다.
         Stream<Sentence> closest = place.met().stream().flatMap(condition -> condition.supports().stream()).limit(1);
         return new PlaceNote(place.place().placeId(), Stream.of(
                 confirmedLine(candidate, labels),
@@ -382,7 +394,7 @@ public class PartlyConfirmedPlaces {
         ).flatMap(lines -> lines).toList());
     }
 
-    /** @param said LLM이 충족이라고 한 판정. 리랭커에서 탈락한 문장도 들어 있다 */
+    /** @param said LLM이 충족이라고 한 판정. 근거 확인에서 탈락한 문장도 들어 있다 */
     private PlaceNote uncertainNote(
             Candidate candidate,
             JudgedPlace said,

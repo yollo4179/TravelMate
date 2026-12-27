@@ -30,6 +30,7 @@ import com.yollo.TravelMate.domain.conversation.data.DialogueCut;
 import com.yollo.TravelMate.domain.conversation.data.LocationGuide;
 import com.yollo.TravelMate.domain.conversation.data.PlaceNote;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
+import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.Condition;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.JudgedPlace;
 import com.yollo.TravelMate.domain.conversation.tool.ConversationTool;
 import com.yollo.TravelMate.domain.place.location.LocationSearchStatus;
@@ -78,19 +79,21 @@ public class RecommendationAnswer {
                     : withoutJudgment(result, LiliFixedLines.Line.NO_RESULTS);
         }
         List<JudgedPlace> judged;
-        List<JudgedPlace> checked;
+        Optional<List<JudgedPlace>> supported;
         Optional<CompletableFuture<ConditionLevels.Split>> levels;
         try {
             judged = judge.execute(request, query, applied, RecommendationEvidence.of(reviews.execute(result, query), found.unusableSentences()), found.walkableOnly());
             // 좁혀 찾은 곳은 이유를 인용할 수 있는 곳만 남긴 뒤에야 새 구역이 필요한지 안다.
             levels = found.walkableOnly() ? Optional.empty() : partlyConfirmed.start(request.message(), judged);
-            checked = supports.execute(judged);
+            supported = supports.execute(judged);
         } catch (Exception exception) {
             log.warn("추천 판정 실패: {}", FailureCause.of(exception));
             // 조건에 맞는지 모르는 장소를 추천으로 내보내지 않는다.
             return renderer.liliFallback(cards(result, List.of()), LiliTurns.termination(exception), JUDGMENT_ONLY, List.of()).toBuilder()
                     .location(found.location() == null ? null : found.location().withoutWider()).build();
         }
+        // 근거를 확인하지 못했으면 충족한 조건이 하나도 없는 것으로 보고, 추천 대신 확실하지 않은 곳으로만 보인다.
+        var checked = supported.orElseGet(() -> judged.stream().map(place -> place.recheckedMet(condition -> Condition.unknown(condition.text()))).toList());
         // 몸 상태를 말했으면 어느 구역이든 볼거리를 말한 글을 인용할 수 있는 곳만 보인다.
         var allConfirmed = RecommendationSelection.of(found.walkableOnly() ? checked.stream().filter(place -> !place.met().isEmpty()).toList() : checked);
         if (!allConfirmed.recommended().isEmpty()) onSelected.accept(cards(result, allConfirmed.recommended()));
@@ -101,14 +104,14 @@ public class RecommendationAnswer {
                 allConfirmed.recommended(),
                 allConfirmed.left()
         ));
-        if (found.walkableOnly() && selection.recommended().size() <= PartlyConfirmedPlaces.MAX_CONFIRMED_PLACES) levels = partlyConfirmed.start(request.message(), judged);
+        if (supported.isPresent() && found.walkableOnly() && selection.recommended().size() <= PartlyConfirmedPlaces.MAX_CONFIRMED_PLACES) levels = partlyConfirmed.start(request.message(), judged);
         // 3곳을 다 채웠으면 넓힐 까닭이 없다. 모자라도 넓히는 것은 사용자가 고른다.
         var guide = found.location() != null && selection.isFull() ? found.location().withoutWider() : found.location();
         var selected = cards(result, selection.recommended());
         if (!selection.unchecked().isEmpty()) onSelected.accept(selected);
         // 설명을 만드는 동안 함께 찾아 기다리는 시간을 줄인다.
         var partly = partlyConfirmed.execute(
-                levels,
+                supported.isPresent() ? levels : Optional.empty(),
                 judged,
                 checked,
                 selection.recommended(),
@@ -121,6 +124,7 @@ public class RecommendationAnswer {
                 .unconfirmed(unconfirmed(result, selection.unconfirmed()))
                 .accessGuide(found.walkableOnly() && selection.recommended().isEmpty() ? ACCESS_GUIDE : null)
                 .build();
+        if (supported.isEmpty()) return found.walkableOnly() ? confirmed : withPartly(confirmed, result, partlyConfirmed.withoutCheck(judged, hidden(request, shownBefore)));
         partly.filter(pending -> !pending.isDone()).ifPresent(pending -> onConfirmed.accept(confirmed));
         return withPartly(confirmed, result, partlyConfirmed.shown(partly).stream()
                 .filter(shown -> !found.walkableOnly() || !shown.place().met().isEmpty()).toList());

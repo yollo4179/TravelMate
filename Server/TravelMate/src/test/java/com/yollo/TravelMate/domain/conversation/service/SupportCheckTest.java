@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -71,6 +72,18 @@ class SupportCheckTest {
                 return LlmTurn.builder().content(items(item(1, "아마 맞음"))).build();
             }
         },
+        LEFT_OUT {
+            @Override
+            LlmTurn answer() {
+                return LlmTurn.builder().content(items(item(1, "맞음"), item(3, "맞음"))).build();
+            }
+        },
+        ANSWERED_TWICE {
+            @Override
+            LlmTurn answer() {
+                return LlmTurn.builder().content(items(item(1, "맞음"), item(1, "맞음"), item(2, "맞음"), item(3, "맞음"))).build();
+            }
+        },
         TOO_LATE {
             @Override
             LlmTurn answer() throws InterruptedException {
@@ -89,18 +102,21 @@ class SupportCheckTest {
     }
 
     @Test
-    void theRerankerIsUsedUnlessTheSettingSaysOtherwise() {
-        assertThat(confirmed()).containsExactly(PASSED_BY_RERANKER);
+    void theSecondJudgmentIsUsedUnlessTheSettingSaysOtherwise() {
+        answers(items(item(1, "약함"), item(2, "틀림"), item(3, "맞음")));
+        assertThat(confirmed()).containsExactly(3L);
+        assertThat(recorded("method")).isEqualTo("SECOND_JUDGMENT");
+        events.clear();
+        clearInvocations(llm);
+        assertThat(confirmed(SupportCheckMethod.RERANKER)).containsExactly(PASSED_BY_RERANKER);
         verify(llm, never()).chat(anyList(), anyList(), any(StructuredOutput.class));
         assertThat(recorded("method")).isEqualTo("RERANKER");
-        assertThat(recorded("used")).isEqualTo("RERANKER");
     }
 
     @Test
-    void theSettingTurnsOnTheSecondJudgmentAndOnlyCorrectPasses() throws Exception {
+    void onlyCorrectPassesTheSecondJudgment() throws Exception {
         answers(items(item(1, "약함"), item(2, "틀림"), item(3, "맞음")));
         assertThat(confirmed(SupportCheckMethod.SECOND_JUDGMENT)).containsExactly(3L);
-        assertThat(recorded("used")).isEqualTo("SECOND_JUDGMENT");
 
         ArgumentCaptor<List<LlmMessage>> messages = ArgumentCaptor.captor();
         ArgumentCaptor<StructuredOutput> output = ArgumentCaptor.captor();
@@ -117,23 +133,17 @@ class SupportCheckTest {
     void theSettingTurnsTheCheckOffAndTheFirstJudgmentStands() {
         assertThat(confirmed(SupportCheckMethod.NONE)).containsExactly(3L, 2L, 1L);
         verify(reranker, never()).rerank(anyString(), anyList(), any());
-        assertThat(recorded("used")).isEqualTo("NONE");
-    }
-
-    @Test
-    void aNumberLeftOutOrAnsweredTwiceDoesNotPass() {
-        answers(items(item(1, "맞음"), item(1, "맞음"), item(3, "맞음")));
-        assertThat(confirmed(SupportCheckMethod.SECOND_JUDGMENT)).containsExactly(3L);
+        assertThat(recorded("method")).isEqualTo("NONE");
     }
 
     @ParameterizedTest
     @EnumSource(Failure.class)
-    void aFailedOrLateSecondJudgmentFallsBackToTheReranker(Failure failure) {
+    void aFailedLateOrPartialSecondJudgmentConfirmsNothingAndLeavesTheRerankerAlone(Failure failure) {
         when(llm.chat(anyList(), anyList(), any(StructuredOutput.class))).thenAnswer(call -> failure.answer());
-        assertThat(confirmed(SupportCheckMethod.SECOND_JUDGMENT)).containsExactly(PASSED_BY_RERANKER);
+        assertThat(confirmed(SupportCheckMethod.SECOND_JUDGMENT)).isEmpty();
+        verify(reranker, never()).rerank(anyString(), anyList(), any());
         assertThat(recorded("method")).isEqualTo("SECOND_JUDGMENT");
-        assertThat(recorded("used")).isEqualTo("RERANKER");
-        assertThat(recorded("fallbackCause")).isNotBlank();
+        assertThat(recorded("failureCause")).isNotBlank().isNotEqualTo("null");
     }
 
     private List<Long> confirmed(SupportCheckMethod method) {
@@ -157,7 +167,7 @@ class SupportCheckTest {
                 .run(context -> {
                     try (var scope = ObservationContext.open(ObservationContext.Context.builder()
                             .mode(ObservationContext.Mode.MOCK).phase(ObservationContext.Phase.REQUEST).sink(events::add).build())) {
-                        context.getBean(SupportCheck.class).execute(places()).stream()
+                        context.getBean(SupportCheck.class).execute(places()).stream().flatMap(List::stream)
                                 .filter(place -> place.has(Verdict.MET)).map(place -> place.place().placeId()).forEach(confirmed::add);
                     }
                 });

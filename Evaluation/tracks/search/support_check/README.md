@@ -11,7 +11,7 @@ LLM이 "조건에 맞는다"고 고른 근거를 한 번 더 확인하는 네 �
 
 ## 새 문제 모으기
 
-D를 고쳐 새 질문으로 다시 시험했고 불합격이라 앱은 A 그대로다. 결과는 `SUPPORT_CHECK_FINAL_TRIAL_REPORT.md`에 있다.
+D를 고쳐 새 질문으로 다시 시험했고 불합격이라 앱은 A 그대로다. 결과는 `SUPPORT_CHECK_FINAL_TRIAL_REPORT.md`에 있다. 그 뒤 2026-12-28에 Vincent가 D로 바꾸기로 해서 지금 앱의 기본값은 D다(`DECISION_STAGE_PLAN.md`).
 
 1. `python -m Evaluation.tracks.search.support_check.collect proxy <자료 폴더> <비용 한도 달러>`: 앱과 OpenAI 사이에 두고 판정의 입력과 답을 적는다. 설명 호출은 보내지 않는다.
 2. `OPENAI_BASE_URL=http://127.0.0.1:18080/v1`로 `app_check/run.sh`를 띄우고 `fixed_search/ask.py`로 `queries.jsonl`을 묻는다.

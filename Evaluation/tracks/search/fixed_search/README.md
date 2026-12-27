@@ -14,7 +14,7 @@
 1. 프록시: `python -I replay_proxy.py <queries.jsonl> <결과 폴더> <비용 상한 달러> <판정 저장 파일>`
 2. 앱: `SEARCH_CONFIG=<검색 설정> OPENAI_BASE_URL=http://127.0.0.1:18080/v1 APP_CHECK_OUT=<결과 폴더>/app bash Evaluation/tracks/search/app_check/run.sh`
    - 후기 전: `fixed_search/before.json`(`travel_search_ctrl`), 후기 뒤: 기본값(`travel_search_after`)
-   - 근거 확인 방법을 바꿔 비교할 때: `CONVERSATION_SUPPORT_CHECK=SECOND_JUDGMENT`를 앞에 붙인다. 확인 시간과 되돌아간 까닭은 관측 기록의 `SUPPORT_CHECK`에 있다
+   - 근거 확인 방법을 바꿔 비교할 때: 기본값은 `SECOND_JUDGMENT`다. 리랭커로 재려면 `CONVERSATION_SUPPORT_CHECK=RERANKER`를 앞에 붙인다. 확인 시간과 실패한 까닭은 관측 기록의 `SUPPORT_CHECK`에 있다
 3. 질문: `APP_USER=… APP_PASSWORD=… python ask.py <queries.jsonl> <결과 폴더>/results.jsonl`
 4. 비교: `python compare.py <앞 results.jsonl> <뒤 results.jsonl>`
 

@@ -217,16 +217,16 @@ class PartlyConfirmedPlacesTest {
     }
 
     @Test
-    void eachPartOfOneConditionIsCheckedOnItsOwn() {
+    void everyPartInheritsTheCheckOfTheConditionItCameFrom() {
         String bundled = "간식 먹으면서 보드게임 하기 좋은";
-        answer = levels("", condition(1, "WANTED", part("간식 먹으면서", "간식 먹기", "PREFER"), part("보드게임 하기 좋은", "보드게임 하기", "PREFER")));
-        unrelated.add("보드게임 하기");
+        answer = levels(quoted("PARK"), condition(1, "WANTED", part("간식 먹으면서", "간식 먹기", "PREFER"), part("보드게임 하기 좋은", "보드게임 하기", "PREFER")));
+        // 부분만 따로 통과할 말이어도 다시 확인하지 않는다.
+        unrelated.add(bundled);
         var judged = judged("가:근린공원:M 나:고궁:N", bundled);
-        assertThat(places(bundled + " 곳", judged)).extracting(shown -> shown.note().lines().stream().map(PlaceNote.Line::text).limit(2).toList())
-                .containsExactly(List.of("확인: 간식 먹기 이름표", "못 찾음: 보드게임 하기 이름표"));
+        assertThat(labels(bundled + " 공원", judged)).containsExactly(List.of("확인: 공원", "못 찾음: 간식 먹기 이름표, 보드게임 하기 이름표"));
 
         answer = levels("", condition(1, "WANTED", part("간식 먹으면서", "간식 먹기", "PREFER"), part("보드게임 하기 좋은", "보드게임 하기", "MUST")));
-        assertThat(places(bundled + " 곳", judged)).isEmpty();
+        assertThat(places(bundled + " 공원", judged)).isEmpty();
     }
 
     /** 88개 시험의 G2 대현문화공원. 두 조건에서 "바람 쐬기"가 나와 하나만 확인됐다. */

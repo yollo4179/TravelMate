@@ -30,7 +30,7 @@ import com.yollo.TravelMate.domain.conversation.service.RecommendationJudge.Judg
 
 import jakarta.annotation.PreDestroy;
 
-/** 근거 묶음이 조건에 맞는지 별도 LLM 호출로 다시 묻고, "맞음"만 통과시킨다. 실패하거나 늦으면 예외를 던진다. */
+/** 근거 묶음이 조건에 맞는지 별도 LLM 호출로 다시 묻고, "맞음"만 통과시킨다. 실패하거나 늦거나 일부만 답하면 예외를 던진다. */
 @Component
 public class SecondJudgmentSupportCheck implements SupportCheckStrategy {
     /** 근거만 보고 판단하도록 대화와 질문은 주지 않는다. */
@@ -99,7 +99,7 @@ public class SecondJudgmentSupportCheck implements SupportCheckStrategy {
                 confirmed.contains(new Asked(place.place().placeId(), condition)) ? condition : Condition.unknown(condition.text()))).toList();
     }
 
-    /** 빠뜨리거나 두 번 답한 번호는 확인된 것이 아니다. */
+    /** 빠뜨리거나 두 번 답한 번호가 있으면 어느 답이 어느 근거의 것인지 믿을 수 없다. */
     private static Set<Asked> confirmed(
             List<Asked> asked,
             JsonNode answer
@@ -108,6 +108,9 @@ public class SecondJudgmentSupportCheck implements SupportCheckStrategy {
                 item -> item.path("number").asInt(),
                 Collectors.mapping(item -> item.path("rating").asText(), Collectors.toList())
         ));
+        if (IntStream.rangeClosed(1, asked.size()).anyMatch(number -> ratings.getOrDefault(number, List.of()).size() != 1)) {
+            throw new IllegalStateException("근거 확인이 물은 번호마다 한 번씩 답하지 않았습니다.");
+        }
         return IntStream.range(0, asked.size())
                 .filter(index -> List.of(Rating.CORRECT.label()).equals(ratings.get(index + 1)))
                 .mapToObj(asked::get).collect(Collectors.toSet());

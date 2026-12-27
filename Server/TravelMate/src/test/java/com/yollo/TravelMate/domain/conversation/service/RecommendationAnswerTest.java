@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.LlmClient;
@@ -68,6 +69,9 @@ class RecommendationAnswerTest {
     private String unrelated;
     private boolean walkableOnly;
     private boolean rerankerDown;
+    private static final Duration CHECK_TIMEOUT = Duration.ofMillis(200);
+    // 근거를 별도 LLM 호출로 확인하다가 겪을 실패. null이면 리랭커로 확인한다.
+    private CheckFailure checkFailure;
     private static final String NO_CREDIT = "크레딧 없음";
     private static final String LEVELS = "{\"conditions\":[{\"id\":1,\"role\":\"WANTED\",\"parts\":[{\"said\":\"조용한\",\"basis\":\"WISH\",\"text\":\"조용함\",\"label\":\"조용한지\",\"ifNotMet\":\"아쉽다\",\"level\":\"PREFER\"}]}],"
             + "\"missedMusts\":[],\"placeTypes\":[\"PARK\"],\"excludedPlaceTypes\":[]}";
@@ -292,19 +296,76 @@ class RecommendationAnswerTest {
     }
 
     @Test
-    void nothingIsRecommendedWhenTheJudgmentOrItsCheckFails() {
+    void nothingIsRecommendedWhenTheJudgmentFails() {
         location = guide(2000);
         var broken = run(5, "{\"conditions\":[]}");
-        rerankerDown = true;
-        var unchecked = run(5, judgment(place(1, "1", null, "MET"), place(2, "3", null, "MET"), place(3, "5", null, "MET"),
-                place(4, "7", null, "MET"), place(5, "9", null, "MET")));
-        assertThat(List.of(broken, unchecked)).allSatisfy(response -> {
-            assertThat(response.items()).isEmpty();
-            assertThat(response.unconfirmed()).isNull();
-            assertThat(response.location().widerRadiusMeters()).isNull();
-            assertThat(response.message()).isEqualTo(LiliFixedLines.line(LiliFixedLines.Line.JUDGMENT_UNAVAILABLE).text());
-        });
+        assertThat(broken.items()).isEmpty();
+        assertThat(broken.unconfirmed()).isNull();
+        assertThat(broken.location().widerRadiusMeters()).isNull();
+        assertThat(broken.message()).isEqualTo(LiliFixedLines.line(LiliFixedLines.Line.JUDGMENT_UNAVAILABLE).text());
         assertThat(broken.termination()).isEqualTo(Termination.INVALID_RESPONSE);
+    }
+
+    /** 1은 하나만 충족, 2와 3은 모두 충족, 4는 엇갈림. 리랭커를 부르면 예외가 나므로 돌아가지 않았음을 함께 본다. */
+    @ParameterizedTest
+    @EnumSource(CheckFailure.class)
+    void whenTheSecondJudgmentFailsOnlyPlacesTheFirstOneFullyMetAreShownAsUncertain(CheckFailure failure) {
+        checkFailure = failure;
+        rerankerDown = true;
+        levels = LEVELS;
+        roles = "부르면 안 됨";
+        String met = both(2, "[3]", "[]", "MET", "[4]", "[]", "MET");
+        var response = run(4, quietAndWide(two(1, "[1]", "[]", "MET"), met, both(3, "[5]", "[]", "MET", "[6]", "[]", "MET"),
+                both(4, "[7]", "[8]", "MET", "[7]", "[]", "MET")));
+        assertThat(response.items()).isEmpty();
+        assertThat(shownFirst).isEmpty();
+        assertThat(response.partlyConfirmed().items()).extracting(card -> card.path("placeId").asLong()).containsExactly(2L, 3L);
+        assertThat(texts(response.partlyConfirmed().placeNotes().get(0))).containsExactly(
+                "UNCERTAIN 확실하지 않음: 조용함, 넓음", "UNCERTAIN 소개 글에 이렇게 나와 있어: “장소2 소개 문장이다.”");
+
+        var none = run(1, quietAndWide(two(1, "[1]", "[]", "MET")));
+        assertThat(none.partlyConfirmed()).isNull();
+        assertThat(none.items()).isEmpty();
+        assertThat(none.message()).isEqualTo("찾아본 곳 중에는 확인된 곳이 없어.");
+
+        walkableOnly = true;
+        var narrowed = run(2, quietAndWide(two(1, "[1]", "[]", "MET"), met));
+        assertThat(narrowed.partlyConfirmed()).as("몸 상태를 말한 질문").isNull();
+        assertThat(narrowed.dialogue()).containsExactly(LiliFixedLines.line(LiliFixedLines.Line.NO_WALKABLE_PLACE));
+    }
+
+    private static String quietAndWide(String... places) {
+        return "{\"conditions\":[\"조용함\",\"넓음\"],\"places\":[" + String.join(",", places) + "]}";
+    }
+
+    private enum CheckFailure {
+        CALL_FAILED {
+            @Override
+            String answer() {
+                throw new IllegalStateException("OpenAI 서버 호출에 실패했습니다.");
+            }
+        },
+        TOO_LATE {
+            @Override
+            String answer() throws InterruptedException {
+                Thread.sleep(3 * CHECK_TIMEOUT.toMillis());
+                return "{\"items\":[]}";
+            }
+        },
+        BROKEN {
+            @Override
+            String answer() {
+                return "모르겠어요";
+            }
+        },
+        PARTIAL {
+            @Override
+            String answer() {
+                return "{\"items\":[{\"number\":1,\"missing\":\"\",\"rating\":\"맞음\"}]}";
+            }
+        };
+
+        abstract String answer() throws InterruptedException;
     }
 
     @Test
@@ -494,7 +555,7 @@ class RecommendationAnswerTest {
                 placeCards(),
                 mapper,
                 levels != null,
-                false,
+                checkFailure != null,
                 Duration.ofSeconds(5)
         );
     }
@@ -527,6 +588,9 @@ class RecommendationAnswerTest {
             if (invocation.<StructuredOutput>getArgument(2).name().equals(LiliTurnContract.OPPOSING_EVIDENCE_NAME)) {
                 return LlmTurn.builder().content("{\"places\":[{\"placeId\":2,\"opposes\":[]},{\"placeId\":4,\"opposes\":[]}]}").build();
             }
+            if (invocation.<StructuredOutput>getArgument(2).name().equals(LiliTurnContract.SUPPORT_CHECK_NAME)) {
+                return LlmTurn.builder().content(checkFailure.answer()).build();
+            }
             sent.add(messages.get(messages.size() - 1).content());
             String answer = remaining.remove(0);
             if (answer.equals(NO_CREDIT)) throw new ProviderCreditException("status=429");
@@ -534,7 +598,8 @@ class RecommendationAnswerTest {
         });
         var lili = new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper);
         var check = new RerankerSupportCheck(new FakeReranker(), 0.01);
-        return new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), 
+        return new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), new RecommendationJudge(lili, mapper), new SupportCheck(
+                List.of(check, new SecondJudgmentSupportCheck(lili, mapper, CHECK_TIMEOUT)), checkFailure == null ? SupportCheckMethod.RERANKER : SupportCheckMethod.SECOND_JUDGMENT, mapper),
                 new SkippedModifiers(new ConditionRoles(lili, types(), mapper), types(), placeCards(), calls, mapper, roles != null), partlyConfirmed(lili, check), new RecommendationExplainer(lili, check, mapper),
                 new ConversationAnswerRenderer(mapper), coverage, mapper).execute(
                 new ConversationRequest(message, null, List.of()),
