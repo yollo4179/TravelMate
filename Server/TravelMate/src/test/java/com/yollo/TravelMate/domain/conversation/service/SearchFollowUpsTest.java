@@ -48,7 +48,7 @@ class SearchFollowUpsTest {
         var wanted = new LocationQuery("조용한 곳", new LocationQuery.Location(LocationType.NAMED_PLACE, "홍대입구역", null),
                 new LocationQuery.Range(null, null, null, "근처"), List.of());
         when(jobs.findMemory(jobId, OWNER)).thenReturn(Optional.of(new SearchMemory(ASKED, "홍대입구역 조용한 곳",
-                new PlaceSearchContext(null, null, null, List.of(9L), null), null, "21160803", wanted)));
+                new PlaceSearchContext(null, null, null, List.of(9L), null), null, "21160803", wanted, null)));
         when(locations.widerRadius(any())).thenReturn(OptionalInt.of(2000));
     }
 

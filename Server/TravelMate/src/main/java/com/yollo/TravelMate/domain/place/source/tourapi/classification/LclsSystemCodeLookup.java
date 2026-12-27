@@ -3,6 +3,9 @@ package com.yollo.TravelMate.domain.place.source.tourapi.classification;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
@@ -33,6 +36,15 @@ public class LclsSystemCodeLookup {
         } catch (IOException e) {
             throw new IllegalStateException("lcls-systm-codes.json 로드 실패", e);
         }
+    }
+
+    /** 코드가 codePrefix로 시작하는 대·중·소분류의 이름. */
+    public Set<String> namesUnder(String codePrefix) {
+        return Stream.of(level1, level2, level3)
+                .flatMap(level -> level.entrySet().stream())
+                .filter(entry -> entry.getKey().startsWith(codePrefix))
+                .map(Map.Entry::getValue)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /** 소분류명 → 없으면 중분류명 → 없으면 대분류명 → 다 없으면 null. */

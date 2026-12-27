@@ -174,6 +174,8 @@ services:
       OPENAI_REASONING_BY_OUTPUT: ${OPENAI_REASONING_BY_OUTPUT:-}
       # 추천 근거 확인 방법: RERANKER 또는 SECOND_JUDGMENT(유료).
       CONVERSATION_SUPPORT_CHECK: ${CONVERSATION_SUPPORT_CHECK:-RERANKER}
+      # "조건은 확인하지 못한 곳" 구역(유료 호출 1번 추가).
+      CONVERSATION_PARTLY_CONFIRMED: ${CONVERSATION_PARTLY_CONFIRMED:-false}
       # A paid model without a price here is refused, so change both together with OPENAI_MODEL.
       LLM_DAILY_COST_LIMIT_USD: ${LLM_DAILY_COST_LIMIT_USD:-1.00}
       LLM_PRICES: ${LLM_PRICES:-gpt-5.4-mini-2026-03-17=0.75/4.50}

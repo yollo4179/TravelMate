@@ -115,7 +115,7 @@ class RecommendationReasonRunTest {
             explanationInput = null;
             long started = System.nanoTime();
             var response = answers.execute(entry.request(), entry.query(), new RecommendationSearch.Found(new ConversationEvidencePreparation.Prepared(
-                    ConversationEvidencePreparation.State.READY, ConversationTool.Name.SEARCH_PLACES, entry.result()), null, Map.of()), AppliedConditions.NONE, selected -> {});
+                    ConversationEvidencePreparation.State.READY, ConversationTool.Name.SEARCH_PLACES, entry.result()), null, Map.of()), AppliedConditions.NONE, List.of(), selected -> {});
             ObjectNode row = candidates(entry).put("answerMs", (System.nanoTime() - started) / 1_000_000.0);
             row.set("promptSha256", mapper.valueToTree(Map.of(
                     "judgment", LiliPrompts.sha256(LiliPrompts.Prompt.JUDGMENT),
@@ -226,7 +226,7 @@ class RecommendationReasonRunTest {
             }
         };
         var reranker = new RerankerSupportCheck(new BgeRerankerClient("http://127.0.0.1:8000", new SearchTracing(OpenTelemetry.noop().getTracer("evaluation"))), 0.01);
-        return new RecommendationAnswer(judge, new SupportCheck(List.of(reranker), SupportCheckMethod.RERANKER, mapper), new RecommendationExplainer(lili, reranker, mapper), new ConversationAnswerRenderer(mapper),
+        return new RecommendationAnswer(judge, new SupportCheck(List.of(reranker), SupportCheckMethod.RERANKER, mapper), new PartlyConfirmedPlaces(null, null, null, mapper, false), new RecommendationExplainer(lili, reranker, mapper), new ConversationAnswerRenderer(mapper),
                 new PlaceCoverageService(new PlaceCoverageRepository(jdbc)), mapper);
     }
 

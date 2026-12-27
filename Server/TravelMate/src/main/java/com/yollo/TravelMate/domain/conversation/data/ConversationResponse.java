@@ -25,7 +25,8 @@ public record ConversationResponse(
         List<String> choices,
         List<PlaceNote> placeNotes,
         LocationGuide location,
-        Unconfirmed unconfirmed
+        Unconfirmed unconfirmed,
+        PartlyConfirmed partlyConfirmed
 ) {
     public ConversationResponse {
         emotion = emotion == null ? CharacterEmotion.NEUTRAL : emotion;
@@ -60,6 +61,12 @@ public record ConversationResponse(
             List<JsonNode> items,
             List<PlaceNote> placeNotes,
             DialogueCut line
+    ) {}
+
+    /** "조건은 확인하지 못한 곳". 확인된 곳과 섞지 않고 따로 보여 준다. */
+    public record PartlyConfirmed(
+            List<JsonNode> items,
+            List<PlaceNote> placeNotes
     ) {}
 
     public record Citation(Long placeId, String evidenceId, String sourceId, String quote) {}

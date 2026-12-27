@@ -1,5 +1,6 @@
 package com.yollo.TravelMate.domain.conversation.service;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -8,6 +9,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
@@ -111,7 +113,8 @@ public class RecommendationJobService {
             long started = System.nanoTime();
             var previous = previous(userUid, request);
             var wanted = searches.understand(userUid, request, query, previous);
-            jobs.remember(jobId, wanted);
+            var shownBefore = shownBefore(request, previous);
+            jobs.remember(jobId, wanted, shownBefore);
             var sameAnswer = sameAnswer(userUid, request, previous);
             if (sameAnswer.isPresent()) {
                 jobs.update(jobId, JobStatus.SUCCEEDED, sameAnswer.get().toString(), null);
@@ -134,13 +137,24 @@ public class RecommendationJobService {
                 event.set("publicData", prepared.result().publicData());
             }
             ObservationContext.record(ObservationContext.Event.EVIDENCE_PREPARATION, event);
-            jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answer(jobId, request, query, found)), null);
+            jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answer(jobId, request, query, found, shownBefore)), null);
         } catch (Exception exception) {
             log.warn("추천 실패: jobId={}, 원인={}", jobId, FailureCause.of(exception));
             jobs.update(jobId, JobStatus.FAILED, null, LiliTurns.termination(exception) == Termination.DAILY_LIMIT
                     ? LiliFixedLines.line(LiliFixedLines.Line.DAILY_LIMIT).text()
                     : "추천 결과를 만들지 못했습니다.");
         }
+    }
+
+    /** 앞에서 보여 준 장소. "조건은 확인하지 못한 곳"에 같은 곳을 또 넣지 않으려고 이어 간다. */
+    private static List<Long> shownBefore(
+            ConversationRequest request,
+            SearchMemory previous
+    ) {
+        return Stream.concat(
+                previous == null ? Stream.empty() : previous.shownPlaceIds().stream(),
+                request.displayedResult() == null ? Stream.empty() : request.displayedResult().placeIds().stream()
+        ).distinct().toList();
     }
 
     private SearchMemory previous(
@@ -175,7 +189,8 @@ public class RecommendationJobService {
             UUID jobId,
             ConversationRequest request,
             String query,
-            RecommendationSearch.Found found
+            RecommendationSearch.Found found,
+            List<Long> shownBefore
     ) {
         if (found.location() != null && !found.location().hasPlaces()) return answers.withoutPlaces(found.location());
         return answers.execute(
@@ -183,6 +198,7 @@ public class RecommendationJobService {
                 query,
                 found,
                 AppliedConditions.of(request.searchContext(), found.location()),
+                shownBefore,
                 selected -> preview(jobId, selected, found.location())
         );
     }

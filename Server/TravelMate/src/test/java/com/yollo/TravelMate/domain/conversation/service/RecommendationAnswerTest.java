@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,12 +36,15 @@ import com.yollo.TravelMate.domain.conversation.data.PlaceNote;
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationGenerationPipeline;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.conversation.tool.ConversationTool;
+import com.yollo.TravelMate.domain.place.data.internal.PlaceCard;
 import com.yollo.TravelMate.domain.place.data.result.PlaceCoverage;
 import com.yollo.TravelMate.domain.place.data.result.SearchEvidenceChunk;
 import com.yollo.TravelMate.domain.place.location.LocationSearchResponse;
 import com.yollo.TravelMate.domain.place.location.LocationSearchStatus;
 import com.yollo.TravelMate.domain.place.location.LocationType;
+import com.yollo.TravelMate.domain.place.repository.PlaceCardRepository;
 import com.yollo.TravelMate.domain.place.service.PlaceCoverageService;
+import com.yollo.TravelMate.domain.place.source.tourapi.classification.LclsSystemCodeLookup;
 import com.yollo.TravelMate.domain.plan.prompts.ContextPlanPromptFactory.CitationSource;
 
 /** 장소마다 문장이 둘이다. 장소 n의 문장 번호는 2n-1(장소 설명), 2n(후기). */
@@ -54,6 +58,8 @@ class RecommendationAnswerTest {
     // 리랭커가 조건과 관계없다고 볼 문장에 든 말.
     private String unrelated;
     private boolean rerankerDown;
+    // 조건을 나눈 답. null이면 "조건은 확인하지 못한 곳" 구역을 끈다.
+    private String levels;
     private LocationGuide location;
     private Map<Long, Pattern> unusable = Map.of();
     private String reviewSource = "https://blog.naver.com/visitor/1";
@@ -302,6 +308,32 @@ class RecommendationAnswerTest {
         assertThat(response.message()).isEqualTo(LiliFixedLines.line(LiliFixedLines.Line.RECOMMENDATION_READY).text());
     }
 
+    /** 1곳은 모두 확인, 2는 근거 없음, 3은 불충족, 4는 리랭커에서 탈락. 분류는 모두 공원이다. */
+    @Test
+    void theNewSectionIsAddedWithoutTouchingTheConfirmedPlacesAndIsLeftOutWhenItsCallIsBroken() {
+        unrelated = "장소4";
+        String[] answers = {judgment(place(1, "1", null, "MET"), place(2, null, null, "NO_EVIDENCE"), place(3, null, "6", "UNMET"),
+                place(4, "7", null, "MET")), explanation("")};
+        var off = run(4, answers);
+        levels = "{\"conditions\":[{\"id\":1,\"level\":\"PREFER\",\"kind\":\"MOOD\"}],\"placeTypes\":[\"PARK\"],\"excludedPlaceTypes\":[]}";
+        var on = run(4, answers);
+        levels = "{\"conditions\":[]}";
+        var broken = run(4, answers);
+
+        assertThat(on.partlyConfirmed().items()).extracting(card -> card.path("placeId").asLong()).containsExactly(2L, 4L);
+        assertThat(texts(on.partlyConfirmed().placeNotes().get(1))).containsExactly("UNVERIFIED 공원은 맞는데, 조용한지는 후기에서 확인하지 못했어.");
+        assertThat(on.toBuilder().partlyConfirmed(null).build()).isEqualTo(off);
+        assertThat(broken).isEqualTo(off);
+    }
+
+    private PartlyConfirmedPlaces partlyConfirmed(LiliTurns lili) {
+        var types = new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper);
+        var cards = mock(PlaceCardRepository.class);
+        when(cards.findByIds(any())).thenAnswer(call -> call.<List<Long>>getArgument(0).stream()
+                .collect(Collectors.toMap(Function.identity(), id -> new PlaceCard(id, "근린공원", null, null, null))));
+        return new PartlyConfirmedPlaces(new ConditionLevels(lili, types, mapper, Duration.ofSeconds(5)), types, cards, mapper, levels != null);
+    }
+
     private ConversationResponse run(
             int places,
             String... answers
@@ -319,18 +351,22 @@ class RecommendationAnswerTest {
         var remaining = new ArrayList<>(List.of(answers));
         when(llm.chat(anyList(), anyList(), any(StructuredOutput.class))).thenAnswer(invocation -> {
             List<LlmMessage> messages = invocation.getArgument(0);
+            if (invocation.<StructuredOutput>getArgument(2).name().equals(LiliTurnContract.CONDITION_LEVELS_NAME)) {
+                return LlmTurn.builder().content(levels).build();
+            }
             sent.add(messages.get(messages.size() - 1).content());
             return LlmTurn.builder().content(remaining.remove(0)).build();
         });
         var lili = new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper);
         var check = new RerankerSupportCheck(new FakeReranker(), 0.01);
-        return new RecommendationAnswer(new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), new RecommendationExplainer(lili, check, mapper),
+        return new RecommendationAnswer(new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), partlyConfirmed(lili), new RecommendationExplainer(lili, check, mapper),
                 new ConversationAnswerRenderer(mapper), coverage, mapper).execute(
-                new ConversationRequest("조용한 곳 찾아줘", null, List.of()),
+                new ConversationRequest("조용한 공원 찾아줘", null, List.of()),
                 "조용한 곳",
                 new RecommendationSearch.Found(new ConversationEvidencePreparation.Prepared(ConversationEvidencePreparation.State.READY,
                         ConversationTool.Name.SEARCH_PLACES, found(places)), location, unusable),
                 applied,
+                List.of(),
                 shownFirst::add
         );
     }

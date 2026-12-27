@@ -14,6 +14,7 @@ import com.yollo.TravelMate.domain.place.location.LocationQuery;
  * @param selectedPlaceId 같은 이름의 장소 가운데 사용자가 고른 곳, 없으면 null
  * @param kakaoPlaceId 카카오 후보 가운데 사용자가 고른 곳, 없으면 null
  * @param wanted 말을 나눠 담은 조건과 실제로 쓴 범위. 분석하기 전에 끝난 작업이면 null
+ * @param shownPlaceIds 이 추천 전까지 화면에 보여 준 장소
  */
 public record SearchMemory(
         String message,
@@ -21,8 +22,12 @@ public record SearchMemory(
         PlaceSearchContext searchContext,
         Long selectedPlaceId,
         String kakaoPlaceId,
-        LocationQuery wanted
+        LocationQuery wanted,
+        List<Long> shownPlaceIds
 ) {
+    public SearchMemory {
+        shownPlaceIds = shownPlaceIds == null ? List.of() : List.copyOf(shownPlaceIds);
+    }
 
     public List<Long> excludedPlaceIds() {
         return searchContext == null ? List.of() : searchContext.excludePlaceIds();

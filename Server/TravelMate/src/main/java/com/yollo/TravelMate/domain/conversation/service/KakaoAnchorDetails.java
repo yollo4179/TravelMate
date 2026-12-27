@@ -36,6 +36,7 @@ public class KakaoAnchorDetails {
         finder.center(anchor).ifPresent(center -> {
             result.path("items").forEach(card -> measure((ObjectNode) card, center, limitedByWalk));
             if (result.path("data").isArray()) result.path("data").forEach(card -> measure((ObjectNode) card, center, limitedByWalk));
+            result.path("partlyConfirmed").path("items").forEach(card -> measure((ObjectNode) card, center, limitedByWalk));
             result.path("unconfirmed").path("items").forEach(card -> measure((ObjectNode) card, center, limitedByWalk));
         });
         return result;

@@ -225,7 +225,7 @@ class RecommendationSearchTest {
     }
 
     private static SearchMemory memory(LocationQuery wanted) {
-        return new SearchMemory("홍대입구역 근처에서 조용한 곳", "홍대입구역 조용한 곳", null, null, null, wanted);
+        return new SearchMemory("홍대입구역 근처에서 조용한 곳", "홍대입구역 조용한 곳", null, null, null, wanted, null);
     }
 
     private static LocationQuery named(String name) {

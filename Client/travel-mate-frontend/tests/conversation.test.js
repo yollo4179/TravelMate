@@ -10,6 +10,7 @@ import {
   dialogueCuts,
   cardPreview,
   placeNoteLines,
+  partlyConfirmedPlaces,
   districtLabel,
   searchLocation,
   appliedLabel,
@@ -128,6 +129,19 @@ test('each LiLi cut becomes its own bubble, older replies keep their single mess
   assert.deepEqual(dialogueCuts({ message: '안내', emotion: 'NEUTRAL' }), [
     { text: '안내', emotion: 'NEUTRAL' },
   ])
+})
+test('places with unconfirmed conditions stay apart from the confirmed ones and carry their own notes', () => {
+  const line = { kind: 'UNVERIFIED', text: '공원은 맞는데, 조용한지는 후기에서 확인하지 못했어.', citations: [] }
+  const reply = {
+    items: [{ placeId: 1 }],
+    placeNotes: [],
+    partlyConfirmed: { items: [{ placeId: 2 }], placeNotes: [{ placeId: 2, lines: [line] }] },
+  }
+  assert.deepEqual(partlyConfirmedPlaces(reply), [{ placeId: 2 }])
+  assert.deepEqual(placeNoteLines(reply, 2), [])
+  assert.deepEqual(placeNoteLines(reply.partlyConfirmed, 2), [line])
+  assert.deepEqual(partlyConfirmedPlaces({ items: [], partlyConfirmed: null }), [])
+  assert.deepEqual(partlyConfirmedPlaces(null), [])
 })
 test('facts are attached to their own place card', () => {
   const lines = [{ kind: 'REASON', text: '조용해요.', citations: [] }]

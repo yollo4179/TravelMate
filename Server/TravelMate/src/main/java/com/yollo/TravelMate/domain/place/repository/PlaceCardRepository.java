@@ -43,6 +43,7 @@ public class PlaceCardRepository {
         String introduction = introduction(row.getString("description"), row.getString("category"), row.getString("source_category"));
         return new PlaceCard(
                 row.getLong("id"),
+                row.getString("source_category"),
                 outdated == null || introduction == null ? introduction : introduction.replace(outdated, "").strip(),
                 type == null ? null : new VisitCondition(
                         PlaceCard.Type.valueOf(type),

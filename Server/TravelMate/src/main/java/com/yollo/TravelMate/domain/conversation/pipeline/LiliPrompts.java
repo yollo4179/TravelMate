@@ -11,6 +11,7 @@ public final class LiliPrompts {
         FOLLOWUP("classpath:conversation/prompts/v1-lili-followup-system.txt"),
         JUDGMENT("classpath:conversation/prompts/v1-recommendation-judgment-system.txt"),
         SUPPORT_CHECK("classpath:conversation/prompts/v1-support-check-system.txt"),
+        CONDITION_LEVELS("classpath:conversation/prompts/v1-condition-levels-system.txt"),
         RECOMMENDATION("classpath:conversation/prompts/v2-recommendation-explanation-system.txt");
 
         private final String resource;

@@ -138,6 +138,11 @@ export function displayedResult(resultId, places) {
   return { resultId, placeIds: places.map((place) => place.placeId) }
 }
 
+// "조건은 확인하지 못한 곳". 서버에서 이 구역을 껐거나 넣을 곳이 없으면 빈 목록이다.
+export function partlyConfirmedPlaces(reply) {
+  return reply?.partlyConfirmed?.items ?? []
+}
+
 // 장소에 관한 사실 문장은 LiLi의 말풍선이 아니라 그 장소의 카드에 붙는다.
 export function placeNoteLines(reply, placeId) {
   const notes = Array.isArray(reply?.placeNotes) ? reply.placeNotes : []

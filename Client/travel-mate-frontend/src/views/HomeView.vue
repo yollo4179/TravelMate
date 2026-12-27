@@ -12,6 +12,7 @@ import {
   planningRequest,
   displayedResult,
   dialogueCuts,
+  partlyConfirmedPlaces,
   placeNoteLines,
   validateReply,
   cardPreview,
@@ -109,6 +110,7 @@ const avatar = computed(
   () => EmotionAssets[busy.value ? 'THINKING' : reply.value?.emotion || 'HAPPY'],
 )
 const places = computed(() => (reply.value?.type === 'PLACES' ? reply.value.items : []))
+const partlyConfirmed = computed(() => partlyConfirmedPlaces(reply.value))
 // What the next search is limited to, shown by the chat because a range set on the map was easy to miss.
 const searchedLocation = ref(null)
 const searchScope = computed(() => scopeLabel(filters, searchedLocation.value))
@@ -159,6 +161,7 @@ function choose(choice) {
 }
 // 이미 받아 둔 장소를 보여 주기만 한다. 서버에 다시 묻지 않는다.
 function showUnconfirmed() {
+  // 같은 장소가 두 구역에 나오지 않게, 확인 안 된 곳을 모두 볼 때는 "조건은 확인하지 못한 곳" 구역을 접는다.
   const { unconfirmed, ...before } = reply.value
   messages.value.push(
     { role: 'USER', text: UNCONFIRMED_LABEL },
@@ -166,6 +169,7 @@ function showUnconfirmed() {
   )
   reply.value = {
     ...before,
+    partlyConfirmed: null,
     items: unconfirmed.items,
     placeNotes: unconfirmed.placeNotes,
     emotion: unconfirmed.line.emotion,
@@ -276,7 +280,10 @@ function showReply(result, resultId = null) {
   reply.value = result
   kakaoPlaceId = result.location?.kakaoAnchor?.placeId || kakaoPlaceId
   if (result.type === ReplyType.PLACES)
-    shown.value = displayedResult(resultId || result.primaryResultId, result.items)
+    shown.value = displayedResult(resultId || result.primaryResultId, [
+      ...result.items,
+      ...partlyConfirmedPlaces(result),
+    ])
 }
 // The cards arrive while LiLi is still explaining them; her words follow when the job ends.
 function showCards(preview, resultId) {
@@ -550,6 +557,25 @@ onMounted(loadOptions)
               @pick="toggleSelected"
             />
           </div>
+          <section
+            v-if="partlyConfirmed.length"
+            class="partly-confirmed"
+            aria-labelledby="partly-confirmed-title"
+          >
+            <h3 id="partly-confirmed-title">조건은 확인하지 못한 곳</h3>
+            <div class="result-strip">
+              <PlaceCard
+                v-for="place in partlyConfirmed"
+                :key="place.placeId"
+                :place="place"
+                :location="reply.location"
+                :here="here"
+                :lines="placeNoteLines(reply.partlyConfirmed, place.placeId)"
+                :selected="selectedPlace?.placeId === place.placeId"
+                @pick="toggleSelected"
+              />
+            </div>
+          </section>
           <div v-for="itinerary in plans" :key="itinerary.planId" class="itinerary">
             <h3>{{ itinerary.title }}</h3>
             <ol>
@@ -956,6 +982,18 @@ summary {
   align-items: flex-start;
   gap: 12px;
   padding: 10px 22px 20px;
+}
+.partly-confirmed {
+  margin: 0 22px 20px;
+  border-top: 1px dashed #b8c9d4;
+}
+.partly-confirmed h3 {
+  margin: 12px 0 0;
+  font-size: 14px;
+  color: #6b7f8c;
+}
+.partly-confirmed .result-strip {
+  padding: 10px 0 0;
 }
 .applied-range {
   margin: 8px 22px 0;

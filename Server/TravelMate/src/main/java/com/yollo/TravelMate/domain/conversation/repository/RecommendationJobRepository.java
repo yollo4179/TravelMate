@@ -2,8 +2,12 @@ package com.yollo.TravelMate.domain.conversation.repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.domain.conversation.data.RecommendationJobResponse;
@@ -52,14 +56,15 @@ public class RecommendationJobRepository {
         ).stream().findFirst();
     }
 
-    /** 말을 나눠 담은 조건을 남긴다. 다음 말이 이어지는 말일 때 쓴다. */
+    /** 말을 나눠 담은 조건과 그 전까지 보여 준 장소를 남긴다. 다음 말이 이어지는 말일 때 쓴다. */
     public void remember(
             UUID jobId,
-            LocationQuery wanted
+            LocationQuery wanted,
+            Collection<Long> shownPlaceIds
     ) {
         jdbc.update(
-                "UPDATE recommendation_jobs SET request_payload = jsonb_set(request_payload, '{wanted}', ?::jsonb) WHERE job_id = ?",
-                mapper.valueToTree(wanted).toString(),
+                "UPDATE recommendation_jobs SET request_payload = request_payload || ?::jsonb WHERE job_id = ?",
+                mapper.valueToTree(Map.of("wanted", wanted, "shownPlaceIds", shownPlaceIds)).toString(),
                 jobId
         );
     }
@@ -83,7 +88,8 @@ public class RecommendationJobRepository {
                 mapper.convertValue(payload.get("searchContext"), PlaceSearchContext.class),
                 mapper.convertValue(payload.get("selectedPlaceId"), Long.class),
                 mapper.convertValue(payload.get("kakaoPlaceId"), String.class),
-                mapper.convertValue(payload.get("wanted"), LocationQuery.class)
+                mapper.convertValue(payload.get("wanted"), LocationQuery.class),
+                mapper.convertValue(payload.get("shownPlaceIds"), new TypeReference<List<Long>>() {})
         );
     }
 

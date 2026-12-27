@@ -2,9 +2,11 @@ package com.yollo.TravelMate.domain.conversation.service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
 import org.slf4j.Logger;
@@ -18,6 +20,7 @@ import com.yollo.TravelMate.domain.conversation.data.ConversationIntent;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Citation;
+import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.PartlyConfirmed;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ResultType;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Termination;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Unconfirmed;
@@ -41,40 +44,69 @@ public class RecommendationAnswer {
     private static final int JUDGMENT_AND_EXPLANATION = 2;
     private final RecommendationJudge judge;
     private final SupportCheck supports;
+    private final PartlyConfirmedPlaces partlyConfirmed;
     private final RecommendationExplainer explainer;
     private final ConversationAnswerRenderer renderer;
     private final PlaceCoverageService coverage;
     private final ObjectMapper mapper;
 
-    /** onSelected는 설명을 기다리지 않고 먼저 보여 줄, 조건이 확인된 장소를 받는다. */
+    /**
+     * @param shownBefore 앞에서 보여 준 장소. "조건은 확인하지 못한 곳"에만 넣지 않는다
+     * @param onSelected 설명을 기다리지 않고 먼저 보여 줄, 조건이 확인된 장소를 받는다
+     */
     public ConversationResponse execute(
             ConversationRequest request,
             String query,
             RecommendationSearch.Found found,
             AppliedConditions applied,
+            List<Long> shownBefore,
             Consumer<ConversationTool.Result> onSelected
     ) {
         var result = found.prepared().result();
         if (result == null || result.type() != ResultType.PLACES) return withoutJudgment(result, LiliFixedLines.Line.SEARCH_FAILED);
         if (result.publicData().isEmpty()) return withoutJudgment(result, LiliFixedLines.Line.NO_RESULTS);
-        RecommendationSelection selection;
+        List<JudgedPlace> checked;
+        CompletableFuture<ConditionLevels.Split> levels;
         try {
-            selection = RecommendationSelection.of(supports.execute(
-                    judge.execute(request, query, applied, RecommendationEvidence.of(result, found.unusableSentences()))));
+            var judged = judge.execute(request, query, applied, RecommendationEvidence.of(result, found.unusableSentences()));
+            levels = partlyConfirmed.start(request.message(), judged);
+            checked = supports.execute(judged);
         } catch (Exception exception) {
             log.warn("추천 판정 실패: {}", FailureCause.of(exception));
             // 조건에 맞는지 모르는 장소를 추천으로 내보내지 않는다.
             return renderer.liliFallback(cards(result, List.of()), LiliTurns.termination(exception), JUDGMENT_ONLY, List.of()).toBuilder()
                     .location(found.location() == null ? null : found.location().withoutWider()).build();
         }
+        var selection = RecommendationSelection.of(checked);
         // 3곳을 다 채웠으면 넓힐 까닭이 없다. 모자라도 넓히는 것은 사용자가 고른다.
         var guide = found.location() != null && selection.isFull() ? found.location().withoutWider() : found.location();
         var selected = cards(result, selection.recommended());
         if (!selection.recommended().isEmpty()) onSelected.accept(selected);
-        return explained(request, query, found, selection, selected, RecommendationLines.execute(selection, guide)).toBuilder()
+        var answered = explained(request, query, found, selection, selected, RecommendationLines.execute(selection, guide));
+        return answered.toBuilder()
                 .location(guide)
                 .unconfirmed(unconfirmed(result, selection.unconfirmed()))
+                .partlyConfirmed(partly(result, partlyConfirmed.execute(levels, checked, selection.recommended(), hidden(request, shownBefore))))
                 .build();
+    }
+
+    private static List<Long> hidden(
+            ConversationRequest request,
+            List<Long> shownBefore
+    ) {
+        if (request.searchContext() == null) return shownBefore;
+        return Stream.concat(shownBefore.stream(), request.searchContext().excludePlaceIds().stream()).toList();
+    }
+
+    private PartlyConfirmed partly(
+            ConversationTool.Result result,
+            List<PartlyConfirmedPlaces.Shown> shown
+    ) {
+        if (shown.isEmpty()) return null;
+        return new PartlyConfirmed(
+                ConversationResponse.itemsOf(result.type(), cards(result, shown.stream().map(PartlyConfirmedPlaces.Shown::place).toList()).publicData()),
+                shown.stream().map(PartlyConfirmedPlaces.Shown::note).toList()
+        );
     }
 
     private ConversationResponse explained(

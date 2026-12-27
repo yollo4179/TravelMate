@@ -1,6 +1,7 @@
 package com.yollo.TravelMate.domain.conversation.service;
 
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,7 @@ public final class LiliTurnContract {
     public static final String JUDGMENT_NAME = "recommendation_judgment_v1";
     /** 시험한 방법과 같은 요청이 되도록 시험 때의 이름을 그대로 쓴다. */
     public static final String SUPPORT_CHECK_NAME = "second_judgment";
+    public static final String CONDITION_LEVELS_NAME = "condition_levels_v1";
     public static final String RECOMMENDATION_NAME = "recommendation_explanation_v2";
     public static final int MAX_CHOICES = 3;
     private static final int MAX_QUERY_LENGTH = 300;
@@ -33,6 +35,8 @@ public final class LiliTurnContract {
     // Longer than any 시·군·구 name; a sentence in this field is not a district and resolves to nothing.
     private static final int MAX_CITY_LENGTH = 20;
     public static final int MAX_CONDITIONS = 4;
+    /** 한 문장에서 말하는 장소 종류로 넉넉하다. */
+    private static final int MAX_PLACE_TYPES = 5;
     private static final int MAX_CONDITION_LENGTH = 40;
     private static final int MAX_CITED_SENTENCES = 3;
     private static final int MAX_SENTENCE_ID = 9999;
@@ -101,6 +105,22 @@ public final class LiliTurnContract {
         ObjectNode items = JSON.objectNode().put("type", "array");
         items.set("items", ToolSchemas.object(item));
         return ToolSchemas.object(Map.of("items", items));
+    }
+
+    /** 받은 조건의 번호와 표에 있는 장소 종류만 답할 수 있다. 조건 문구는 답에 넣지 않아 바꿀 수 없다. */
+    public static JsonNode conditionLevelsSchema(
+            int conditions,
+            Collection<String> placeTypes
+    ) {
+        var condition = new LinkedHashMap<String, JsonNode>();
+        condition.put("id", ToolSchemas.integer(1, conditions));
+        condition.put("level", enumeration(Arrays.asList(ConditionLevels.Level.values())));
+        condition.put("kind", enumeration(Arrays.asList(ConditionLevels.Kind.values())));
+        var properties = new LinkedHashMap<String, JsonNode>();
+        properties.put("conditions", array(ToolSchemas.object(condition), conditions, conditions));
+        properties.put("placeTypes", array(labels(List.copyOf(placeTypes)), 0, MAX_PLACE_TYPES));
+        properties.put("excludedPlaceTypes", array(labels(List.copyOf(placeTypes)), 0, MAX_PLACE_TYPES));
+        return ToolSchemas.object(properties);
     }
 
     public static JsonNode recommendationSchema() {

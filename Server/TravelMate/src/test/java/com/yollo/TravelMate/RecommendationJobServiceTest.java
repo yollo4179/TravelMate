@@ -15,6 +15,7 @@ import com.yollo.TravelMate.domain.plan.prompts.ContextPlanPromptFactory.Citatio
 import com.yollo.TravelMate.domain.place.data.result.SearchEvidenceChunk;
 import com.yollo.TravelMate.domain.conversation.service.RerankerSupportCheck;
 import com.yollo.TravelMate.domain.conversation.service.SupportCheck;
+import com.yollo.TravelMate.domain.conversation.service.PartlyConfirmedPlaces;
 import com.yollo.TravelMate.domain.conversation.service.SupportCheckMethod;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.ai.rerank.base.RerankClient;
@@ -141,7 +142,7 @@ class RecommendationJobServiceTest {
         previousResult = mapper.readTree("{\"message\":\"확인된 곳이 없어.\",\"unconfirmed\":{\"items\":[]}}");
         var wanted = new LocationQuery("조용한 곳", new LocationQuery.Location(LocationType.NONE, null, null),
                 new LocationQuery.Range(null, null, null, null), List.of());
-        when(jobs.findMemory(any(), eq("owner"))).thenReturn(Optional.of(new SearchMemory("조용한 곳", QUERY, null, null, null, wanted)));
+        when(jobs.findMemory(any(), eq("owner"))).thenReturn(Optional.of(new SearchMemory("조용한 곳", QUERY, null, null, null, wanted, null)));
         var stored = run(cards("서순라길"), new ConversationRequest("조용한 곳", null, List.of())
                 .withLocation(new SearchLocation(null, null, null, radius, new PreviousSearch(UUID.randomUUID(), PreviousUse.REPEAT))));
 
@@ -231,7 +232,7 @@ class RecommendationJobServiceTest {
                 mock(PlaceConversationEvidence.class), mock(ConversationSearchPipeline.class), new ConversationToolRegistry(List.of()),
                 mock(PlaceCardRepository.class), closures, mock(RepeatedQuestions.class), mapper);
         var service = new RecommendationJobService(jobs, searches,
-                new RecommendationAnswer(new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), new RecommendationExplainer(lili, check, mapper),
+                new RecommendationAnswer(new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), new PartlyConfirmedPlaces(null, null, null, mapper, false), new RecommendationExplainer(lili, check, mapper),
                         new ConversationAnswerRenderer(mapper), coverage, mapper),
                 mock(KakaoAnchorDetails.class), mapper);
         var queued = service.submit("owner", UUID.randomUUID(), request, QUERY);

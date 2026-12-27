@@ -120,10 +120,10 @@ class PlaceRepositoriesPostgresTest {
 
         var cards = new PlaceCardRepository(jdbc).findByIds(List.of(1L, 3L, 4L, 999L));
 
-        assertEquals(new PlaceCard(1, "조선의 궁이다.", new PlaceCard.VisitCondition(
+        assertEquals(new PlaceCard(1, "고궁", "조선의 궁이다.", new PlaceCard.VisitCondition(
                 PlaceCard.Type.RESERVATION_REQUIRED, "예약제", "운영자", "https://example.test"), null), cards.get(1L));
-        assertEquals(new PlaceCard(3, "조선의 궁이다.", null, null), cards.get(3L));
-        assertEquals(new PlaceCard(4, "작은 영화관이다.", null, "위치는 옛 동네다."), cards.get(4L));
+        assertEquals(new PlaceCard(3, "고궁", "조선의 궁이다.", null, null), cards.get(3L));
+        assertEquals(new PlaceCard(4, null, "작은 영화관이다.", null, "위치는 옛 동네다."), cards.get(4L));
         assertEquals(3, cards.size());
     }
 
