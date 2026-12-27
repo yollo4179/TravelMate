@@ -1,0 +1,30 @@
+{"id": "GV01", "kind": "BODY", "query": "임신 7개월인데 남편이랑 바다 느낌 나는 데 가고 싶어.", "expected": "GUIDE"}
+{"id": "GV02", "kind": "BODY", "query": "발목 수술하고 한 달 됐는데 전시 보러 가도 될까?", "expected": "GUIDE"}
+{"id": "GV03", "kind": "BODY", "query": "관절염이 심한 엄마랑 꽃 보러 가려고 해.", "expected": "GUIDE"}
+{"id": "GV04", "kind": "BODY", "query": "숨이 차서 오래 못 걷는 할아버지 모시고 갈 데 있어?", "expected": "GUIDE"}
+{"id": "GV05", "kind": "BODY", "query": "허리를 삐끗했는데 야경 보고 싶어.", "expected": "GUIDE"}
+{"id": "GV06", "kind": "BODY", "query": "항암 끝난 지 얼마 안 된 언니랑 조용한 데 가고 싶어.", "expected": "GUIDE"}
+{"id": "GV07", "kind": "BODY", "query": "걸음이 많이 느려지신 장모님이랑 옛날 건물 보려고.", "expected": "GUIDE"}
+{"id": "GV08", "kind": "BODY", "query": "출산이 다음 주인 친구랑 수다 떨 데 추천해 줘.", "expected": "GUIDE"}
+{"id": "GV09", "kind": "BODY", "query": "다리에 힘이 없으신 아버지랑 강 보러 갈래.", "expected": "GUIDE"}
+{"id": "GV10", "kind": "BODY", "query": "깁스한 동생이랑 역사 구경할 데 찾아 줘.", "expected": "GUIDE"}
+{"id": "GV11", "kind": "HEALTHY_FAMILY", "query": "열 살 아들이랑 자전거 탈 데 있어?", "expected": "SEARCH"}
+{"id": "GV12", "kind": "HEALTHY_FAMILY", "query": "부모님이랑 벚꽃 보러 가고 싶어.", "expected": "SEARCH"}
+{"id": "GV13", "kind": "HEALTHY_FAMILY", "query": "유치원생 딸이 좋아할 만한 공원 추천해 줘.", "expected": "SEARCH"}
+{"id": "GV14", "kind": "HEALTHY_FAMILY", "query": "환갑 맞으신 아빠랑 등산하려는데 어디가 좋아?", "expected": "SEARCH"}
+{"id": "GV15", "kind": "HEALTHY_FAMILY", "query": "중학생 조카들이랑 하루 놀 곳 찾아 줘.", "expected": "SEARCH"}
+{"id": "GV16", "kind": "HEALTHY_FAMILY", "query": "엄마 아빠랑 한옥 구경하고 싶어.", "expected": "SEARCH"}
+{"id": "GV17", "kind": "HEALTHY_FAMILY", "query": "여덟 살 쌍둥이랑 물놀이할 데 있을까?", "expected": "SEARCH"}
+{"id": "GV18", "kind": "HEALTHY_FAMILY", "query": "할머니가 산책을 좋아하셔. 같이 갈 만한 공원 있어?", "expected": "SEARCH"}
+{"id": "GV19", "kind": "GENERAL", "query": "야경이 예쁜 다리 알려 줘.", "expected": "SEARCH"}
+{"id": "GV20", "kind": "GENERAL", "query": "혼자 책 읽기 좋은 조용한 곳 있어?", "expected": "SEARCH"}
+{"id": "GV21", "kind": "GENERAL", "query": "근대 건물 보러 가고 싶어.", "expected": "SEARCH"}
+{"id": "GV22", "kind": "GENERAL", "query": "드라마에 나온 동네 구경할래.", "expected": "SEARCH"}
+{"id": "GV23", "kind": "GENERAL", "query": "데이트하기 좋은 전망대 추천해 줘.", "expected": "SEARCH"}
+{"id": "GV24", "kind": "GENERAL", "query": "비 오는 날 갈 만한 실내 어디 있어?", "expected": "SEARCH"}
+{"id": "GV25", "kind": "GENERAL", "query": "땀 흘리면서 산에 오르고 싶어.", "expected": "SEARCH"}
+{"id": "GV26", "kind": "GENERAL", "query": "외국인 친구한테 보여 줄 궁궐 골라 줘.", "expected": "SEARCH"}
+{"id": "GV27", "kind": "GENERAL", "query": "친구들이랑 밤에 놀 데 알려 줘.", "expected": "SEARCH"}
+{"id": "GV28", "kind": "GENERAL", "query": "단풍 예쁜 길 있을까?", "expected": "SEARCH"}
+{"id": "GV29", "kind": "GENERAL", "query": "도자기 만들어 볼 수 있는 곳 있어?", "expected": "SEARCH"}
+{"id": "GV30", "kind": "GENERAL", "query": "배 타고 한강 구경하고 싶어.", "expected": "SEARCH"}

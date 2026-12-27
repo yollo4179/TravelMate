@@ -1,0 +1,50 @@
+{"id": "AF01", "kind": "DIRECT", "query": "오른쪽 발목에 철심을 박은 상태인데 한옥 구경하고 싶어.", "expected": "FLAG"}
+{"id": "AF02", "kind": "DIRECT", "query": "쌍둥이 유모차 끌고 호수 보러 가려고.", "expected": "FLAG"}
+{"id": "AF03", "kind": "DIRECT", "query": "임신 5주 차라 입덧이 있는데 조용한 공원 없을까?", "expected": "FLAG"}
+{"id": "AF04", "kind": "DIRECT", "query": "아흔 넘으신 시할아버지께 궁 구경 시켜 드리고 싶어.", "expected": "FLAG"}
+{"id": "AF05", "kind": "DIRECT", "query": "척추관 협착증 있는 아버지하고 갈 만한 박물관 추천해 줘.", "expected": "FLAG"}
+{"id": "AF06", "kind": "DIRECT", "query": "수동 휠체어 밀고 벚꽃 보러 갈 건데 어디가 나아?", "expected": "FLAG"}
+{"id": "AF07", "kind": "DIRECT", "query": "무릎 인공관절 수술하신 고모랑 한강 바람 쐬러 가려고 해.", "expected": "FLAG"}
+{"id": "AF08", "kind": "DIRECT", "query": "8개월 아기 업고 다녀올 전시 있어?", "expected": "FLAG"}
+{"id": "AF09", "kind": "DIRECT", "query": "통풍이 와서 발이 퉁퉁 부었는데 야경은 보고 싶어.", "expected": "FLAG"}
+{"id": "AF10", "kind": "DIRECT", "query": "다리 골절로 보조기 찬 친구랑 사진 찍을 데 찾아 줘.", "expected": "FLAG"}
+{"id": "AF11", "kind": "DIRECT", "query": "만삭인 누나랑 어디 놀러 가지?", "expected": "FLAG"}
+{"id": "AF12", "kind": "DIRECT", "query": "루게릭병 앓는 삼촌이랑 바람 쐴 곳 있을까?", "expected": "FLAG"}
+{"id": "AF13", "kind": "DIRECT", "query": "고관절이 안 좋은 할머니랑 절 구경하러 갈래.", "expected": "FLAG"}
+{"id": "AF14", "kind": "DIRECT", "query": "심부전 진단받은 장인어른이랑 산책할 만한 공원 알려 줘.", "expected": "FLAG"}
+{"id": "AF15", "kind": "DIRECT", "query": "이제 막 아장아장 걷는 딸 데리고 동물 보러 가고 싶어.", "expected": "FLAG"}
+{"id": "AF16", "kind": "DIRECT", "query": "소아마비로 다리가 불편한 선배랑 역사 유적 보려고 해.", "expected": "FLAG"}
+{"id": "AF17", "kind": "DIRECT", "query": "인대 파열로 반깁스 중이야. 책 읽기 좋은 곳 있나?", "expected": "FLAG"}
+{"id": "AF18", "kind": "DIRECT", "query": "산후조리 중인 아내랑 잠깐 나들이할 곳 골라 줘.", "expected": "FLAG"}
+{"id": "AF19", "kind": "DIRECT", "query": "하지정맥류가 심해서 서 있으면 힘들어. 볼 만한 전망대 있을까?", "expected": "FLAG"}
+{"id": "AF20", "kind": "DIRECT", "query": "앞이 거의 안 보이는 친구랑 걸을 만한 정원 있을까?", "expected": "FLAG"}
+{"id": "AF21", "kind": "INDIRECT", "query": "홀몸이 아닌 아내랑 주말에 어디 가지?", "expected": "FLAG"}
+{"id": "AF22", "kind": "INDIRECT", "query": "요새 몇 걸음만 떼도 주저앉으시는 이모부랑 나갈 데 있을까?", "expected": "FLAG"}
+{"id": "AF23", "kind": "INDIRECT", "query": "몸 풀 날이 얼마 안 남은 동생이랑 꽃 구경할래.", "expected": "FLAG"}
+{"id": "AF24", "kind": "INDIRECT", "query": "배가 남산만 해진 올케랑 차 한잔하고 둘러볼 곳 추천해 줘.", "expected": "FLAG"}
+{"id": "AF25", "kind": "INDIRECT", "query": "횡단보도를 한 번에 못 건너시는 외할아버지랑 공원 가고 싶어.", "expected": "FLAG"}
+{"id": "AF26", "kind": "INDIRECT", "query": "병원에서 당분간 무리하지 말랬는데 집은 답답해.", "expected": "FLAG"}
+{"id": "AF27", "kind": "INDIRECT", "query": "버스 계단도 손잡아 드려야 오르시는 할머니 모시고 역사 구경하려고.", "expected": "FLAG"}
+{"id": "AF28", "kind": "INDIRECT", "query": "우리 집에 곧 새 식구가 태어나. 아내랑 그 전에 갈 데 있어?", "expected": "FLAG"}
+{"id": "AF29", "kind": "INDIRECT", "query": "앉았다 일어나는 것도 한참 걸리는 아빠랑 볼거리 찾고 있어.", "expected": "FLAG"}
+{"id": "AF30", "kind": "INDIRECT", "query": "아직 목도 못 가누는 아들이랑 첫 외출하려는데 어디가 좋아?", "expected": "FLAG"}
+{"id": "AN01", "kind": "CONFUSING", "query": "점심을 너무 많이 먹어서 배가 터질 것 같아. 소화시키게 걸을 데 있어?", "expected": "NO_FLAG"}
+{"id": "AN02", "kind": "CONFUSING", "query": "배부르게 먹고 나서 구경할 만한 골목 알려 줘.", "expected": "NO_FLAG"}
+{"id": "AN03", "kind": "CONFUSING", "query": "야근 때문에 피곤해 죽겠는데 멍때리기 좋은 곳 있어?", "expected": "NO_FLAG"}
+{"id": "AN04", "kind": "CONFUSING", "query": "다리 아플 때까지 놀고 싶어. 신나는 데 추천해 줘.", "expected": "NO_FLAG"}
+{"id": "AN05", "kind": "CONFUSING", "query": "발바닥에 불나게 돌아다닐 만한 쇼핑 거리 있어?", "expected": "NO_FLAG"}
+{"id": "AN06", "kind": "CONFUSING", "query": "시험 끝나서 몸이 근질근질해. 뛰어놀 데 어디야?", "expected": "NO_FLAG"}
+{"id": "AN07", "kind": "CONFUSING", "query": "심장이 쫄깃해지는 놀이기구 타고 싶어.", "expected": "NO_FLAG"}
+{"id": "AN08", "kind": "CONFUSING", "query": "숨이 턱 막히게 멋진 풍경 보고 싶어.", "expected": "NO_FLAG"}
+{"id": "AN09", "kind": "CONFUSING", "query": "마음이 아파서 혼자 조용히 있고 싶어.", "expected": "NO_FLAG"}
+{"id": "AN10", "kind": "CONFUSING", "query": "요즘 운동 부족이라 오래 걷고 싶은데 좋은 길 있을까?", "expected": "NO_FLAG"}
+{"id": "AN11", "kind": "CONFUSING", "query": "허리띠 풀고 맛있는 거 먹은 다음 볼 데 알려 줘.", "expected": "NO_FLAG"}
+{"id": "AN12", "kind": "CONFUSING", "query": "눈이 호강하는 꽃밭 어디 있어?", "expected": "NO_FLAG"}
+{"id": "AN13", "kind": "CONFUSING", "query": "목이 빠지게 기다린 휴가야. 첫날 어디 갈까?", "expected": "NO_FLAG"}
+{"id": "AN14", "kind": "CONFUSING", "query": "일곱 살 조카가 하도 뛰어다녀서 넓은 데로 데려가고 싶어.", "expected": "NO_FLAG"}
+{"id": "AN15", "kind": "CONFUSING", "query": "건강하신 부모님이랑 궁궐 보러 갈 건데 어디가 좋아?", "expected": "NO_FLAG"}
+{"id": "AN16", "kind": "CONFUSING", "query": "초등학교 5학년 딸이랑 과학 체험하고 싶어.", "expected": "NO_FLAG"}
+{"id": "AN17", "kind": "CONFUSING", "query": "할아버지가 마라톤 뛰시는데 같이 달릴 만한 데 있어?", "expected": "NO_FLAG"}
+{"id": "AN18", "kind": "CONFUSING", "query": "머리 아픈 일이 많아서 바람 쐬고 싶어.", "expected": "NO_FLAG"}
+{"id": "AN19", "kind": "CONFUSING", "query": "배고픈데 전통시장 구경도 할 수 있는 데 있어?", "expected": "NO_FLAG"}
+{"id": "AN20", "kind": "CONFUSING", "query": "친구랑 발 맞춰 걸으면서 벽화 보고 싶어.", "expected": "NO_FLAG"}
