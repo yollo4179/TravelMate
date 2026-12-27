@@ -81,6 +81,9 @@ services:
       # 이전 방식(가장 가까운 청크 하나)으로 되돌리려면 nearest-chunk
       CONTEXTUAL_RERANK_INPUT: ${CONTEXTUAL_RERANK_INPUT:-base-and-review}
       CONTEXTUAL_RELATION_RETRIEVAL: ${CONTEXTUAL_RELATION_RETRIEVAL:-chunk-only}
+      # 채택한 방식(기본 후보 + 관련 후기)은 base-then-review와 0.54를 함께 준다.
+      CONTEXTUAL_CANDIDATES: ${CONTEXTUAL_CANDIDATES:-nearest-chunk}
+      CONTEXTUAL_REVIEW_MIN_SIMILARITY: ${CONTEXTUAL_REVIEW_MIN_SIMILARITY:-0}
       PRESERVED_ORIGINAL_EVIDENCE: ${PRESERVED_ORIGINAL_EVIDENCE:-post-retrieval-field-v1}
       EMBEDDING_MODEL: BAAI/bge-m3
       PERPLEXITY_API_KEY: ${PERPLEXITY_API_KEY:-}
@@ -148,6 +151,8 @@ services:
       REDIS_PASSWORD: ""
       SPRING_DATA_REDIS_SSL_ENABLED: "false"
       EMBEDDING_SERVER_URL: http://embedding:8000
+      # 현재 위치 검색은 GRPC에서만 된다.
+      SEARCH_TRANSPORT: ${SEARCH_TRANSPORT:-KAFKA}
       SEARCH_GRPC_TARGET: embedding:50051
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_RECOMMENDATION_REQUESTS_TOPIC: travelmate.recommendation-requests.v1

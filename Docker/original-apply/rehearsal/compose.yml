@@ -1,0 +1,46 @@
+# 원본과 닿지 않게 떼어 낸 연습용 덮어쓰기. 실제 배포에는 쓰지 않는다.
+# 컨테이너 이름, 포트, 볼륨, 네트워크가 모두 달라 원본 DB, Redis, Kafka에 갈 길이 없다. 모델 서버만 중계 하나로 부른다.
+services:
+  postgres:
+    container_name: tmr-postgres
+    ports: !override []
+    restart: "no"
+  searchdb:
+    container_name: tmr-searchdb
+    restart: "no"
+    ports: !override
+      - "127.0.0.1:15440:5432"
+  redis:
+    container_name: tmr-redis
+    ports: !override []
+    restart: "no"
+  kafka:
+    container_name: tmr-kafka
+    ports: !override []
+    restart: "no"
+  model-relay:
+    image: alpine/socat:latest
+    container_name: tmr-model-relay
+    command: ["TCP-LISTEN:8000,fork,reuseaddr", "TCP:travelmate-embedding:8000"]
+    networks: [default, running-models]
+  embedding:
+    image: travelmate-embedding:${REHEARSAL_TAG:-rehearsal}
+    container_name: tmr-embedding
+    restart: "no"
+    ports: !override []
+  server:
+    image: travelmate-server:${REHEARSAL_TAG:-rehearsal}
+    container_name: tmr-server
+    restart: "no"
+    ports: !override
+      - "127.0.0.1:18081:8080"
+
+networks:
+  running-models:
+    external: true
+    name: docker_default
+
+volumes:
+  stack_models:
+    external: true
+    name: docker_stack_models

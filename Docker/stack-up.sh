@@ -110,7 +110,10 @@ db_ready=false
 for attempt in {1..30}; do
   if "${compose[@]}" exec -T postgres pg_isready -U ssafy -d travel_db >/dev/null 2>&1; then
     "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U ssafy -d travel_db -c 'ALTER TABLE users ADD COLUMN IF NOT EXISTS provider_id VARCHAR(255);'
-    "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U ssafy -d travel_db -f /docker-entrypoint-initdb.d/03-place-recommendation-messaging.sql
+    # 이미 적용한 DB에 다시 실행하면 뒤에 고친 변경 알림 함수가 옛것으로 돌아가고, 추천에서 뺀 장소까지 알림이 새로 쌓여 검색에 되살아난다.
+    if [ -z "$("${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U ssafy -d travel_db -Atc "SELECT to_regclass('place_change_outbox')")" ]; then
+      "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U ssafy -d travel_db -f /docker-entrypoint-initdb.d/03-place-recommendation-messaging.sql
+    fi
     "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U ssafy -d travel_db -f /docker-entrypoint-initdb.d/06-planning-job-failure-dialogue.sql
     db_ready=true
     break

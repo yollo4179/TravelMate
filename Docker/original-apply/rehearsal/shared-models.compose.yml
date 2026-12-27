@@ -1,0 +1,17 @@
+# GPU 메모리가 모자라 모델을 한 벌 더 올릴 수 없을 때, 떠 있는 모델 서버를 부르게 한다. 나머지는 배포 이미지 그대로다.
+services:
+  embedding:
+    entrypoint: ["python", "/rehearsal/search_server.py"]
+    environment:
+      MODEL_SERVER_URL: http://model-relay:8000
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - ${REPO_DIR}/Docker/original-apply/rehearsal/search_server.py:/rehearsal/search_server.py:ro
+      - ${REPO_DIR}/Evaluation/tracks/search/review_comparison/model_server.py:/rehearsal/model_server.py:ro
+      - stack_models:/models:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 50051), 3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
