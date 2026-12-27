@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from Evaluation.tracks.search.fixed_search.replay_proxy import Output, answer_of, respond, responders, stream_of
+from Evaluation.tracks.search.fixed_search.replay_proxy import Output, answer_of, completed_response, respond, responders, stream_of
 
 QUERIES = Path(__file__).parents[3] / "datasets" / "experience-fixed-search-v1.0.0" / "queries.jsonl"
 FIRST = json.loads(QUERIES.read_text(encoding="utf-8").splitlines()[0])
@@ -41,6 +41,11 @@ def test_judgment_is_limited_to_frozen_conditions_and_reused_only_for_the_same_i
 def test_support_check_is_really_sent(tmp_path: Path) -> None:
     sent = body(Output.SUPPORT_CHECK)
     assert answer_of(respond(responders(QUERIES, tmp_path / "a"), sent, lambda changed: stream_of({"items": [], "sent": changed == sent}))) == {"items": [], "sent": True}
+
+
+def test_an_answer_that_was_not_streamed_is_read_too() -> None:
+    response = completed_response(stream_of({"title": "초안"}))
+    assert completed_response(json.dumps(response)) == response
 
 
 def test_section_answers_are_reused_only_for_the_same_input(tmp_path: Path) -> None:

@@ -96,6 +96,9 @@ def stream_of(answer: dict[str, Any]) -> str:
 
 
 def completed_response(stream: str) -> dict[str, Any]:
+    # 일정 초안은 스트리밍하지 않아 답 하나가 그대로 온다.
+    if stream.lstrip().startswith("{"):
+        return json.loads(stream)
     events = (json.loads(line[5:]) for line in stream.splitlines() if line.startswith("data:") and line[5:].strip() != "[DONE]")
     return next(event["response"] for event in events if event.get("type") == "response.completed")
 
@@ -254,7 +257,7 @@ def handler(registry: list[Responder], ledger: Ledger, inputs_path: Path) -> typ
             except LimitReached:
                 return self._reply(402, "application/json", "{}")
             append(inputs_path, {"path": self.path, "body": body})
-            self._reply(200, "text/event-stream", stream)
+            self._reply(200, "text/event-stream" if body.get("stream") else "application/json", stream)
 
         def _send(self, body: bytes) -> str:
             headers = {name: self.headers[name] for name in ("Authorization", "Content-Type") if self.headers.get(name)}

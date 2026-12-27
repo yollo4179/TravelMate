@@ -9,7 +9,7 @@ data=${APPLY_DATA_DIR:?export-data.sh가 만든 폴더를 주세요}
 native() { if command -v cygpath > /dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
 REPO_DIR=$(native "$repo_dir"); STACK_STATE_DIR=$(native "$work/state"); export REPO_DIR STACK_STATE_DIR
 export FASTAPI_DB_PASSWORD=rehearsal-only JWT_SECRET=${JWT_SECRET-rehearsal-only-secret-rehearsal-only-secret}
-code=$(native "$work/new/Docker")
+code=$(native "$work/${REHEARSAL_CODE:-new}/Docker")
 : > "$work/empty.env"
 compose=(docker compose -p tmrehearsal --env-file "$(native "$work/empty.env")"
   -f "$code/docker-compose.yml" -f "$code/docker-compose.stack.yml" -f "$code/docker-compose.kafka.yml"

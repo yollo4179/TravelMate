@@ -6,7 +6,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 openai() { python -X utf8 -c "import json,sys; print(json.load(open(sys.argv[1], encoding='utf-8'))['EVAL_OPENAI_' + sys.argv[2]], end='')" "$REPO_DIR/.env.evaluation.json" "$1"; }
 kakao() { grep -E "^$1=" "$repo_dir/Server/TravelMate/.env" | head -1 | cut -d= -f2- | tr -d '\r"'; }
-export OPENAI_API_KEY="$(openai API_KEY)" OPENAI_MODEL="$(openai MODEL)" OPENAI_CONTEXT_TOKENS="$(openai CONTEXT_TOKENS)"
+export OPENAI_API_KEY="$(openai API_KEY)" OPENAI_MODEL="$(openai MODEL)" OPENAI_CONTEXT_TOKENS="${OPENAI_CONTEXT_TOKENS:-$(openai CONTEXT_TOKENS)}"
 export OPENAI_MODEL_OUTPUT_LIMIT="$(openai MODEL_OUTPUT_LIMIT)" OPENAI_LIMITS_MODEL="$(openai LIMITS_MODEL)" OPENAI_LIMITS_SOURCE="$(openai LIMITS_SOURCE)"
 export OPENAI_BASE_URL=${OPENAI_BASE_URL:-http://host.docker.internal:18080/v1} LLM_DAILY_COST_LIMIT_USD=0.5
 export KAKAO_REST_API_KEY="$(kakao KAKAO_REST_API_KEY)" KAKAO_CLIENT_SECRET="$(kakao KAKAO_CLIENT_SECRET)"
