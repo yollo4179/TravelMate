@@ -114,6 +114,13 @@ class SupportCheckTest {
     }
 
     @Test
+    void theSettingTurnsTheCheckOffAndTheFirstJudgmentStands() {
+        assertThat(confirmed(SupportCheckMethod.NONE)).containsExactly(3L, 2L, 1L);
+        verify(reranker, never()).rerank(anyString(), anyList(), any());
+        assertThat(recorded("used")).isEqualTo("NONE");
+    }
+
+    @Test
     void aNumberLeftOutOrAnsweredTwiceDoesNotPass() {
         answers(items(item(1, "맞음"), item(1, "맞음"), item(3, "맞음")));
         assertThat(confirmed(SupportCheckMethod.SECOND_JUDGMENT)).containsExactly(3L);
@@ -145,6 +152,7 @@ class SupportCheckTest {
                 .withBean(LiliTurns.class, () -> new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper))
                 .withBean(RerankerSupportCheck.class)
                 .withBean(SecondJudgmentSupportCheck.class)
+                .withBean(NoSupportCheck.class)
                 .withBean(SupportCheck.class)
                 .run(context -> {
                     try (var scope = ObservationContext.open(ObservationContext.Context.builder()
