@@ -49,3 +49,12 @@ def test_changed_condition_and_unknown_output_fail(tmp_path: Path) -> None:
         respond(registry, body(Output.JUDGMENT), lambda changed: stream_of({"conditions": ["다른 조건"], "places": []}))
     with pytest.raises(ValueError):
         respond(registry, body("draft_plan_v1"), no_call)
+
+
+def test_a_new_question_is_really_asked_once_and_then_replayed(tmp_path: Path) -> None:
+    queries = tmp_path / "queries.jsonl"
+    queries.write_text(json.dumps({"query": FIRST["query"]}), encoding="utf-8")
+    for output in (Output.ROUTER, Output.JUDGMENT):
+        asked = body(output)
+        assert answer_of(respond(responders(queries, tmp_path / "a"), asked, lambda changed: stream_of({"conditions": ["새 조건"]}))) == {"conditions": ["새 조건"]}
+        assert answer_of(respond(responders(queries, tmp_path / "a"), asked, no_call)) == {"conditions": ["새 조건"]}

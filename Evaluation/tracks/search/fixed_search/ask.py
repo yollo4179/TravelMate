@@ -37,7 +37,7 @@ def finished(job_id: str, token: str) -> dict[str, Any]:
 
 
 def ask(question: dict[str, Any], token: str) -> dict[str, Any]:
-    region = question["router"]["requested_region"]
+    region = question["region"] if "region" in question else question["router"]["requested_region"]
     turn = call("v1/conversation/turns", {"message": question["query"], "history": [], "searchContext": {"region": region}}, token)
     if turn["type"] != JOB:
         raise ValueError(f"추천 검색으로 가지 않았습니다: {question['id']}")

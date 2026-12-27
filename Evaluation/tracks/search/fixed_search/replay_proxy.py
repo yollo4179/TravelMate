@@ -35,6 +35,7 @@ class Output(StrEnum):
     LOCATION = "location_query_v1"
     JUDGMENT = "recommendation_judgment_v1"
     SUPPORT_CHECK = "second_judgment"
+    CONDITION_LEVELS = "condition_levels_v1"
     EXPLANATION = "recommendation_explanation_v2"
 
 
@@ -115,6 +116,39 @@ class FixedAnswer:
         return stream_of(self.answer(user_input(body)))
 
 
+class SavedAnswers:
+    """실제 답을 파일에 남기고, 같은 열쇠로 다시 물으면 부르지 않고 그 답을 쓴다."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        self.answers: dict[str, str] = {row["key"]: row["stream"] for row in map(json.loads, lines)}
+
+    def get(self, key: str, message: str, ask: Callable[[], str]) -> str:
+        if key not in self.answers:
+            stream = ask()
+            self.answers[key] = stream
+            append(self.path, {"key": key, "message": message, "stream": stream})
+        return self.answers[key]
+
+
+class Router:
+    """고정한 답이 없는 새 질문은 실제로 한 번 묻고, 다음 실행부터 그 답을 쓴다."""
+
+    def __init__(self, routers: dict[str, dict[str, Any]], saved: SavedAnswers) -> None:
+        self.routers = routers
+        self.saved = saved
+
+    def is_applicable(self, output: str) -> bool:
+        return output == Output.ROUTER
+
+    def execute(self, body: dict[str, Any], send: Send) -> str:
+        message = user_input(body)["message"]
+        if message in self.routers:
+            return stream_of(self.routers[message])
+        return self.saved.get(f"{Output.ROUTER}:{message}", message, lambda: send(body))
+
+
 class RealAnswer:
     """실제 LLM에 그대로 보낸다."""
 
@@ -131,42 +165,43 @@ class RealAnswer:
 class FixedConditionJudgment:
     """조건 문구는 LLM이 판정하면서 스스로 쓴다. 프롬프트를 건드리지 않고 답의 형식에서 고정한 문구만 고르게 한다."""
 
-    def __init__(self, conditions: dict[str, list[str]], answers_path: Path) -> None:
+    def __init__(self, conditions: dict[str, list[str]], saved: SavedAnswers) -> None:
         self.conditions = conditions
-        self.answers_path = answers_path
-        lines = answers_path.read_text(encoding="utf-8").splitlines() if answers_path.exists() else []
-        self.answers: dict[str, str] = {row["key"]: row["stream"] for row in map(json.loads, lines)}
+        self.saved = saved
 
     def is_applicable(self, output: str) -> bool:
         return output == Output.JUDGMENT
 
     def execute(self, body: dict[str, Any], send: Send) -> str:
-        fixed = self.conditions[user_input(body)["message"]]
-        body["text"]["format"]["schema"]["properties"]["conditions"] = {
-            "type": "array",
-            "minItems": len(fixed),
-            "maxItems": len(fixed),
-            "items": {"type": "string", "enum": fixed},
-        }
+        message = user_input(body)["message"]
+        fixed = self.conditions.get(message)
+        if fixed:
+            body["text"]["format"]["schema"]["properties"]["conditions"] = {
+                "type": "array",
+                "minItems": len(fixed),
+                "maxItems": len(fixed),
+                "items": {"type": "string", "enum": fixed},
+            }
         key = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-        if key in self.answers:
-            return self.answers[key]
-        stream = send(body)
-        if sorted(answer_of(stream)["conditions"]) != sorted(fixed):
-            raise ValueError("고정한 조건과 다른 판정 답")
-        self.answers[key] = stream
-        append(self.answers_path, {"key": key, "message": user_input(body)["message"], "stream": stream})
-        return stream
+
+        def ask() -> str:
+            stream = send(body)
+            if fixed and sorted(answer_of(stream)["conditions"]) != sorted(fixed):
+                raise ValueError("고정한 조건과 다른 판정 답")
+            return stream
+
+        return self.saved.get(key, message, ask)
 
 
 def responders(queries_path: Path, answers_path: Path) -> list[Responder]:
     queries = {row["query"]: row for row in map(json.loads, queries_path.read_text(encoding="utf-8").splitlines())}
+    saved = SavedAnswers(answers_path)
     return [
-        FixedAnswer(Output.ROUTER, lambda user: queries[user["message"]]["router"]),
+        Router({query: row["router"] for query, row in queries.items() if "router" in row}, saved),
         FixedAnswer(Output.LOCATION, lambda user: NO_LOCATION),
         FixedAnswer(Output.EXPLANATION, lambda user: NO_EXPLANATION),
-        FixedConditionJudgment({query: row["conditions"] for query, row in queries.items()}, answers_path),
-        RealAnswer(frozenset({Output.SUPPORT_CHECK})),
+        FixedConditionJudgment({query: row["conditions"] for query, row in queries.items() if "conditions" in row}, saved),
+        RealAnswer(frozenset({Output.SUPPORT_CHECK, Output.CONDITION_LEVELS})),
     ]
 
 
