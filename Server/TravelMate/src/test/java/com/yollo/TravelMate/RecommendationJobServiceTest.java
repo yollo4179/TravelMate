@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousUse;
 import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousSearch;
 import com.yollo.TravelMate.domain.conversation.data.SearchLocation;
+import com.yollo.TravelMate.domain.conversation.data.BodyHandling;
 import com.yollo.TravelMate.domain.conversation.data.RemainingWish;
 import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
 import com.yollo.TravelMate.domain.plan.prompts.ContextPlanPromptFactory.CitationSource;
@@ -71,6 +72,8 @@ class RecommendationJobServiceTest {
     private final LlmClient llm = mock(LlmClient.class);
     private JsonNode previousResult;
     private boolean checksBodyCondition;
+    private boolean guidesBody;
+    private String mobility;
     private String bodyCondition;
     private String verdict = "MET";
     private final AtomicReference<String> searched = new AtomicReference<>();
@@ -164,7 +167,7 @@ class RecommendationJobServiceTest {
         assertEquals(narrowed, says(stored, LiliFixedLines.Line.WALKABLE_CHECK_AGAIN));
         assertTrue(stored.path("accessGuide").isNull() || stored.path("accessGuide").isMissingNode());
         assertEquals(!narrowed, judgedMessages().stream().anyMatch(message -> message.content().contains("임신한 아내")));
-        verify(jobs).remember(any(), any(), any(), eq(narrowed ? new RemainingWish("궁 알려줘", "서울 궁") : null));
+        verify(jobs).remember(any(), any(), any(), eq(narrowed ? new RemainingWish("궁 알려줘", "서울 궁") : null), eq(narrowed ? BodyHandling.NARROWED : BodyHandling.NONE));
     }
 
     /** 앞에서 좁혀 찾았으면 다른 사람과 간다고 하기 전까지, 확인하지 못했을 때도 좁혀 찾는다. 좁히지 않았으면 되풀이해도 좁히지 않는다. */
@@ -189,12 +192,13 @@ class RecommendationJobServiceTest {
         bodyCondition = company == null ? "답이 아님"
                 : "{\"company\":\"%s\",\"body_condition\":null,\"hard_to_move\":\"NO\",\"rest_message\":null,\"rest_query\":null}".formatted(company);
         when(jobs.findMemory(any(), eq("owner"))).thenReturn(Optional.of(
-                new SearchMemory("궁 알려줘", QUERY, null, null, null, wanted("궁"), null, narrowedBefore ? new RemainingWish("궁 알려줘", QUERY) : null)));
+                new SearchMemory("궁 알려줘", QUERY, null, null, null, wanted("궁"), null, narrowedBefore ? new RemainingWish("궁 알려줘", QUERY) : null,
+                        narrowedBefore ? BodyHandling.NARROWED : BodyHandling.NONE)));
         var stored = run(cards("서순라길"), new ConversationRequest("궁 알려줘", null, List.of())
                 .withLocation(new SearchLocation(null, null, null, null, new PreviousSearch(UUID.randomUUID(), use))));
 
         assertEquals(narrowed, says(stored, LiliFixedLines.Line.WALKABLE_CHECK_AGAIN));
-        verify(jobs).remember(any(), any(), any(), eq(narrowed ? new RemainingWish("궁 알려줘", QUERY) : null));
+        verify(jobs).remember(any(), any(), any(), eq(narrowed ? new RemainingWish("궁 알려줘", QUERY) : null), eq(narrowed ? BodyHandling.NARROWED : BodyHandling.NONE));
     }
 
     /** 답을 못 받으면 한 번만 더 묻는다. */
@@ -218,6 +222,58 @@ class RecommendationJobServiceTest {
         assertFalse(stored.path("unconfirmed").isObject() || stored.path("partlyConfirmed").isObject());
         assertTrue(says(stored, LiliFixedLines.Line.NO_WALKABLE_PLACE));
         assertEquals("https://access.visitkorea.or.kr", stored.path("accessGuide").path("url").asText());
+    }
+
+    /** 휠체어와 유모차가 아닌 몸 상태를 말한 질문만 찾지 않고 안내한다. 확인하지 못했으면 몸 상태를 말하지 않은 질문처럼 찾는다. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "{\"mobility\":\"NONE\",\"rest_message\":null,\"rest_query\":null} | false",
+            "{\"mobility\":\"WHEELCHAIR_OR_STROLLER\",\"rest_message\":null,\"rest_query\":null} | false",
+            "{\"mobility\":\"OTHER\",\"rest_message\":\"궁 보러 가고 싶어\",\"rest_query\":\"서울 궁\"} | true",
+            "답이 아님 | false"
+    })
+    void onlyABodyConditionQuestionIsGuidedInsteadOfSearched(
+            String answer,
+            boolean guided
+    ) throws Exception {
+        guidesBody = true;
+        mobility = answer;
+        var stored = run(cards("서순라길"));
+
+        assertEquals(guided ? null : QUERY, searched.get());
+        assertEquals(guided, stored.path("accessGuide").path("canIgnoreBodyCondition").asBoolean());
+        assertEquals(guided ? 0 : 1, stored.path("items").size());
+        assertFalse(says(stored, LiliFixedLines.Line.BODY_CONDITION_IGNORED));
+        verify(jobs).remember(any(), any(), any(), eq(guided ? new RemainingWish("궁 보러 가고 싶어", "서울 궁") : null), eq(guided ? BodyHandling.GUIDED : BodyHandling.NONE));
+    }
+
+    /** 단추를 누른 뒤에는 다시 안내하지 않고, 앞 대화의 몸 상태도 LLM에 넘기지 않는다. 새로 말한 몸 상태만 다시 안내한다. */
+    @ParameterizedTest
+    @CsvSource({
+            "WITHOUT_BODY_CONDITION, GUIDED,  OTHER, IGNORED",
+            "REPEAT,                 IGNORED, OTHER, IGNORED",
+            "REPEAT,                 GUIDED,  OTHER, GUIDED",
+            "CONTEXT,                IGNORED, NONE,  IGNORED",
+            "CONTEXT,                IGNORED, OTHER, GUIDED"
+    })
+    void afterDroppingTheBodyConditionTheSearchGoesOn(
+            PreviousUse use,
+            BodyHandling before,
+            String need,
+            BodyHandling after
+    ) throws Exception {
+        guidesBody = true;
+        mobility = "{\"mobility\":\"" + need + "\",\"rest_message\":\"궁 알려줘\",\"rest_query\":\"서울 궁\"}";
+        when(jobs.findMemory(any(), eq("owner"))).thenReturn(Optional.of(
+                new SearchMemory("궁 알려줘", QUERY, null, null, null, wanted("궁"), null, new RemainingWish("궁 알려줘", QUERY), before)));
+        var history = List.of(new ConversationRequest.HistoryMessage(ConversationRequest.HistoryRole.USER, "임신한 아내랑 갈 궁 알려줘"));
+        var stored = run(cards("서순라길"), new ConversationRequest("궁 알려줘", null, history)
+                .withLocation(new SearchLocation(null, null, null, null, new PreviousSearch(UUID.randomUUID(), use))));
+
+        verify(jobs).remember(any(), any(), any(), any(), eq(after));
+        assertEquals(after == BodyHandling.GUIDED, stored.path("accessGuide").isObject());
+        assertEquals(after == BodyHandling.IGNORED, says(stored, LiliFixedLines.Line.BODY_CONDITION_IGNORED));
+        if (after == BodyHandling.IGNORED) assertTrue(judgedMessages().stream().noneMatch(message -> message.content().contains("임신한 아내")));
     }
 
     /** 확인된 곳이 없던 검색을 그대로 다시 물으면 앞 답을 쓰고, 바뀐 것이 있으면 다시 찾는다. */
@@ -307,6 +363,7 @@ class RecommendationJobServiceTest {
                 .content(switch (call.<StructuredOutput>getArgument(2).name()) {
                     case LiliTurnContract.JUDGMENT_NAME -> judged.toString();
                     case LiliTurnContract.BODY_CONDITION_NAME -> bodyCondition;
+                    case LiliTurnContract.BODY_GUIDE_NAME -> mobility;
                     default -> EXPLANATION;
                 }).build());
         var evidence = new ConversationEvidencePreparation(List.of(new ConversationEvidenceStrategy() {
@@ -344,7 +401,8 @@ class RecommendationJobServiceTest {
         var searches = new RecommendationSearch(parser, mock(LocationSearchService.class), evidence,
                 mock(PlaceConversationEvidence.class), mock(ConversationSearchPipeline.class), new ConversationToolRegistry(List.of()),
                 mock(PlaceCardRepository.class), closures, walkable, mock(RepeatedQuestions.class), mapper);
-        var service = new RecommendationJobService(jobs, searches, new BodyCondition(lili, mapper, checksBodyCondition, java.time.Duration.ofSeconds(5)),
+        var calls = new RetriedCalls(java.time.Duration.ofSeconds(5));
+        var service = new RecommendationJobService(jobs, searches, new BodyCondition(lili, mapper, calls, checksBodyCondition), new BodyGuide(lili, mapper, calls, guidesBody),
                 new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), new PartlyConfirmedPlaces(null, null, null, null, null, mapper, false, false, java.time.Duration.ZERO), new RecommendationExplainer(lili, check, mapper),
                         new ConversationAnswerRenderer(mapper), coverage, mapper),
                 mock(KakaoAnchorDetails.class), mapper);

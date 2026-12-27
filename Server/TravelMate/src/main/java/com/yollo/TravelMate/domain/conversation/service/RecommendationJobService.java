@@ -11,10 +11,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
+import com.yollo.TravelMate.domain.conversation.data.BodyHandling;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ResultType;
@@ -47,6 +49,7 @@ public class RecommendationJobService {
     private final RecommendationJobRepository jobs;
     private final RecommendationSearch searches;
     private final BodyCondition bodyCondition;
+    private final BodyGuide bodyGuide;
     private final RecommendationAnswer answers;
     private final KakaoAnchorDetails kakaoDetails;
     private final ObjectMapper mapper;
@@ -115,24 +118,38 @@ public class RecommendationJobService {
             jobs.update(jobId, JobStatus.RUNNING, null, null);
             long started = System.nanoTime();
             var previous = previous(userUid, asked);
-            boolean narrowedBefore = previous != null && previous.rest() != null;
+            var handledBefore = previous == null ? BodyHandling.NONE : previous.bodyHandling();
+            boolean narrowedBefore = handledBefore == BodyHandling.NARROWED;
             // 같은 질문을 되풀이하면 새로 말한 것이 없으므로 앞 추천과 똑같이 찾는다.
-            boolean repeats = previous != null && asked.location().previous().use() == PreviousUse.REPEAT;
+            boolean repeats = previous != null && asked.location().previous().use().saysNothingNew();
             var sameWish = new BodyCondition.Checked(narrowedBefore ? new RemainingWish(asked.message(), routedQuery) : null);
             var checking = repeats
                     ? CompletableFuture.completedFuture(sameWish)
                     : bodyCondition.start(asked, routedQuery, narrowedBefore);
+            // 안내에서 몸 상태를 빼기로 했으면 새로 말하기 전까지 다시 묻지 않는다. 다시 물으면 안내로 되돌아가 맴돈다.
+            boolean ignoresBody = handledBefore == BodyHandling.IGNORED
+                    || handledBefore == BodyHandling.GUIDED && asked.location().previous().use() == PreviousUse.WITHOUT_BODY_CONDITION;
+            var guiding = ignoresBody && repeats
+                    ? CompletableFuture.completedFuture(Optional.<RemainingWish>empty())
+                    : bodyGuide.start(asked, routedQuery);
             var understood = searches.understand(userUid, asked, routedQuery, previous);
             long understoodAt = System.nanoTime();
             // 확인하지 못하면 앞 추천처럼 찾아, 좁혀 찾던 대화에 근거 없는 곳이 섞이지 않게 한다.
             var rest = Optional.ofNullable(checked(jobId, checking, sameWish).rest());
+            var guided = checked(jobId, guiding, Optional.<RemainingWish>empty());
             double bodyConditionWaitMs = elapsed(understoodAt);
             // 다닐 수 있는지는 코드가 확인하므로 몸 상태는 앞 대화에 남은 것까지 판정에 넘기지 않는다.
-            var request = rest.map(wish -> asked.withoutHistory().withMessage(wish.message())).orElse(asked);
+            var request = rest.map(wish -> asked.withoutHistory().withMessage(wish.message())).orElse(ignoresBody ? asked.withoutHistory() : asked);
             String query = rest.map(RemainingWish::query).orElse(routedQuery);
             var wanted = rest.map(wish -> RecommendationSearch.wanting(understood, wish.query())).orElse(understood);
             var shownBefore = shownBefore(asked, previous);
-            jobs.remember(jobId, wanted, shownBefore, rest.orElse(null));
+            if (guided.isPresent()) {
+                jobs.remember(jobId, RecommendationSearch.wanting(understood, guided.get().query()), shownBefore, guided.get(), BodyHandling.GUIDED);
+                jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answers.bodyGuide()), null);
+                return;
+            }
+            var handling = rest.isPresent() ? BodyHandling.NARROWED : ignoresBody ? BodyHandling.IGNORED : BodyHandling.NONE;
+            jobs.remember(jobId, wanted, shownBefore, rest.orElse(null), handling);
             var sameAnswer = sameAnswer(userUid, request, previous);
             if (sameAnswer.isPresent()) {
                 jobs.update(jobId, JobStatus.SUCCEEDED, sameAnswer.get().toString(), null);
@@ -156,7 +173,7 @@ public class RecommendationJobService {
                 event.set("publicData", prepared.result().publicData());
             }
             ObservationContext.record(ObservationContext.Event.EVIDENCE_PREPARATION, event);
-            jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answer(jobId, request, query, found, shownBefore)), null);
+            jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answer(jobId, request, query, found, ignoresBody, shownBefore)), null);
         } catch (Exception exception) {
             log.warn("추천 실패: jobId={}, 원인={}", jobId, FailureCause.of(exception));
             jobs.update(jobId, JobStatus.FAILED, null, ConversationAnswerRenderer.stoppedLine(LiliTurns.termination(exception))
@@ -165,10 +182,10 @@ public class RecommendationJobService {
         }
     }
 
-    private static BodyCondition.Checked checked(
+    private static <T> T checked(
             UUID jobId,
-            CompletableFuture<BodyCondition.Checked> checking,
-            BodyCondition.Checked fallback
+            CompletableFuture<T> checking,
+            T fallback
     ) {
         try {
             return checking.join();
@@ -222,18 +239,27 @@ public class RecommendationJobService {
             ConversationRequest request,
             String query,
             RecommendationSearch.Found found,
+            boolean ignoresBody,
             List<Long> shownBefore
     ) {
         if (found.location() != null && !found.location().hasPlaces()) return answers.withoutPlaces(found.location(), found.walkableOnly());
-        return answers.execute(
+        UnaryOperator<ConversationResponse> noticed = ignoresBody ? RecommendationJobService::withoutBodyCondition : UnaryOperator.identity();
+        return noticed.apply(answers.execute(
                 request,
                 query,
                 found,
                 AppliedConditions.of(request.searchContext(), found.location()),
                 shownBefore,
                 selected -> preview(jobId, selected, found.location()),
-                confirmed -> preview(jobId, confirmed)
-        );
+                confirmed -> preview(jobId, noticed.apply(confirmed))
+        ));
+    }
+
+    /** 앱은 새 구역이 준비되면 마지막 대사를 바꾸므로 앞에 붙인다. */
+    private static ConversationResponse withoutBodyCondition(ConversationResponse answered) {
+        var notice = LiliFixedLines.line(LiliFixedLines.Line.BODY_CONDITION_IGNORED);
+        return answered.toBuilder().message(notice.text()).emotion(notice.emotion())
+                .dialogue(Stream.concat(Stream.of(notice), answered.dialogue().stream()).toList()).build();
     }
 
     // 판정을 통과한 장소는 정해졌고 설명은 말만 더하므로, 카드는 설명을 기다리지 않는다.

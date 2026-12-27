@@ -185,6 +185,8 @@ services:
       CONVERSATION_UNCERTAIN_PLACES: ${CONVERSATION_UNCERTAIN_PLACES:-false}
       # 이동이 힘든 사람과 가는 질문은 다닐 수 있다고 자료에 적힌 곳에서만 찾는다(유료 호출 1번 추가).
       CONVERSATION_BODY_CONDITION: ${CONVERSATION_BODY_CONDITION:-false}
+      # 이동이 힘든 사람과 가는 질문에 추천 대신 확인할 누리집을 안내한다(유료 호출 1번 추가).
+      CONVERSATION_BODY_GUIDE: ${CONVERSATION_BODY_GUIDE:-false}
       # 판정에 넣는 후기: NEAREST(관련 후기 최대 1개) 또는 ALL(장소마다 최대 10개).
       CONVERSATION_JUDGMENT_REVIEWS: ${CONVERSATION_JUDGMENT_REVIEWS:-NEAREST}
       # A paid model without a price here is refused, so change both together with OPENAI_MODEL.

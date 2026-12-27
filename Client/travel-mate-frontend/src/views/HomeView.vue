@@ -122,7 +122,8 @@ function rememberScope(location) {
   if (!location || location.applied) searchedLocation.value = location || null
 }
 const UNCONFIRMED_LABEL = '다른 후보 더 보기'
-// 다닐 수 있다고 적힌 곳 중에 맞는 데가 없을 때만 온다.
+const WITHOUT_BODY_CONDITION_LABEL = '몸 상태는 빼고 찾아보기'
+// 다닐 수 있는 곳을 찾아 줄 수 없을 때만 온다.
 const accessGuide = computed(() => (busy.value ? null : reply.value?.accessGuide))
 const hasUnconfirmed = computed(() => !busy.value && reply.value?.unconfirmed?.items.length > 0)
 const followUps = computed(() => (busy.value ? [] : locationChoices(reply.value?.location, areas.value)))
@@ -155,6 +156,15 @@ function choose(choice) {
     choice.label,
     // 카카오가 알려준 지점 이름과 구는 화면에만 보이고, 다음 대화에는 사용자가 말한 이름만 보낸다.
     choice.location.kakaoPlaceId ? reply.value.location.kakaoAnchor.name : choice.label,
+  )
+}
+// 몸 상태를 뺀 나머지 바람은 서버가 안내할 때 남겨 두었다.
+function searchWithoutBodyCondition() {
+  if (busy.value || !lastQuestion) return
+  const previous = { jobId: lastJobId, use: PreviousUse.WITHOUT_BODY_CONDITION }
+  ask(
+    { ...lastQuestion, text: WITHOUT_BODY_CONDITION_LABEL, location: { ...lastQuestion.location, previous } },
+    WITHOUT_BODY_CONDITION_LABEL,
   )
 }
 // 이미 받아 둔 장소를 보여 주기만 한다. 서버에 다시 묻지 않는다.
@@ -549,6 +559,9 @@ onMounted(loadOptions)
           </div>
           <div v-if="accessGuide" class="follow-ups">
             <a :href="accessGuide.url" target="_blank" rel="noopener noreferrer">{{ accessGuide.label }} ↗</a>
+            <button v-if="accessGuide.canIgnoreBodyCondition" type="button" @click="searchWithoutBodyCondition">
+              {{ WITHOUT_BODY_CONDITION_LABEL }}
+            </button>
           </div>
           <p v-if="places.length && applied" class="applied-range">⌖ {{ applied }}</p>
           <div v-if="places.length" class="result-strip">

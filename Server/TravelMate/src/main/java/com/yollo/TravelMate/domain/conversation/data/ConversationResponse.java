@@ -71,10 +71,15 @@ public record ConversationResponse(
             DialogueCut line
     ) {}
 
-    /** 다닐 수 있다고 적힌 곳 중에 맞는 데가 없을 때 앱이 보여 줄 누리집. */
+    /**
+     * 다닐 수 있는 곳을 찾아 줄 수 없을 때 앱이 보여 줄 누리집.
+     *
+     * @param canIgnoreBodyCondition 앱이 "몸 상태는 빼고 찾아보기"를 함께 보일 것인가
+     */
     public record AccessGuide(
             String label,
-            String url
+            String url,
+            boolean canIgnoreBodyCondition
     ) {}
 
     public record Citation(Long placeId, String evidenceId, String sourceId, String quote) {}

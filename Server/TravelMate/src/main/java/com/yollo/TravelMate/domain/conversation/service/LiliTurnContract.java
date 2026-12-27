@@ -25,6 +25,7 @@ public final class LiliTurnContract {
     public static final String ROUTER_NAME = "lili_router_v1";
     public static final String REPLY_NAME = "lili_reply_v1";
     public static final String JUDGMENT_NAME = "recommendation_judgment_v1";
+    public static final String BODY_GUIDE_NAME = "body_condition_v2";
     public static final String BODY_CONDITION_NAME = "body_condition_v4";
     /** 시험한 방법과 같은 요청이 되도록 시험 때의 이름을 그대로 쓴다. */
     public static final String SUPPORT_CHECK_NAME = "second_judgment";
@@ -83,6 +84,14 @@ public final class LiliTurnContract {
         var properties = new LinkedHashMap<String, JsonNode>();
         properties.put("intent", enumeration(ConversationIntent.finalValues()));
         properties.putAll(reply());
+        return ToolSchemas.object(properties);
+    }
+
+    public static JsonNode bodyGuideSchema() {
+        var properties = new LinkedHashMap<String, JsonNode>();
+        properties.put("mobility", enumeration(Arrays.asList(BodyGuide.MobilityNeed.values())));
+        properties.put("rest_message", ToolSchemas.nullable(ToolSchemas.text(MAX_QUERY_LENGTH)));
+        properties.put("rest_query", ToolSchemas.nullable(ToolSchemas.text(MAX_QUERY_LENGTH)));
         return ToolSchemas.object(properties);
     }
 

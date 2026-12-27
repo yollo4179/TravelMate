@@ -25,6 +25,7 @@ import com.yollo.TravelMate.domain.conversation.data.LiliBranch;
 import com.yollo.TravelMate.domain.conversation.data.SearchLocation;
 import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousSearch;
 import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousUse;
+import com.yollo.TravelMate.domain.conversation.data.BodyHandling;
 import com.yollo.TravelMate.domain.conversation.data.RemainingWish;
 import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationRoutingModule.Turn;
@@ -100,12 +101,28 @@ class SearchFollowUpsTest {
     void theBodyConditionIsNotRepeated() {
         var before = jobs.findMemory(jobId, OWNER).orElseThrow();
         when(jobs.findMemory(jobId, OWNER)).thenReturn(Optional.of(new SearchMemory("임신한 아내랑 갈 조용한 곳", "임신부 조용한 곳",
-                before.searchContext(), null, "21160803", before.wanted(), null, new RemainingWish("조용한 곳 알려줘", "조용한 곳"))));
+                before.searchContext(), null, "21160803", before.wanted(), null, new RemainingWish("조용한 곳 알려줘", "조용한 곳"), BodyHandling.NARROWED)));
 
         var followUp = followUps.execute(turn("다른 데는 없어?", PreviousUse.CONTEXT, null));
 
         assertThat(followUp.decision().searchQuery()).isEqualTo("조용한 곳");
         assertThat(followUp.turn().request().message()).isEqualTo("조용한 곳 알려줘");
+    }
+
+    /** 안내한 뒤 단추를 눌렀을 때만 나머지 바람으로 찾는다. 그냥 다시 물으면 처음 말 그대로다. */
+    @Test
+    void droppingTheBodyConditionSearchesOnlyWhatIsLeft() {
+        var before = jobs.findMemory(jobId, OWNER).orElseThrow();
+        when(jobs.findMemory(jobId, OWNER)).thenReturn(Optional.of(new SearchMemory("임신한 아내랑 갈 조용한 곳", "임신부 조용한 곳",
+                before.searchContext(), null, "21160803", before.wanted(), null, new RemainingWish("조용한 곳 알려줘", "조용한 곳"), BodyHandling.GUIDED)));
+
+        var pressed = followUps.execute(turn("몸 상태는 빼고 찾아보기", PreviousUse.WITHOUT_BODY_CONDITION, null)).turn().request();
+        var again = followUps.execute(turn("다른 데는 없어?", PreviousUse.CONTEXT, null)).turn().request();
+
+        assertThat(pressed.message()).isEqualTo("조용한 곳 알려줘");
+        assertThat(pressed.location().previous().use()).isEqualTo(PreviousUse.WITHOUT_BODY_CONDITION);
+        assertThat(again.message()).isEqualTo("임신한 아내랑 갈 조용한 곳");
+        assertThat(again.location().previous().use()).isEqualTo(PreviousUse.REPEAT);
     }
 
     @Test

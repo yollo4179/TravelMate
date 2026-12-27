@@ -38,6 +38,9 @@ public final class LiliFixedLines {
         // 몸 상태를 말한 질문: 다닐 수 있다고 적힌 곳만 찾은 결과에 붙이는 말, 그런 곳이 없을 때.
         WALKABLE_CHECK_AGAIN,
         NO_WALKABLE_PLACE,
+        // 몸 상태를 말한 질문에 추천 대신 하는 말, 사용자가 몸 상태를 빼고 찾기로 한 결과에 붙이는 말.
+        BODY_GUIDE,
+        BODY_CONDITION_IGNORED,
         JUDGMENT_UNAVAILABLE,
         SEARCH_FAILED,
         // 찾은 장소가 모두 조건에 맞지 않고 더 넓힐 수도 없을 때.

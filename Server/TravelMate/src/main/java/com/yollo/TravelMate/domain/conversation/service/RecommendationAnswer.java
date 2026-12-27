@@ -42,7 +42,8 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class RecommendationAnswer {
     private static final Logger log = LoggerFactory.getLogger(RecommendationAnswer.class);
-    private static final AccessGuide ACCESS_GUIDE = new AccessGuide("열린관광 모두의 여행", "https://access.visitkorea.or.kr");
+    private static final AccessGuide ACCESS_GUIDE = new AccessGuide("열린관광 모두의 여행", "https://access.visitkorea.or.kr", false);
+    private static final AccessGuide BODY_GUIDE = new AccessGuide(ACCESS_GUIDE.label(), ACCESS_GUIDE.url(), true);
     private static final int JUDGMENT_ONLY = 1;
     private static final int JUDGMENT_AND_EXPLANATION = 2;
     private final JudgmentReviews reviews;
@@ -216,6 +217,12 @@ public class RecommendationAnswer {
                 : withoutPlacesLine(guide);
         return renderer.dialogue(null, ConversationIntent.RECOMMENDATION, List.of(), List.of(cut), List.of(),
                 Termination.COMPLETED, 0, List.of()).toBuilder().location(guide).accessGuide(noWalkable ? ACCESS_GUIDE : null).build();
+    }
+
+    /** 몸 상태를 말한 질문. 맞는 곳인지 확인할 수 없어 장소 대신 확인할 누리집을 알린다. */
+    public ConversationResponse bodyGuide() {
+        return renderer.dialogue(null, ConversationIntent.RECOMMENDATION, List.of(), List.of(LiliFixedLines.line(LiliFixedLines.Line.BODY_GUIDE)),
+                List.of(), Termination.COMPLETED, 0, List.of()).toBuilder().accessGuide(BODY_GUIDE).build();
     }
 
     private DialogueCut withoutPlacesLine(LocationGuide guide) {

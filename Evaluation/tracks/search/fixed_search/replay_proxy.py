@@ -35,6 +35,7 @@ class Output(StrEnum):
     ROUTER = "lili_router_v1"
     LOCATION = "location_query_v1"
     BODY_CONDITION = "body_condition_v4"
+    BODY_GUIDE = "body_condition_v2"
     JUDGMENT = "recommendation_judgment_v1"
     SUPPORT_CHECK = "second_judgment"
     CONDITION_LEVELS = "condition_levels_v2"
@@ -225,7 +226,7 @@ def responders(queries_path: Path, answers_path: Path) -> list[Responder]:
         FixedAnswer(Output.EXPLANATION, lambda user: NO_EXPLANATION),
         FixedConditionJudgment({query: row["conditions"] for query, row in queries.items() if "conditions" in row}, saved),
         RealAnswer(frozenset({Output.SUPPORT_CHECK})),
-        SavedAnswer(frozenset({Output.BODY_CONDITION, Output.CONDITION_LEVELS, Output.OPPOSING_EVIDENCE}), saved),
+        SavedAnswer(frozenset({Output.BODY_CONDITION, Output.BODY_GUIDE, Output.CONDITION_LEVELS, Output.OPPOSING_EVIDENCE}), saved),
     ]
 
 

@@ -41,7 +41,7 @@ public class SearchFollowUps {
         ConversationRequest request = turn.request();
         if (!List.of(ConversationIntent.AUTO, ConversationIntent.RECOMMENDATION).contains(request.intentHint())) return new FollowUp(turn, null);
         return memory(turn)
-                .map(memory -> request.location().previous().use() == PreviousUse.REPEAT
+                .map(memory -> request.location().previous().use().saysNothingNew()
                         ? repeated(turn, memory, request.location(), List.of())
                         : continued(turn, memory))
                 .orElseGet(() -> new FollowUp(turn, null));
@@ -62,7 +62,8 @@ public class SearchFollowUps {
     private Optional<SearchMemory> memory(ConversationRoutingModule.Turn turn) {
         SearchLocation location = turn.request().location();
         if (location == null || location.previous() == null) return Optional.empty();
-        return jobs.findMemory(location.previous().jobId(), turn.userUid()).map(SearchMemory::withoutBodyCondition);
+        return jobs.findMemory(location.previous().jobId(), turn.userUid())
+                .map(memory -> memory.withoutBodyCondition(location.previous().use() == PreviousUse.WITHOUT_BODY_CONDITION));
     }
 
     private FollowUp continued(
@@ -126,7 +127,7 @@ public class SearchFollowUps {
                 Optional.ofNullable(location.selectedPlaceId()).orElse(memory.selectedPlaceId()),
                 Optional.ofNullable(location.kakaoPlaceId()).orElse(memory.kakaoPlaceId()),
                 location.radiusMeters(),
-                new PreviousSearch(location.previous().jobId(), PreviousUse.REPEAT)
+                new PreviousSearch(location.previous().jobId(), location.previous().use().saysNothingNew() ? location.previous().use() : PreviousUse.REPEAT)
         );
         var line = LiliFixedLines.line(LiliFixedLines.Line.SEARCH_STARTED);
         return new FollowUp(
