@@ -392,7 +392,7 @@ class RecommendationSearch:
             JOIN place_embeddings p USING(place_id)
             JOIN retrieval_chunk_contexts c USING(chunk_id, context_version)
             JOIN retrieval_chunks r USING(chunk_id)
-            JOIN retrieval_source_versions s USING(source_id, source_version)
+            JOIN retrieval_source_versions s ON s.source_id = r.source_id AND s.source_version = r.source_version
             WHERE a.place_id = ANY($2::bigint[]) AND a.role = 'subject' AND c.embedding IS NOT NULL
               AND p.document_status = 'READY' AND p.source_version = p.latest_seen_version
               AND c.document->'generation'->>'provider' = $3 AND c.document->'generation'->>'aspect' = ANY($4::text[])

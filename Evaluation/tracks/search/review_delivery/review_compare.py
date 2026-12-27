@@ -110,11 +110,19 @@ def require_same_candidates(out: Path) -> None:
     print("후보, 순서, 검색 문장이 같은 질문", len(before))
 
 
+def require_reviews_read(out: Path) -> None:
+    """후기를 읽지 못하면 앱은 끈 쪽과 같은 근거로 판정한다. 그런 실행은 켠 쪽이 아니다."""
+    failed = (out / "on/app/server.log").read_text(encoding="utf-8", errors="replace").count("저장된 후기 읽기 실패")
+    if failed:
+        raise SystemExit(f"켠 쪽이 후기를 {failed}번 읽지 못해 비교를 멈춥니다")
+
+
 def evidence(found: dict[str, dict[tuple[int, str], list[str]]]) -> list[tuple[str, str, int, str]]:
     return [(question, condition, place_id, text) for question, kept in found.items() for (place_id, condition), texts in kept.items() for text in texts]
 
 
 def blind(out: Path) -> None:
+    require_reviews_read(out)
     require_same_candidates(out)
     merged = sorted({entry for side in SIDES for entry in evidence(shown(out / side))})
     random.Random(SEED).shuffle(merged)
