@@ -108,6 +108,9 @@ class CurrentLocationPrivacyTest {
             "recommendation_judgment_v1", """
                     {"conditions":["조용함"],"places":[{"placeId":101,"judgments":[
                      {"condition":1,"supports":[1],"opposes":[],"verdict":"MET"}],"inconvenience":[]}]}""",
+            "condition_levels_v2", """
+                    {"conditions":[{"id":1,"role":"WANTED","parts":[{"said":"조용히","basis":"WISH","text":"조용함","label":"조용함","ifNotMet":"아쉽다","level":"PREFER"}]}],
+                     "missedMusts":[],"placeTypes":[],"excludedPlaceTypes":[]}""",
             "recommendation_explanation_v2", """
                     {"facts":[],"talk":{"text":"골라 봤어!","emotion":"HAPPY"}}"""
     );
@@ -197,7 +200,7 @@ class CurrentLocationPrivacyTest {
         assertThat(searchedCenters).containsExactly(Coordinate.newBuilder().setLat(LATITUDE).setLon(LONGITUDE).build());
         assertThat(job.path("location").path("applied").path("type").asText()).isEqualTo("CURRENT_LOCATION");
         assertThat(job.path("items")).hasSize(1);
-        assertThat(llmInputs).hasSize(4);
+        assertThat(llmInputs).as("라우터, 위치 분석, 판정, 조건 나누기, 설명").hasSize(5);
         String observed = Files.readString(observations.resolve("execution.jsonl"));
         assertThat(observed).contains("REDACTED", "EVIDENCE_PREPARATION", "\"locationType\":\"CURRENT_LOCATION\"");
         assertThat(output.getAll()).contains("위치 검색: type=CURRENT_LOCATION");
@@ -256,11 +259,11 @@ class CurrentLocationPrivacyTest {
         String position = "{\"latitude\": %s, \"longitude\": %s}".formatted(LATITUDE, LONGITUDE);
         send(TURN_PATHS.get(0), "내 근처에서 걸어서 10분 안에 조용히 쉴 곳", "{\"current\": %s, %s}".formatted(position, previous("REPEAT")));
         assertThat(finishedJob().path("items")).hasSize(1);
-        assertThat(llmInputs).as("판정과 설명만 더 불렀다").hasSize(4);
+        assertThat(llmInputs).as("판정, 조건 나누기, 설명만 더 불렀다").hasSize(5);
 
         send(TURN_PATHS.get(0), "더 넓게 찾아줘", "{\"current\": %s, %s}".formatted(position, previous("CONTEXT")));
         assertThat(finishedJob().path("location").path("applied").path("radiusMeters").asInt()).isEqualTo(1000);
-        assertThat(llmInputs).hasSize(6);
+        assertThat(llmInputs).hasSize(8);
         assertThat(searchedCenters).hasSize(2);
         assertNowhere(output, "");
     }
