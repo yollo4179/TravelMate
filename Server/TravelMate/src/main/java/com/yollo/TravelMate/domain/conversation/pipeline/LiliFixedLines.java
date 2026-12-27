@@ -35,10 +35,9 @@ public final class LiliFixedLines {
         UNCONFIRMED_SHOWN,
         // "조건이 딱 확인되지는 않은 곳"을 보일 때.
         PARTLY_CONFIRMED,
-        // 몸 상태를 말한 질문: 다닐 수 있다고 적힌 곳만 찾은 결과에 붙이는 말, 그런 곳이 없을 때, 몸 상태를 말했는지 확인하지 못했을 때.
+        // 몸 상태를 말한 질문: 다닐 수 있다고 적힌 곳만 찾은 결과에 붙이는 말, 그런 곳이 없을 때.
         WALKABLE_CHECK_AGAIN,
         NO_WALKABLE_PLACE,
-        BODY_CONDITION_IGNORED,
         JUDGMENT_UNAVAILABLE,
         SEARCH_FAILED,
         // 찾은 장소가 모두 조건에 맞지 않고 더 넓힐 수도 없을 때.

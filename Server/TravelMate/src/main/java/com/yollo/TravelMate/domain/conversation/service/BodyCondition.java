@@ -12,6 +12,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -42,6 +43,21 @@ public class BodyCondition {
         this.timeout = timeout;
     }
 
+    /** 앞에서 말한 사람과 그대로 가는가. */
+    enum Company {
+        SAME_OR_UNSAID,
+        /** 다른 사람과 가거나 혼자 간다고 했다. */
+        CHANGED
+    }
+
+    /** 보통 방문자보다 이동이 힘든 사람이 함께 가는가. */
+    enum HardToMove {
+        NO,
+        /** 몸 상태로도, 다른 뜻으로도 읽힌다. */
+        MAYBE,
+        YES
+    }
+
     /** @param rest 이동이 힘든 사람이 함께 가면 몸 상태를 뺀 나머지 바람, 아니면 null */
     record Checked(RemainingWish rest) {
         static final Checked NONE = new Checked(null);
@@ -56,36 +72,53 @@ public class BodyCondition {
      * 위치를 나누는 동안 함께 묻도록 바로 돌아온다. 실패하거나 제한 시간을 넘기면 예외로 끝난다.
      *
      * @param query 라우터가 만든 검색어
+     * @param narrowedBefore 앞 추천에서 다닐 수 있다고 적힌 곳만 찾았는가. 다른 사람과 간다고 하기 전까지 이어진다
      */
     CompletableFuture<Checked> start(
             ConversationRequest request,
-            String query
+            String query,
+            boolean narrowedBefore
     ) {
         if (!enabled) return CompletableFuture.completedFuture(Checked.NONE);
         var context = ObservationContext.capture();
         return CompletableFuture.supplyAsync(() -> {
             try (var scope = ObservationContext.open(context)) {
-                return check(request, query);
+                return retried(() -> check(request, query, narrowedBefore));
             }
         }, calls).orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS);
     }
 
+    private static Checked retried(Supplier<Checked> call) {
+        try {
+            return call.get();
+        } catch (RuntimeException exception) {
+            // 놓치면 무리한 곳을 추천할 수 있어 한 번 더 묻는다. 두 번을 합쳐도 제한 시간을 넘기지 않는다.
+            return call.get();
+        }
+    }
+
     private Checked check(
             ConversationRequest request,
-            String query
+            String query,
+            boolean narrowedBefore
     ) {
+        var input = mapper.createObjectNode().put("message", request.message()).put("searchQuery", query);
+        if (narrowedBefore) input.put("hardToMoveBefore", true);
         JsonNode answer = lili.answer(
                 LiliTurns.Stage.BODY_CONDITION,
                 LiliPrompts.Prompt.BODY_CONDITION,
                 request,
-                mapper.createObjectNode().put("message", request.message()).put("searchQuery", query),
+                input,
                 LiliTurnContract.BODY_CONDITION_NAME,
                 LiliTurnContract.bodyConditionSchema()
         );
-        if (!answer.path("hard_to_move").asBoolean()) return Checked.NONE;
+        boolean hardToMove = HardToMove.valueOf(answer.path("hard_to_move").asText()) != HardToMove.NO;
+        boolean staysNarrowed = narrowedBefore && Company.valueOf(answer.path("company").asText()) != Company.CHANGED;
+        if (!hardToMove && !staysNarrowed) return Checked.NONE;
+        // 이어지는 말에는 몸 상태가 없으므로, 나눠 적지 않았으면 이번 말을 그대로 쓴다.
         return new Checked(new RemainingWish(
-                textOr(answer.path("rest_message"), ANY_PLACE),
-                textOr(answer.path("rest_query"), ANY_PLACE)
+                textOr(answer.path("rest_message"), hardToMove ? ANY_PLACE : request.message()),
+                textOr(answer.path("rest_query"), hardToMove ? ANY_PLACE : query)
         ));
     }
 

@@ -25,7 +25,7 @@ public final class LiliTurnContract {
     public static final String ROUTER_NAME = "lili_router_v1";
     public static final String REPLY_NAME = "lili_reply_v1";
     public static final String JUDGMENT_NAME = "recommendation_judgment_v1";
-    public static final String BODY_CONDITION_NAME = "body_condition_v3";
+    public static final String BODY_CONDITION_NAME = "body_condition_v4";
     /** 시험한 방법과 같은 요청이 되도록 시험 때의 이름을 그대로 쓴다. */
     public static final String SUPPORT_CHECK_NAME = "second_judgment";
     public static final String CONDITION_LEVELS_NAME = "condition_levels_v2";
@@ -89,9 +89,10 @@ public final class LiliTurnContract {
     /** 누구를 살펴야 하는지 먼저 적은 뒤 검색 문장을 쓰게 한다. */
     public static JsonNode bodyConditionSchema() {
         var properties = new LinkedHashMap<String, JsonNode>();
-        // 말을 먼저 나눠 적고 나서 정하게 한다.
+        // 누구와 가는지, 무슨 말을 했는지 먼저 적고 나서 정하게 한다.
+        properties.put("company", enumeration(Arrays.asList(BodyCondition.Company.values())));
         properties.put("body_condition", ToolSchemas.nullable(ToolSchemas.text(MAX_SAID_LENGTH)));
-        properties.put("hard_to_move", ToolSchemas.bool());
+        properties.put("hard_to_move", enumeration(Arrays.asList(BodyCondition.HardToMove.values())));
         properties.put("rest_message", ToolSchemas.nullable(ToolSchemas.text(MAX_QUERY_LENGTH)));
         properties.put("rest_query", ToolSchemas.nullable(ToolSchemas.text(MAX_QUERY_LENGTH)));
         return ToolSchemas.object(properties);

@@ -11,7 +11,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -116,15 +115,18 @@ public class RecommendationJobService {
             jobs.update(jobId, JobStatus.RUNNING, null, null);
             long started = System.nanoTime();
             var previous = previous(userUid, asked);
-            boolean repeatsRest = previous != null && previous.rest() != null && asked.location().previous().use() == PreviousUse.REPEAT;
-            var checking = repeatsRest
-                    ? CompletableFuture.completedFuture(BodyCondition.Checked.NONE)
-                    : bodyCondition.start(asked, routedQuery);
+            boolean narrowedBefore = previous != null && previous.rest() != null;
+            // 같은 질문을 되풀이하면 새로 말한 것이 없으므로 앞 추천과 똑같이 찾는다.
+            boolean repeats = previous != null && asked.location().previous().use() == PreviousUse.REPEAT;
+            var sameWish = new BodyCondition.Checked(narrowedBefore ? new RemainingWish(asked.message(), routedQuery) : null);
+            var checking = repeats
+                    ? CompletableFuture.completedFuture(sameWish)
+                    : bodyCondition.start(asked, routedQuery, narrowedBefore);
             var understood = searches.understand(userUid, asked, routedQuery, previous);
             long understoodAt = System.nanoTime();
-            var checked = checked(jobId, checking);
+            // 확인하지 못하면 앞 추천처럼 찾아, 좁혀 찾던 대화에 근거 없는 곳이 섞이지 않게 한다.
+            var rest = Optional.ofNullable(checked(jobId, checking, sameWish).rest());
             double bodyConditionWaitMs = elapsed(understoodAt);
-            var rest = checked.map(BodyCondition.Checked::rest).or(() -> restBefore(asked, routedQuery, previous, checked.isEmpty()));
             // 다닐 수 있는지는 코드가 확인하므로 몸 상태는 앞 대화에 남은 것까지 판정에 넘기지 않는다.
             var request = rest.map(wish -> asked.withoutHistory().withMessage(wish.message())).orElse(asked);
             String query = rest.map(RemainingWish::query).orElse(routedQuery);
@@ -154,7 +156,7 @@ public class RecommendationJobService {
                 event.set("publicData", prepared.result().publicData());
             }
             ObservationContext.record(ObservationContext.Event.EVIDENCE_PREPARATION, event);
-            jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answer(jobId, request, query, found, checked.isEmpty() && rest.isEmpty(), shownBefore)), null);
+            jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answer(jobId, request, query, found, shownBefore)), null);
         } catch (Exception exception) {
             log.warn("추천 실패: jobId={}, 원인={}", jobId, FailureCause.of(exception));
             jobs.update(jobId, JobStatus.FAILED, null, ConversationAnswerRenderer.stoppedLine(LiliTurns.termination(exception))
@@ -163,30 +165,17 @@ public class RecommendationJobService {
         }
     }
 
-    /** 확인하지 못하면 비어 있다. 추천은 이어 가되 몸 상태는 고려하지 않았다고 알린다. */
-    private static Optional<BodyCondition.Checked> checked(
+    private static BodyCondition.Checked checked(
             UUID jobId,
-            CompletableFuture<BodyCondition.Checked> checking
+            CompletableFuture<BodyCondition.Checked> checking,
+            BodyCondition.Checked fallback
     ) {
         try {
-            return Optional.of(checking.join());
+            return checking.join();
         } catch (CompletionException exception) {
             log.warn("몸 상태를 말했는지 확인하지 못함: jobId={}, 원인={}", jobId, FailureCause.of(exception));
-            return Optional.empty();
+            return fallback;
         }
-    }
-
-    /** 몸 상태를 말한 추천을 이어 가는 말인데 이번 말만으로는 알 수 없을 때. 근거 없는 곳이 섞이지 않게 앞 추천처럼 좁혀 찾는다. */
-    private static Optional<RemainingWish> restBefore(
-            ConversationRequest request,
-            String query,
-            SearchMemory previous,
-            boolean unknown
-    ) {
-        if (previous == null || previous.rest() == null) return Optional.empty();
-        return unknown || request.location().previous().use() != PreviousUse.CONTEXT
-                ? Optional.of(new RemainingWish(request.message(), query))
-                : Optional.empty();
     }
 
     /** 앞에서 보여 준 장소. "조건이 딱 확인되지는 않은 곳"에 같은 곳을 또 넣지 않으려고 이어 간다. */
@@ -233,27 +222,18 @@ public class RecommendationJobService {
             ConversationRequest request,
             String query,
             RecommendationSearch.Found found,
-            boolean missedBodyCondition,
             List<Long> shownBefore
     ) {
         if (found.location() != null && !found.location().hasPlaces()) return answers.withoutPlaces(found.location(), found.walkableOnly());
-        UnaryOperator<ConversationResponse> noticed = missedBodyCondition ? RecommendationJobService::withoutBodyCondition : UnaryOperator.identity();
-        return noticed.apply(answers.execute(
+        return answers.execute(
                 request,
                 query,
                 found,
                 AppliedConditions.of(request.searchContext(), found.location()),
                 shownBefore,
                 selected -> preview(jobId, selected, found.location()),
-                confirmed -> preview(jobId, noticed.apply(confirmed))
-        ));
-    }
-
-    /** 앱은 새 구역이 준비되면 마지막 대사를 바꾸므로 앞에 붙인다. */
-    private static ConversationResponse withoutBodyCondition(ConversationResponse answered) {
-        var notice = LiliFixedLines.line(LiliFixedLines.Line.BODY_CONDITION_IGNORED);
-        return answered.toBuilder().message(notice.text()).emotion(notice.emotion())
-                .dialogue(Stream.concat(Stream.of(notice), answered.dialogue().stream()).toList()).build();
+                confirmed -> preview(jobId, confirmed)
+        );
     }
 
     // 판정을 통과한 장소는 정해졌고 설명은 말만 더하므로, 카드는 설명을 기다리지 않는다.

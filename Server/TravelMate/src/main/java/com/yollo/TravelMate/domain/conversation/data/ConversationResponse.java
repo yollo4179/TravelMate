@@ -26,7 +26,8 @@ public record ConversationResponse(
         List<PlaceNote> placeNotes,
         LocationGuide location,
         Unconfirmed unconfirmed,
-        PartlyConfirmed partlyConfirmed
+        PartlyConfirmed partlyConfirmed,
+        AccessGuide accessGuide
 ) {
     public ConversationResponse {
         emotion = emotion == null ? CharacterEmotion.NEUTRAL : emotion;
@@ -68,6 +69,12 @@ public record ConversationResponse(
             List<JsonNode> items,
             List<PlaceNote> placeNotes,
             DialogueCut line
+    ) {}
+
+    /** 다닐 수 있다고 적힌 곳 중에 맞는 데가 없을 때 앱이 보여 줄 누리집. */
+    public record AccessGuide(
+            String label,
+            String url
     ) {}
 
     public record Citation(Long placeId, String evidenceId, String sourceId, String quote) {}

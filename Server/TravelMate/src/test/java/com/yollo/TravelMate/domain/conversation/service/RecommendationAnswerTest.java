@@ -66,6 +66,7 @@ class RecommendationAnswerTest {
     private CountDownLatch levelsReady = new CountDownLatch(0);
     // 리랭커가 조건과 관계없다고 볼 문장에 든 말.
     private String unrelated;
+    private boolean walkableOnly;
     private boolean rerankerDown;
     private static final String NO_CREDIT = "크레딧 없음";
     private static final String LEVELS = "{\"conditions\":[{\"id\":1,\"role\":\"WANTED\",\"parts\":[{\"said\":\"조용한\",\"basis\":\"WISH\",\"text\":\"조용함\",\"label\":\"조용한지\",\"ifNotMet\":\"아쉽다\",\"level\":\"PREFER\"}]}],"
@@ -169,6 +170,27 @@ class RecommendationAnswerTest {
                 "CAUTION 이 조건은 이야기가 엇갈려요: 조용함. 반대되는 말은 “장소2 다녀온 글이다.”", "UNVERIFIED 확인하지 못했어요: 넓음");
         assertThat(waiting.placeNotes().get(1).lines().get(0).citations()).hasSize(2);
         assertThat(texts(waiting.placeNotes().get(2))).containsExactly("UNVERIFIED 확인하지 못했어요: 조용함, 넓음");
+    }
+
+    /** 좁혀 찾았으면 1(충족한 조건이 없음)은 어느 구역에도 없고, 2(하나만 충족)는 못 찾았다는 말과 누리집을 지우지 않고 함께 보인다. */
+    @Test
+    void aNarrowedSearchShowsOnlyPlacesWithAReasonAndKeepsTheGuideWhenNothingIsConfirmed() {
+        walkableOnly = true;
+        levels = "{\"conditions\":[]}";
+        var none = run(2, """
+                {"conditions":["조용함","넓음"],"places":[%s,%s]}""".formatted(two(1, "[]", "[]", "NO_EVIDENCE"), two(2, "[3]", "[]", "MET")));
+
+        assertThat(none.items()).isEmpty();
+        assertThat(none.dialogue()).containsExactly(LiliFixedLines.line(LiliFixedLines.Line.NO_WALKABLE_PLACE));
+        assertThat(none.accessGuide().url()).isEqualTo("https://access.visitkorea.or.kr");
+        assertThat(none.unconfirmed().items()).extracting(card -> card.path("placeId").asLong()).containsExactly(2L);
+
+        levels = LEVELS;
+        var found = run(4, judgment(place(1, "1", null, "MET"), place(2, null, null, "NO_EVIDENCE"), place(3, null, "6", "UNMET"),
+                place(4, null, null, "NO_EVIDENCE")), explanation(""));
+        assertThat(placeIds(found)).containsExactly(1L);
+        assertThat(found.accessGuide()).isNull();
+        assertThat(found.partlyConfirmed()).as("분류만 확인된 곳은 인용할 글이 없다").isNull();
     }
 
     @Test
@@ -456,7 +478,7 @@ class RecommendationAnswerTest {
                 new ConversationRequest("조용한 공원 찾아줘", null, List.of()),
                 "조용한 곳",
                 new RecommendationSearch.Found(new ConversationEvidencePreparation.Prepared(ConversationEvidencePreparation.State.READY,
-                        ConversationTool.Name.SEARCH_PLACES, found(places)), location, false, unusable),
+                        ConversationTool.Name.SEARCH_PLACES, found(places)), location, walkableOnly, unusable),
                 applied,
                 List.of(),
                 shownFirst::add,

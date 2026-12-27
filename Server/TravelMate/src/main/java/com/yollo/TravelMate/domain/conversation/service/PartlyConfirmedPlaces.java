@@ -48,7 +48,7 @@ public class PartlyConfirmedPlaces {
     private static final Logger log = LoggerFactory.getLogger(PartlyConfirmedPlaces.class);
     private static final int MAX_PLACES = 2;
     /** 확인된 곳이 이보다 많으면 이 구역을 보이지 않는다. */
-    private static final int MAX_CONFIRMED_PLACES = 1;
+    static final int MAX_CONFIRMED_PLACES = 1;
     /** 장소 종류를 말하지 않았을 때, 하나를 확인하지 못해도 보여 줄 만한 조건의 수. */
     private static final int MIN_PREFERENCES_WITHOUT_TYPE = 2;
     /** 추천 작업은 둘까지 함께 돌고 작업마다 둘을 쓴다. 늦어서 버린 호출이 남아 있어도 다음 호출이 돌 자리를 둔다. */

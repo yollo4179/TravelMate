@@ -122,6 +122,8 @@ function rememberScope(location) {
   if (!location || location.applied) searchedLocation.value = location || null
 }
 const UNCONFIRMED_LABEL = '다른 후보 더 보기'
+// 다닐 수 있다고 적힌 곳 중에 맞는 데가 없을 때만 온다.
+const accessGuide = computed(() => (busy.value ? null : reply.value?.accessGuide))
 const hasUnconfirmed = computed(() => !busy.value && reply.value?.unconfirmed?.items.length > 0)
 const followUps = computed(() => (busy.value ? [] : locationChoices(reply.value?.location, areas.value)))
 const applied = computed(() => appliedLabel(reply.value?.location, areas.value))
@@ -544,6 +546,9 @@ onMounted(loadOptions)
             >
               {{ choice.label }}
             </button>
+          </div>
+          <div v-if="accessGuide" class="follow-ups">
+            <a :href="accessGuide.url" target="_blank" rel="noopener noreferrer">{{ accessGuide.label }} ↗</a>
           </div>
           <p v-if="places.length && applied" class="applied-range">⌖ {{ applied }}</p>
           <div v-if="places.length" class="result-strip">
@@ -1021,6 +1026,7 @@ summary {
   gap: 8px;
   padding: 10px 22px;
 }
+.follow-ups a,
 .follow-ups button {
   border: 1px solid #86b9e4;
   border-radius: 14px;

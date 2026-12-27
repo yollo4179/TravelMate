@@ -19,6 +19,7 @@ from typing import Any, Protocol
 PORT = 18080
 OPENAI = "https://api.openai.com"
 INPUT_PRICE = 0.75e-6
+CACHED_INPUT_PRICE = 0.075e-6
 OUTPUT_PRICE = 4.5e-6
 NO_LOCATION = {
     "semantic_query": "가볼 만한 곳",
@@ -33,7 +34,7 @@ NO_EXPLANATION = {"facts": [], "talk": {"text": "같이 볼까?", "emotion": "GU
 class Output(StrEnum):
     ROUTER = "lili_router_v1"
     LOCATION = "location_query_v1"
-    BODY_CONDITION = "body_condition_v3"
+    BODY_CONDITION = "body_condition_v4"
     JUDGMENT = "recommendation_judgment_v1"
     SUPPORT_CHECK = "second_judgment"
     CONDITION_LEVELS = "condition_levels_v2"
@@ -60,8 +61,9 @@ class Ledger:
 
     def record(self, output: str, usage: dict[str, Any]) -> None:
         with self.lock:
-            self.total += usage["input_tokens"] * INPUT_PRICE + usage["output_tokens"] * OUTPUT_PRICE
-            append(self.path, {"output": output, "input": usage["input_tokens"], "outputTokens": usage["output_tokens"], "total": self.total})
+            cached = usage.get("input_tokens_details", {}).get("cached_tokens", 0)
+            self.total += (usage["input_tokens"] - cached) * INPUT_PRICE + cached * CACHED_INPUT_PRICE + usage["output_tokens"] * OUTPUT_PRICE
+            append(self.path, {"output": output, "input": usage["input_tokens"], "cached": cached, "outputTokens": usage["output_tokens"], "total": self.total})
 
 
 Send = Callable[[dict[str, Any]], str]

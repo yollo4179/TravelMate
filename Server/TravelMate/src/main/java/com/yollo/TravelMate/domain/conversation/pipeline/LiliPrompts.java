@@ -10,7 +10,7 @@ public final class LiliPrompts {
         ROUTER("classpath:conversation/prompts/v1-lili-router-system.txt"),
         FOLLOWUP("classpath:conversation/prompts/v1-lili-followup-system.txt"),
         JUDGMENT("classpath:conversation/prompts/v1-recommendation-judgment-system.txt"),
-        BODY_CONDITION("classpath:conversation/prompts/v3-body-condition-system.txt"),
+        BODY_CONDITION("classpath:conversation/prompts/v4-body-condition-system.txt"),
         SUPPORT_CHECK("classpath:conversation/prompts/v1-support-check-system.txt"),
         CONDITION_LEVELS("classpath:conversation/prompts/v2-condition-levels-system.txt"),
         OPPOSING_EVIDENCE("classpath:conversation/prompts/v1-opposing-evidence-system.txt"),

@@ -270,4 +270,22 @@ class RecommendationSearchTest {
         assertThat(new ClassPathResource("conversation/prompts/v1-location-query-system.txt").getContentAsString(StandardCharsets.UTF_8))
                 .contains("\"" + LocationQueryParser.NO_FEATURE + "\"");
     }
+
+    /** 분류만 적힌 문장은 추천 이유가 아니고, 분류로 시작해도 볼거리를 말하면 이유가 된다. */
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", value = {
+            "고궁, '고궁.', true",
+            "고궁, '관광지.', true",
+            "'타워 / 전망대', '타워 / 전망대.', true",
+            "-, '관광지', true",
+            "고궁, '고궁의 단풍이 곱다.', false",
+            "고궁, '전망대.', false"
+    })
+    void aSentenceThatOnlyNamesTheCategoryIsNotAReason(
+            String category,
+            String sentence,
+            boolean categoryOnly
+    ) {
+        assertThat(RecommendationSearch.categoryOnly(category).matcher(sentence).find()).isEqualTo(categoryOnly);
+    }
 }

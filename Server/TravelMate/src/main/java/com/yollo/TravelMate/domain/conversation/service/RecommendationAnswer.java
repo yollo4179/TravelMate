@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.yollo.TravelMate.domain.conversation.data.ConversationIntent;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
+import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.AccessGuide;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Citation;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.PartlyConfirmed;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ResultType;
@@ -41,6 +42,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class RecommendationAnswer {
     private static final Logger log = LoggerFactory.getLogger(RecommendationAnswer.class);
+    private static final AccessGuide ACCESS_GUIDE = new AccessGuide("열린관광 모두의 여행", "https://access.visitkorea.or.kr");
     private static final int JUDGMENT_ONLY = 1;
     private static final int JUDGMENT_AND_EXPLANATION = 2;
     private final JudgmentReviews reviews;
@@ -68,13 +70,17 @@ public class RecommendationAnswer {
     ) {
         var result = found.prepared().result();
         if (result == null || result.type() != ResultType.PLACES) return withoutJudgment(result, LiliFixedLines.Line.SEARCH_FAILED);
-        if (result.publicData().isEmpty()) return withoutJudgment(result, found.walkableOnly() ? LiliFixedLines.Line.NO_WALKABLE_PLACE : LiliFixedLines.Line.NO_RESULTS);
+        if (result.publicData().isEmpty()) {
+            return found.walkableOnly()
+                    ? withoutJudgment(result, LiliFixedLines.Line.NO_WALKABLE_PLACE).toBuilder().accessGuide(ACCESS_GUIDE).build()
+                    : withoutJudgment(result, LiliFixedLines.Line.NO_RESULTS);
+        }
         List<JudgedPlace> judged;
         List<JudgedPlace> checked;
         Optional<CompletableFuture<ConditionLevels.Split>> levels;
         try {
             judged = judge.execute(request, query, applied, RecommendationEvidence.of(reviews.execute(result, query), found.unusableSentences()), found.walkableOnly());
-            // 몸 상태를 말했으면 조건이 확인된 곳만 보여 준다. 모자라도 다른 곳으로 채우지 않는다.
+            // 좁혀 찾은 곳은 이유를 인용할 수 있는 곳만 남긴 뒤에야 새 구역이 필요한지 안다.
             levels = found.walkableOnly() ? Optional.empty() : partlyConfirmed.start(request.message(), judged);
             checked = supports.execute(judged);
         } catch (Exception exception) {
@@ -83,7 +89,9 @@ public class RecommendationAnswer {
             return renderer.liliFallback(cards(result, List.of()), LiliTurns.termination(exception), JUDGMENT_ONLY, List.of()).toBuilder()
                     .location(found.location() == null ? null : found.location().withoutWider()).build();
         }
-        var selection = RecommendationSelection.of(checked);
+        // 몸 상태를 말했으면 어느 구역이든 볼거리를 말한 글을 인용할 수 있는 곳만 보인다.
+        var selection = RecommendationSelection.of(found.walkableOnly() ? checked.stream().filter(place -> !place.met().isEmpty()).toList() : checked);
+        if (found.walkableOnly() && selection.recommended().size() <= PartlyConfirmedPlaces.MAX_CONFIRMED_PLACES) levels = partlyConfirmed.start(request.message(), judged);
         // 3곳을 다 채웠으면 넓힐 까닭이 없다. 모자라도 넓히는 것은 사용자가 고른다.
         var guide = found.location() != null && selection.isFull() ? found.location().withoutWider() : found.location();
         var selected = cards(result, selection.recommended());
@@ -99,10 +107,12 @@ public class RecommendationAnswer {
         );
         var confirmed = explained(request, query, found, selection, selected, lines(found, selection, guide)).toBuilder()
                 .location(guide)
-                .unconfirmed(found.walkableOnly() ? null : unconfirmed(result, selection.unconfirmed()))
+                .unconfirmed(unconfirmed(result, selection.unconfirmed()))
+                .accessGuide(found.walkableOnly() && selection.recommended().isEmpty() ? ACCESS_GUIDE : null)
                 .build();
         partly.filter(pending -> !pending.isDone()).ifPresent(pending -> onConfirmed.accept(confirmed));
-        return withPartly(confirmed, result, partlyConfirmed.shown(partly));
+        return withPartly(confirmed, result, partlyConfirmed.shown(partly).stream()
+                .filter(shown -> !found.walkableOnly() || !shown.place().met().isEmpty()).toList());
     }
 
     private static List<DialogueCut> lines(
@@ -134,7 +144,8 @@ public class RecommendationAnswer {
     ) {
         if (shown.isEmpty()) return confirmed;
         var line = LiliFixedLines.line(LiliFixedLines.Line.PARTLY_CONFIRMED);
-        if (!confirmed.items().isEmpty()) return confirmed.toBuilder().partlyConfirmed(partly(result, shown, line)).build();
+        // 못 찾았다는 말과 찾아볼 누리집은 새 구역이 있어도 지우지 않는다.
+        if (!confirmed.items().isEmpty() || confirmed.accessGuide() != null) return confirmed.toBuilder().partlyConfirmed(partly(result, shown, line)).build();
         return confirmed.toBuilder().message(line.text()).emotion(line.emotion()).dialogue(List.of(line))
                 .partlyConfirmed(partly(result, shown, null)).build();
     }
@@ -199,11 +210,12 @@ public class RecommendationAnswer {
             LocationGuide guide,
             boolean walkableOnly
     ) {
-        var cut = walkableOnly && guide.status() == LocationSearchStatus.NO_RESULTS
+        boolean noWalkable = walkableOnly && guide.status() == LocationSearchStatus.NO_RESULTS;
+        var cut = noWalkable
                 ? LiliFixedLines.line(LiliFixedLines.Line.NO_WALKABLE_PLACE)
                 : withoutPlacesLine(guide);
         return renderer.dialogue(null, ConversationIntent.RECOMMENDATION, List.of(), List.of(cut), List.of(),
-                Termination.COMPLETED, 0, List.of()).toBuilder().location(guide).build();
+                Termination.COMPLETED, 0, List.of()).toBuilder().location(guide).accessGuide(noWalkable ? ACCESS_GUIDE : null).build();
     }
 
     private DialogueCut withoutPlacesLine(LocationGuide guide) {

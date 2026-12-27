@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-BODY_CONDITION = "body_condition_v3"
+BODY_CONDITION = "body_condition_v4"
 JUDGMENT = "recommendation_judgment_v1"
 
 

@@ -15,7 +15,7 @@ import com.yollo.TravelMate.domain.place.location.LocationQuery;
  * @param kakaoPlaceId 카카오 후보 가운데 사용자가 고른 곳, 없으면 null
  * @param wanted 말을 나눠 담은 조건과 실제로 쓴 범위. 분석하기 전에 끝난 작업이면 null
  * @param shownPlaceIds 이 추천 전까지 화면에 보여 준 장소
- * @param rest 몸 상태를 말해 다닐 수 있다고 적힌 곳에서만 찾았으면 몸 상태를 뺀 나머지 바람, 아니면 null
+ * @param rest 다닐 수 있다고 적힌 곳에서만 찾았으면 몸 상태를 뺀 나머지 바람, 아니면 null. 있는지가 곧 표시이고 몸 상태는 담지 않는다
  */
 public record SearchMemory(
         String message,

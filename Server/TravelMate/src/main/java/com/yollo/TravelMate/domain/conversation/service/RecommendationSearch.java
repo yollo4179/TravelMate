@@ -50,6 +50,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class RecommendationSearch {
 
+    private static final String CONTENT_TYPE = "관광지";
     private static final PlaceSearchContext NO_FILTERS = new PlaceSearchContext(null, null, null, List.of(), null);
     /** 위치를 묻는 말에 역 이름으로만 한 답: "서울역", "음... 서울역이요". */
     private static final Pattern STATION_ANSWER = Pattern.compile(
@@ -74,7 +75,7 @@ public class RecommendationSearch {
     /**
      * @param location 위치로 찾지 않았으면 null
      * @param walkableOnly 몸 상태를 말해 다닐 수 있다고 적힌 곳에서만 찾았는가
-     * @param unusableSentences 장소마다 근거로 쓰지 않을 문장을 찾는 규칙. 지금은 맞지 않는 소개와 가려는 날 멈춘 시설
+     * @param unusableSentences 장소마다 근거로 쓰지 않을 문장을 찾는 규칙. 지금은 맞지 않는 소개, 가려는 날 멈춘 시설, 좁혀 찾을 때는 분류 이름만 있는 문장
      */
     public record Found(
             Prepared prepared,
@@ -243,7 +244,13 @@ public class RecommendationSearch {
         Map<Long, Pattern> unusable = new HashMap<>(closed.sentences());
         details.values().stream().filter(detail -> detail.outdatedSentence() != null).forEach(detail ->
                 unusable.merge(detail.placeId(), Pattern.compile(Pattern.quote(detail.outdatedSentence())), VisitClosures::either));
+        if (walkableOnly) details.values().forEach(detail -> unusable.merge(detail.placeId(), categoryOnly(detail.sourceCategory()), VisitClosures::either));
         return new Found(prepared, location, walkableOnly, Map.copyOf(unusable));
+    }
+
+    /** 소개 글은 "관광지. 고궁."처럼 분류로 시작한다. 볼거리를 말한 문장이 아니므로 추천 이유가 될 수 없다. */
+    static Pattern categoryOnly(String sourceCategory) {
+        return Pattern.compile("^\\s*(?:%s|%s)[\\s.]*$".formatted(CONTENT_TYPE, Pattern.quote(Objects.requireNonNullElse(sourceCategory, CONTENT_TYPE))));
     }
 
     /** 근거가 없는 곳이 섞였으면 추천하지 않고 실패시킨다. */

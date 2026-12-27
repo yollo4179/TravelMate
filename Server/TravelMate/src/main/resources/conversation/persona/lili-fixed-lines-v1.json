@@ -48,12 +48,8 @@
     "emotion": "GUIDING"
   },
   "NO_WALKABLE_PLACE": {
-    "text": "다니기 괜찮다고 자료에 적힌 곳 중에는 맞는 데를 못 찾았어.",
+    "text": "다니기 괜찮다고 자료에 적힌 곳 중에는 딱 맞는 데를 못 찾았어. 아래 누리집에서도 찾아봐.",
     "emotion": "CONCERNED"
-  },
-  "BODY_CONDITION_IGNORED": {
-    "text": "몸 상태는 고려하지 않은 추천이야.",
-    "emotion": "GUIDING"
   },
   "JUDGMENT_UNAVAILABLE": {
     "text": "미안, 조건에 맞는지 확인하다가 꼬여 버렸어. 잠시 뒤에 다시 말해 줄래?",

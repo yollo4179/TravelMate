@@ -140,13 +140,14 @@ class RecommendationJobServiceTest {
         assertEquals(cards, stored.path("data"), "execution facts do not rewrite the actual search result");
     }
 
-    /** 이동이 힘든 사람과 가는 질문만 다닐 수 있다고 적힌 곳에서 찾는다. 확인하지 못했으면 추천하되 고려하지 않았다고 알린다. */
+    /** 이동이 힘들 수도 있는 사람과 가는 질문만 다닐 수 있다고 적힌 곳에서 찾는다. 확인하지 못했으면 몸 상태를 말하지 않은 질문처럼 찾는다. */
     @ParameterizedTest
     @CsvSource(nullValues = "-", delimiter = '|', value = {
             "-                                                                                                      | 그대로",
-            "{\"body_condition\":null,\"hard_to_move\":false,\"rest_message\":null,\"rest_query\":null}                 | 그대로",
-            "{\"body_condition\":\"임신\",\"hard_to_move\":true,\"rest_message\":\"궁 알려줘\",\"rest_query\":\"서울 궁\"}  | 좁힘",
-            "답이 아님                                                                                              | 고려하지 않음"
+            "{\"company\":\"SAME_OR_UNSAID\",\"body_condition\":null,\"hard_to_move\":\"NO\",\"rest_message\":null,\"rest_query\":null} | 그대로",
+            "{\"company\":\"SAME_OR_UNSAID\",\"body_condition\":\"임신\",\"hard_to_move\":\"YES\",\"rest_message\":\"궁 알려줘\",\"rest_query\":\"서울 궁\"} | 좁힘",
+            "{\"company\":\"SAME_OR_UNSAID\",\"body_condition\":\"배가 부른\",\"hard_to_move\":\"MAYBE\",\"rest_message\":\"궁 알려줘\",\"rest_query\":\"서울 궁\"} | 좁힘",
+            "답이 아님 | 그대로"
     })
     void onlyAQuestionWithSomeoneWhoStrugglesToMoveIsNarrowed(
             String answer,
@@ -161,47 +162,62 @@ class RecommendationJobServiceTest {
         assertEquals(narrowed ? "서울 궁" : QUERY, searched.get());
         assertEquals(narrowed, stored.path("items").get(0).path("walkableFact").asText().contains("출입구까지 턱이 없음"));
         assertEquals(narrowed, says(stored, LiliFixedLines.Line.WALKABLE_CHECK_AGAIN));
-        assertEquals(expected.equals("고려하지 않음"), says(stored, LiliFixedLines.Line.BODY_CONDITION_IGNORED));
+        assertTrue(stored.path("accessGuide").isNull() || stored.path("accessGuide").isMissingNode());
         assertEquals(!narrowed, judgedMessages().stream().anyMatch(message -> message.content().contains("임신한 아내")));
         verify(jobs).remember(any(), any(), any(), eq(narrowed ? new RemainingWish("궁 알려줘", "서울 궁") : null));
     }
 
-    /** 앞에서 좁혀 찾았으면 다시 찾거나 일부만 바꾼 말도, 확인하지 못했을 때도 좁혀 찾는다. 새로 한 말만 그 말대로 본다. */
+    /** 앞에서 좁혀 찾았으면 다른 사람과 간다고 하기 전까지, 확인하지 못했을 때도 좁혀 찾는다. 좁히지 않았으면 되풀이해도 좁히지 않는다. */
     @ParameterizedTest
-    @CsvSource({
-            "REPEAT,        false, true",
-            "KEEP_LOCATION, false, true",
-            "CONTEXT,       false, false",
-            "CONTEXT,       ,      true"
+    @CsvSource(nullValues = "-", value = {
+            "true,  REPEAT,        CHANGED,        true",
+            "true,  KEEP_LOCATION, SAME_OR_UNSAID, true",
+            "true,  CONTEXT,       SAME_OR_UNSAID, true",
+            "true,  KEEP_LOCATION, CHANGED,        false",
+            "true,  CONTEXT,       CHANGED,        false",
+            "true,  CONTEXT,       -,              true",
+            "false, REPEAT,        -,              false",
+            "false, CONTEXT,       SAME_OR_UNSAID, false"
     })
-    void aFollowUpStaysNarrowed(
+    void aFollowUpStaysNarrowedUntilTheCompanyChanges(
+            boolean narrowedBefore,
             PreviousUse use,
-            Boolean hardToMove,
+            String company,
             boolean narrowed
     ) throws Exception {
         checksBodyCondition = true;
-        bodyCondition = hardToMove == null ? "답이 아님"
-                : "{\"body_condition\":null,\"hard_to_move\":false,\"rest_message\":null,\"rest_query\":null}";
+        bodyCondition = company == null ? "답이 아님"
+                : "{\"company\":\"%s\",\"body_condition\":null,\"hard_to_move\":\"NO\",\"rest_message\":null,\"rest_query\":null}".formatted(company);
         when(jobs.findMemory(any(), eq("owner"))).thenReturn(Optional.of(
-                new SearchMemory("궁 알려줘", QUERY, null, null, null, wanted("궁"), null, new RemainingWish("궁 알려줘", QUERY))));
+                new SearchMemory("궁 알려줘", QUERY, null, null, null, wanted("궁"), null, narrowedBefore ? new RemainingWish("궁 알려줘", QUERY) : null)));
         var stored = run(cards("서순라길"), new ConversationRequest("궁 알려줘", null, List.of())
                 .withLocation(new SearchLocation(null, null, null, null, new PreviousSearch(UUID.randomUUID(), use))));
 
         assertEquals(narrowed, says(stored, LiliFixedLines.Line.WALKABLE_CHECK_AGAIN));
-        assertFalse(says(stored, LiliFixedLines.Line.BODY_CONDITION_IGNORED));
+        verify(jobs).remember(any(), any(), any(), eq(narrowed ? new RemainingWish("궁 알려줘", QUERY) : null));
     }
 
-    /** 다닐 수 있다고 적힌 곳 중에 맞는 데가 없으면 확인하지 못한 곳으로 채우지 않는다. */
+    /** 답을 못 받으면 한 번만 더 묻는다. */
+    @Test
+    void theBodyConditionIsAskedOnceMoreWhenTheAnswerFails() throws Exception {
+        checksBodyCondition = true;
+        bodyCondition = "답이 아님";
+        run(cards("서순라길"));
+        verify(llm, times(2)).chat(anyList(), anyList(), argThat(output -> output.name().equals(LiliTurnContract.BODY_CONDITION_NAME)));
+    }
+
+    /** 다닐 수 있다고 적힌 곳 중에 이유를 인용할 수 있는 데가 없으면 어느 구역에도 채우지 않고 찾아볼 누리집을 알린다. */
     @Test
     void nothingElseFillsANarrowedSearchWithoutAMatch() throws Exception {
         checksBodyCondition = true;
-        bodyCondition = "{\"body_condition\":\"임신\",\"hard_to_move\":true,\"rest_message\":\"궁 알려줘\",\"rest_query\":\"서울 궁\"}";
+        bodyCondition = "{\"company\":\"SAME_OR_UNSAID\",\"body_condition\":\"임신\",\"hard_to_move\":\"YES\",\"rest_message\":\"궁 알려줘\",\"rest_query\":\"서울 궁\"}";
         verdict = "NO_EVIDENCE";
         var stored = run(cards("서순라길"));
 
         assertTrue(stored.path("items").isEmpty());
         assertFalse(stored.path("unconfirmed").isObject() || stored.path("partlyConfirmed").isObject());
         assertTrue(says(stored, LiliFixedLines.Line.NO_WALKABLE_PLACE));
+        assertEquals("https://access.visitkorea.or.kr", stored.path("accessGuide").path("url").asText());
     }
 
     /** 확인된 곳이 없던 검색을 그대로 다시 물으면 앞 답을 쓰고, 바뀐 것이 있으면 다시 찾는다. */

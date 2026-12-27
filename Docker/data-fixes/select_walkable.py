@@ -2,6 +2,7 @@
 
 a) 무장애 정보는 접근로와 출입통로의 글을 아래 규칙으로 고른다.
 b) 소개 글과 후기는 사람이 읽고 고른 문장을 walkable-decisions.json의 해시로 찾는다. 후기 원문은 저장소에 두지 않는다.
+c) 다 도는 데 1시간이 넘는 코스(long_courses)는 다닐 수 있다고 적혀 있어도 뺀다.
 사용법: python select_walkable.py <컨테이너> <사용자> <장소 DB> <검색 DB>
 """
 import hashlib
@@ -72,9 +73,9 @@ def text_row(place_db: list[str], search_db: list[str], decision: dict) -> dict:
 
 def main(container: str, user: str, place_database: str, search_database: str) -> None:
     place_db, search_db = [container, user, place_database], [container, user, search_database]
-    conflicts = {decision["place_id"] for decision in DECISIONS["conflicts"]}
-    official = [row for row in official_rows(place_db) if row["place_id"] not in conflicts]
-    known = {row["place_id"] for row in official} | conflicts
+    left_out = {decision["place_id"] for decision in DECISIONS["conflicts"] + DECISIONS["long_courses"]}
+    official = [row for row in official_rows(place_db) if row["place_id"] not in left_out]
+    known = {row["place_id"] for row in official} | left_out
     texts = [text_row(place_db, search_db, decision) for decision in DECISIONS["text_facts"] if decision["place_id"] not in known]
     today = datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat()
     document = json.dumps([{**row, "checked_on": today} for row in official + texts], ensure_ascii=False)
