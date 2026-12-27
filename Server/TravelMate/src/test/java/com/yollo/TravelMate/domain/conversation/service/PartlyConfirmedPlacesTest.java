@@ -20,6 +20,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -68,6 +69,8 @@ class PartlyConfirmedPlacesTest {
     private final List<List<Long>> askedPlaces = new ArrayList<>();
     /** LLM은 충족이라 했으나 리랭커를 통과하지 못한 곳으로 남는 자리를 채울지. */
     private boolean fillsWithUncertain;
+    // 몸 상태를 말해 다닐 수 있다고 적힌 곳에서만 찾은 질문인가.
+    private boolean narrowed;
     private String answer;
 
     @BeforeEach
@@ -156,6 +159,8 @@ class PartlyConfirmedPlacesTest {
         assertThat(shown("느긋한 한가한 넓은 곳", judged, List.of(judged.get(1)), List.of())).isEmpty();
         opposed.add(1L);
         assertThat(shown("느긋한 한가한 넓은 곳", judged, List.of(), List.of())).containsExactly("다");
+        narrowed = true;
+        assertThat(shown("느긋한 한가한 넓은 곳", judged, List.of(), List.of())).as("몸 상태를 말한 질문").isEmpty();
     }
 
     @Test
@@ -319,16 +324,20 @@ class PartlyConfirmedPlacesTest {
     }
 
     @ParameterizedTest
-    @CsvSource(nullValues = "-", value = {"-, false", "true, true"})
-    void uncertainPlacesAreOffUnlessTheSettingTurnsThemOn(
+    @CsvSource(nullValues = "-", value = {
+            "CONVERSATION_UNCERTAIN_PLACES, partly-confirmed.uncertain.enabled, true",
+            "CONVERSATION_BODY_CONDITION, body-condition.enabled, true",
+            "CONVERSATION_BODY_GUIDE, body-guide.enabled, false"
+    })
+    void eachFeatureFollowsItsDefaultUnlessTheSettingFlipsIt(
             String setting,
-            boolean enabled
+            String property,
+            boolean byDefault
     ) {
-        new ApplicationContextRunner()
+        Stream.of(byDefault, !byDefault).forEach(enabled -> new ApplicationContextRunner()
                 .withInitializer(new ConfigDataApplicationContextInitializer())
-                .withPropertyValues(setting == null ? new String[0] : new String[]{"CONVERSATION_UNCERTAIN_PLACES=" + setting})
-                .run(context -> assertThat(context.getEnvironment().getProperty("travelmate.conversation.partly-confirmed.uncertain.enabled", Boolean.class))
-                        .isEqualTo(enabled));
+                .withPropertyValues(enabled == byDefault ? new String[0] : new String[]{setting + "=" + enabled})
+                .run(context -> assertThat(context.getEnvironment().getProperty("travelmate.conversation." + property, Boolean.class)).isEqualTo(enabled)));
     }
 
     @ParameterizedTest
@@ -417,7 +426,7 @@ class PartlyConfirmedPlacesTest {
     ) {
         var section = section(llm, true);
         var checked = new RerankerSupportCheck(new RelatedUnlessListed(), 0.01).execute(judged);
-        return section.shown(section.execute(section.start(message, judged), judged, checked, recommended, hidden, Map.of()));
+        return section.shown(section.execute(section.start(message, judged), judged, checked, recommended, hidden, Map.of(), !narrowed));
     }
 
     private PartlyConfirmedPlaces section(

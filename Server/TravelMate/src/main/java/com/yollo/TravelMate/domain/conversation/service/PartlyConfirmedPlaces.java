@@ -137,6 +137,7 @@ public class PartlyConfirmedPlaces {
      * @param recommended 확인된 곳
      * @param hidden 앞에서 보여 줬거나 사용자가 뺀 장소
      * @param unusable 장소마다 근거로 쓰지 않을 문장을 찾는 규칙
+     * @param allowsUncertain 몸 상태를 말한 질문에는 확실하지 않은 곳으로 자리를 채우지 않는다
      */
     Optional<CompletableFuture<List<Shown>>> execute(
             Optional<CompletableFuture<Split>> pending,
@@ -144,12 +145,13 @@ public class PartlyConfirmedPlaces {
             List<JudgedPlace> checked,
             List<JudgedPlace> recommended,
             Collection<Long> hidden,
-            Map<Long, Pattern> unusable
+            Map<Long, Pattern> unusable,
+            boolean allowsUncertain
     ) {
         if (pending.isEmpty() || recommended.size() > MAX_CONFIRMED_PLACES) return Optional.empty();
         Set<Long> left = Stream.concat(hidden.stream(), recommended.stream().map(place -> place.place().placeId())).collect(Collectors.toSet());
         List<JudgedPlace> places = judged.stream().filter(place -> !left.contains(place.place().placeId())).toList();
-        boolean fillsWithUncertain = uncertainEnabled && recommended.isEmpty();
+        boolean fillsWithUncertain = uncertainEnabled && allowsUncertain && recommended.isEmpty();
         return called(() -> select(pending.get().join(), places, fillsWithUncertain ? unsupported(checked) : Optional.empty(), unusable));
     }
 

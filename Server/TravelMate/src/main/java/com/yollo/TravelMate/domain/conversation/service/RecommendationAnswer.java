@@ -104,7 +104,8 @@ public class RecommendationAnswer {
                 checked,
                 selection.recommended(),
                 hidden(request, shownBefore),
-                found.unusableSentences()
+                found.unusableSentences(),
+                !found.walkableOnly()
         );
         var confirmed = explained(request, query, found, selection, selected, lines(found, selection, guide)).toBuilder()
                 .location(guide)

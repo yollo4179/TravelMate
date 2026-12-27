@@ -39,13 +39,15 @@ bash rollback.sh rehearsal/target.sh server|databases $REHEARSAL_DIR/old [백업
    설정이 다르면 시작하지 않는다. 장소, 후기, 휴관 등의 수가 `expected-counts.txt`와 다르면 서버를 켜기 전에 멈춘다. 그때는 4번의 `databases`로 되돌린다.
 6. `bash Docker/stack-up.sh`로 서버를 켜고 가입, 로그인, 추천, 일정을 확인한다.
 
-`CONVERSATION_BODY_CONDITION`(다닐 수 있는 곳만 추천)은 꺼 두었으므로 이 순서에 넣지 않았다. 나중에 켠다면 지금 스크립트에 빠진 것은 다음과 같다. 연습하지 않았다.
+**지금 스크립트로는 아직 적용하지 않는다.** `CONVERSATION_BODY_CONDITION`(다닐 수 있는 곳만 추천)을 2026-12-27에 켜기로 했는데, 필요한 표가 스크립트에 없다. 표 없이 켜면 몸 상태를 말한 질문의 추천이 실패한다. 먼저 다음을 더하고 연습을 다시 한다.
 
 - `migrate-places.sh`에 `20261227c_place_accessibility`(표 `tour_accessibility_raw`, `place_walkable`)
 - `export-data.sh`와 `import-places.sh`에 두 표의 자료, `counts.sh`에 두 표의 수(`place_walkable` 191곳). 장소가 늘면 `Docker/data-fixes/select_walkable.py`를 다시 돌린다.
-- `settings.env`와 `runtime.env`에 `CONVERSATION_BODY_CONDITION=true`
+- 설정값은 `settings.env`에 적어 두었다. 앱과 compose의 기본값도 켬이라, 표를 못 넣으면 `runtime.env`에 `CONVERSATION_BODY_CONDITION=false`를 적어 끈다.
 
-`CONVERSATION_BODY_GUIDE`(누리집 안내)는 표가 필요 없고 설정만 있으면 된다. 역시 꺼 두었다.
+`CONVERSATION_UNCERTAIN_PLACES`("확실하지 않음" 표시)도 켠다. 표는 필요 없다.
+
+`CONVERSATION_BODY_GUIDE`(누리집 안내)는 표가 필요 없고 설정만 있으면 된다. 끈 채로 둔다.
 
 원본에만 있던 장소 90곳은 지우지 않고 쓰지 않음(INACTIVE)으로 남는다.
 
