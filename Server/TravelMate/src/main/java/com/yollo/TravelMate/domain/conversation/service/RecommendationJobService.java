@@ -51,6 +51,7 @@ public class RecommendationJobService {
     private final BodyCondition bodyCondition;
     private final BodyGuide bodyGuide;
     private final RecommendationAnswer answers;
+    private final RecommendationFlows flows;
     private final KakaoAnchorDetails kakaoDetails;
     private final ObjectMapper mapper;
     private final ExecutorService executor = new ThreadPoolExecutor(
@@ -244,7 +245,7 @@ public class RecommendationJobService {
     ) {
         if (found.location() != null && !found.location().hasPlaces()) return answers.withoutPlaces(found.location(), found.walkableOnly());
         UnaryOperator<ConversationResponse> noticed = ignoresBody ? RecommendationJobService::withoutBodyCondition : UnaryOperator.identity();
-        return noticed.apply(answers.execute(
+        return noticed.apply(flows.selected().execute(
                 request,
                 query,
                 found,

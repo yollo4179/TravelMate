@@ -140,6 +140,29 @@ class BudgetedProviderTest {
     }
 
     @Test
+    void anOutputCanUseItsOwnModel() {
+        var builder = RestClient.builder().baseUrl("https://mock.invalid/v1");
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var client = new OpenAiLlmClient(builder.build(), "test-key", limits(10_000, 100),
+                new LlmCallGuard(mapper, mock(ExecutionRecorder.class))).inputCountPolicy(InputCountPolicy.LOCAL_BOUND_FIRST)
+                .modelByOutput(java.util.Map.of("recommendation_decision_v1", "gpt-other"));
+        for (var expected : List.of("gpt-other", limits(10_000, 100).model())) {
+            server.expect(requestTo("https://mock.invalid/v1/responses"))
+                    .andExpect(jsonPath("$.model").value(expected))
+                    .andRespond(withSuccess("""
+                            {"status":"completed","id":"response-mock","usage":{"input_tokens":40,"output_tokens":5},
+                             "output":[{"type":"message","content":[{"type":"output_text","text":"{}"}]}]}
+                            """, MediaType.APPLICATION_JSON));
+        }
+        for (var name : List.of("recommendation_decision_v1", "recommendation_judgment_v1")) {
+            try (var scope = ObservationContext.open(TokenBudgetGuardTest.context(new ArrayList<>()))) {
+                client.chat(List.of(LlmMessage.text(LlmMessage.Role.USER, "조용한 곳")), List.of(), new StructuredOutput(name, mapper.createObjectNode().put("type", "object")));
+            }
+        }
+        server.verify();
+    }
+
+    @Test
     void sendsTheTemperatureConfiguredForTheOutput() {
         var judgment = new StructuredOutput("recommendation_judgment_v1", mapper.createObjectNode().put("type", "object"));
         var builder = RestClient.builder().baseUrl("https://mock.invalid/v1");

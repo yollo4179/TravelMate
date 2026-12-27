@@ -33,7 +33,7 @@ public class LiliTurns {
     private final ObjectMapper mapper;
 
     // PLAN_FAILURE is LiLi's reaction to a failed draft job, made inside the job rather than in a conversation turn.
-    public enum Stage { ROUTER, FOLLOW_UP, BODY_CONDITION, JUDGMENT, SUPPORT_CHECK, CONDITION_ROLES, CONDITION_LEVELS, OPPOSING_EVIDENCE, RECOMMENDATION, PLAN_FAILURE }
+    public enum Stage { ROUTER, FOLLOW_UP, BODY_CONDITION, JUDGMENT, DECISION, SUPPORT_CHECK, CONDITION_ROLES, CONDITION_LEVELS, OPPOSING_EVIDENCE, RECOMMENDATION, PLAN_FAILURE }
 
     public record Decision(
             LiliBranch branch,

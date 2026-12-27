@@ -423,7 +423,7 @@ public class PartlyConfirmedPlaces {
         return RecommendationExplainer.quotedNotes(List.of(place)).get(0).lines().stream().filter(line -> line.kind() == Kind.CAUTION);
     }
 
-    private static PlaceNote.Line quoted(
+    static PlaceNote.Line quoted(
             Kind kind,
             Sentence sentence
     ) {
@@ -431,7 +431,7 @@ public class PartlyConfirmedPlaces {
         return new PlaceNote.Line(kind, "%s에 이렇게 나와 있어: “%s”".formatted(source, sentence.text()), List.of(sentence.citation()));
     }
 
-    private static Stream<PlaceNote.Line> line(
+    static Stream<PlaceNote.Line> line(
             Kind kind,
             String title,
             Stream<String> labels

@@ -72,11 +72,20 @@ public record RecommendationEvidence(
             ConversationTool.Result result,
             Map<Long, Pattern> unusable
     ) {
+        return of(result, unusable, JUDGED_PLACES);
+    }
+
+    /** @param limit 앞에서부터 근거를 읽을 장소 수 */
+    static RecommendationEvidence of(
+            ConversationTool.Result result,
+            Map<Long, Pattern> unusable,
+            int limit
+    ) {
         Map<Long, JsonNode> candidates = stream(result.modelData().path("candidates"))
                 .collect(Collectors.toMap(candidate -> candidate.path("placeId").asLong(), Function.identity(), (first, second) -> first));
         List<Place> places = new ArrayList<>();
         int nextId = 1;
-        for (JsonNode card : stream(result.publicData()).limit(JUDGED_PLACES).toList()) {
+        for (JsonNode card : stream(result.publicData()).limit(limit).toList()) {
             long placeId = card.path("placeId").asLong();
             List<Sentence> numbered = new ArrayList<>();
             for (Sentence sentence : sentencesOf(placeId, candidates.get(placeId), result)) {

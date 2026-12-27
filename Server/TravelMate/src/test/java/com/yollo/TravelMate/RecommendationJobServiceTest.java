@@ -403,9 +403,10 @@ class RecommendationJobServiceTest {
                 mock(PlaceConversationEvidence.class), mock(ConversationSearchPipeline.class), new ConversationToolRegistry(List.of()),
                 mock(PlaceCardRepository.class), closures, walkable, mock(RepeatedQuestions.class), mapper);
         var calls = new RetriedCalls(java.time.Duration.ofSeconds(5));
+        var answers = new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), new SkippedModifiers(null, null, null, null, mapper, false), new PartlyConfirmedPlaces(null, null, null, null, null, mapper, false, false, java.time.Duration.ZERO), new RecommendationExplainer(lili, check, mapper),
+                        new ConversationAnswerRenderer(mapper), coverage, mapper);
         var service = new RecommendationJobService(jobs, searches, new BodyCondition(lili, mapper, calls, checksBodyCondition), new BodyGuide(lili, mapper, calls, guidesBody),
-                new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), new SkippedModifiers(null, null, null, null, mapper, false), new PartlyConfirmedPlaces(null, null, null, null, null, mapper, false, false, java.time.Duration.ZERO), new RecommendationExplainer(lili, check, mapper),
-                        new ConversationAnswerRenderer(mapper), coverage, mapper),
+                answers, new RecommendationFlows(List.of(answers), DecisionMethod.STAGED),
                 mock(KakaoAnchorDetails.class), mapper);
         var queued = service.submit("owner", UUID.randomUUID(), request, QUERY);
         assertEquals(ResultType.RECOMMENDATION_JOB, queued.type());

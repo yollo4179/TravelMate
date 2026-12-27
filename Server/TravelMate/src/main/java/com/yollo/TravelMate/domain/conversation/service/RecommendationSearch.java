@@ -144,7 +144,7 @@ public class RecommendationSearch {
             Prepared prepared = evidence.prepare(userUid, turnKey, open.withMessage(query), registry);
             return withCardDetails(prepared, null, closed, walkableOnly);
         }
-        LocationSearchRequest locationRequest = locationRequest(open);
+        LocationSearchRequest locationRequest = locationRequest(open).toBuilder().resultCount(themes.candidates()).build();
         String searchText = themes.query(request.withMessage(wanted.semanticQuery()));
         LocationSearchResponse response = locations.search(
                 new LocationQuery(searchText, wanted.location(), wanted.range(), wanted.excludePlaceNames()),
@@ -295,7 +295,6 @@ public class RecommendationSearch {
                 .selectedPlaceId(sent.selectedPlaceId())
                 .kakaoPlaceId(sent.kakaoPlaceId())
                 .radiusMeters(sent.radiusMeters())
-                .resultCount(RecommendationEvidence.JUDGED_PLACES)
                 .build();
     }
 

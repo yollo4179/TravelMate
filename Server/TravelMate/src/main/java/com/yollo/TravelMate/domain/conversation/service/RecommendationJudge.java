@@ -91,7 +91,7 @@ public class RecommendationJudge {
         var input = mapper.createObjectNode().put("message", request.message()).put("searchQuery", query);
         if (!applied.labels().isEmpty()) input.set("appliedByServer", mapper.valueToTree(applied.labels()));
         var places = input.putArray("places");
-        evidence.places().stream().filter(place -> !place.sentences().isEmpty()).forEach(place -> places.add(view(place)));
+        evidence.places().stream().filter(place -> !place.sentences().isEmpty()).forEach(place -> places.add(view(mapper, place)));
         return judged(lili.answer(LiliTurns.Stage.JUDGMENT, LiliPrompts.Prompt.JUDGMENT, request, input,
                 LiliTurnContract.JUDGMENT_NAME, LiliTurnContract.judgmentSchema()), applied, evidence, checksSights);
     }
@@ -104,7 +104,7 @@ public class RecommendationJudge {
     ) {
         // 거리와 지역은 코드가 이미 확인했다. LLM이 조건으로 적었어도 그 판정은 쓰지 않는다. 판정은 순번으로 찾으므로 자리는 남긴다.
         List<Optional<String>> conditions = StreamSupport.stream(answer.path("conditions").spliterator(), false)
-                .map(condition -> applied.withoutApplied(condition.asText().strip()).filter(text -> checksSights || !NOTHING_ASKED.matcher(text).matches())).toList();
+                .map(condition -> applied.withoutApplied(condition.asText().strip()).filter(text -> checksSights || !isNothingAsked(text))).toList();
         // 같은 장소를 두 번 답하면 어느 쪽이 맞는지 알 수 없어 둘 다 버린다.
         Map<Long, List<JsonNode>> answers = StreamSupport.stream(answer.path("places").spliterator(), false)
                 .collect(Collectors.groupingBy(place -> place.path("placeId").asLong()));
@@ -152,7 +152,15 @@ public class RecommendationJudge {
         return Verdict.NO_EVIDENCE;
     }
 
-    private ObjectNode view(Place place) {
+    /** 바라는 점을 말하지 않았을 때 LLM이 채우는 말인가. */
+    static boolean isNothingAsked(String condition) {
+        return NOTHING_ASKED.matcher(condition).matches();
+    }
+
+    static ObjectNode view(
+            ObjectMapper mapper,
+            Place place
+    ) {
         var node = mapper.createObjectNode().put("placeId", place.placeId()).put("name", place.name());
         node.set("sentences", sentences(mapper, place.sentences()));
         return node;
@@ -166,6 +174,10 @@ public class RecommendationJudge {
         sentences.forEach(sentence -> array.addObject()
                 .put("id", sentence.id()).put("from", sentence.kind().label()).put("text", sentence.text()));
         return array;
+    }
+
+    static List<String> texts(JsonNode array) {
+        return StreamSupport.stream(array.spliterator(), false).map(JsonNode::asText).distinct().toList();
     }
 
     static List<Integer> ids(JsonNode array) {

@@ -129,7 +129,7 @@ public class ConditionRoles {
         Map<Integer, JsonNode> answers = StreamSupport.stream(answer.path("conditions").spliterator(), false)
                 .collect(Collectors.toMap(condition -> condition.path("id").asInt(), condition -> condition));
         if (answers.size() != conditions.size()) throw new IllegalArgumentException("이름표를 받지 못한 조건이 있습니다.");
-        List<String> placeTypes = texts(answer.path("placeTypes"));
+        List<String> placeTypes = RecommendationJudge.texts(answer.path("placeTypes"));
         Map<String, Role> answered = IntStream.range(0, conditions.size()).boxed().collect(Collectors.toMap(conditions::get,
                 index -> role(conditions.get(index), Role.valueOf(answers.get(index + 1).path("role").asText()), placeTypes)));
         Map<String, Role> byCondition = withOnlyWishAsPurpose(answered);
@@ -138,7 +138,7 @@ public class ConditionRoles {
                 IntStream.range(0, conditions.size()).boxed().collect(Collectors.toMap(conditions::get, index -> answers.get(index + 1).path("label").asText().strip())),
                 saysOr(message) ? anyOf(conditions, byCondition, answer.path("anyOf")) : List.of(),
                 placeTypes,
-                texts(answer.path("excludedPlaceTypes"))
+                RecommendationJudge.texts(answer.path("excludedPlaceTypes"))
         );
     }
 
@@ -173,7 +173,4 @@ public class ConditionRoles {
                 .toList();
     }
 
-    private static List<String> texts(JsonNode array) {
-        return StreamSupport.stream(array.spliterator(), false).map(JsonNode::asText).distinct().toList();
-    }
 }

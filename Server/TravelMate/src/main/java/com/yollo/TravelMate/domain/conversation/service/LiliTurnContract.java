@@ -25,6 +25,7 @@ public final class LiliTurnContract {
     public static final String ROUTER_NAME = "lili_router_v1";
     public static final String REPLY_NAME = "lili_reply_v1";
     public static final String JUDGMENT_NAME = "recommendation_judgment_v1";
+    public static final String DECISION_NAME = "recommendation_decision_v1";
     public static final String BODY_GUIDE_NAME = "body_condition_v2";
     public static final String BODY_CONDITION_NAME = "body_condition_v4";
     /** 시험한 방법과 같은 요청이 되도록 시험 때의 이름을 그대로 쓴다. */
@@ -39,6 +40,11 @@ public final class LiliTurnContract {
     // Longer than any 시·군·구 name; a sentence in this field is not a district and resolves to nothing.
     private static final int MAX_CITY_LENGTH = 20;
     public static final int MAX_CONDITIONS = 4;
+    /** 종류까지 조건으로 적는다. */
+    private static final int MAX_DECISION_CONDITIONS = MAX_CONDITIONS + 1;
+    /** 종류나 반대 근거로 빠져도 3곳이 남을 만큼. */
+    private static final int MAX_DECIDED_PLACES = 8;
+    private static final int MAX_SHOWN_SENTENCES = 2;
     /** 한 문장에서 말하는 장소 종류로 넉넉하다. */
     private static final int MAX_PLACE_TYPES = 5;
     private static final int MAX_CONDITION_LENGTH = 40;
@@ -123,6 +129,30 @@ public final class LiliTurnContract {
         properties.put("conditions", array(ToolSchemas.text(MAX_CONDITION_LENGTH), 1, MAX_CONDITIONS));
         properties.put("places", array(ToolSchemas.object(place), 1, RecommendationEvidence.JUDGED_PLACES));
         return ToolSchemas.object(properties);
+    }
+
+    /** 조건을 먼저 나누고, 장소마다 근거를 적으면서 추천할 순서대로 늘어놓게 한다. */
+    public static JsonNode decisionSchema(List<String> placeTypes) {
+        var condition = new LinkedHashMap<String, JsonNode>();
+        condition.put("text", ToolSchemas.text(MAX_CONDITION_LENGTH));
+        condition.put("role", enumeration(Arrays.asList(ConditionRoles.Role.values())));
+        var evidence = new LinkedHashMap<String, JsonNode>();
+        evidence.put("condition", ToolSchemas.integer(1, MAX_DECISION_CONDITIONS));
+        evidence.put("supports", array(ToolSchemas.integer(1, MAX_SENTENCE_ID), 0, MAX_SHOWN_SENTENCES));
+        evidence.put("opposes", array(ToolSchemas.integer(1, MAX_SENTENCE_ID), 0, MAX_SHOWN_SENTENCES));
+        var place = new LinkedHashMap<String, JsonNode>();
+        place.put("placeId", ToolSchemas.integer(1, Long.MAX_VALUE));
+        place.put("evidence", array(ToolSchemas.object(evidence), 0, MAX_DECISION_CONDITIONS));
+        var properties = new LinkedHashMap<String, JsonNode>();
+        properties.put("conditions", array(ToolSchemas.object(condition), 1, MAX_DECISION_CONDITIONS));
+        properties.put("placeTypes", placeTypeIds(placeTypes));
+        properties.put("excludedPlaceTypes", placeTypeIds(placeTypes));
+        properties.put("places", array(ToolSchemas.object(place), 0, MAX_DECIDED_PLACES));
+        return ToolSchemas.object(properties);
+    }
+
+    private static JsonNode placeTypeIds(List<String> placeTypes) {
+        return placeTypes.isEmpty() ? array(ToolSchemas.text(1), 0, 0) : array(labels(placeTypes), 0, placeTypes.size());
     }
 
     /** 무엇이 빠졌는지 먼저 적은 뒤 판정하게 한다. missing은 빈 문자열일 수 있다. */

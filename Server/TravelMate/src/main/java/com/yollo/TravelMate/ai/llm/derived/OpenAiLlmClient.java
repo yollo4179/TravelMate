@@ -24,7 +24,6 @@ public class OpenAiLlmClient implements LlmStrategy {
     /** 스트리밍 호출의 출력 토큰 상한. 화면에 바로 보이는 대화 답변은 짧게 유지해 비용과 대기 시간을 줄인다. */
     private static final int MAX_STREAM_OUTPUT_TOKENS = 512;
     private final RestClient restClient;
-    private final String model;
     private final String apiKey;
     private final int maxOutputTokens;
     private final TokenBudget.Limits limits;
@@ -39,6 +38,8 @@ public class OpenAiLlmClient implements LlmStrategy {
     private Map<String, ReasoningMode> reasoningByOutput = Map.of();
     // 같은 입력의 판정이 되도록 덜 흔들리게 한다. 추론을 켠 호출은 공급자가 temperature를 거절하므로 함께 쓰지 않는다.
     private Map<String, Double> temperatureByOutput = Map.of();
+    // 응답 종류마다 다른 모델. 없으면 기본 모델이다.
+    private Map<String, String> modelByOutput = Map.of();
     private InputCountPolicy inputCountPolicy = InputCountPolicy.PROVIDER_ALWAYS;
     /** 대화 호출(chat)을 스트리밍으로 보낼지. true면 도구 호출과 답변을 만들어지는 대로 받는다(openai.streaming-enabled). */
     private boolean streamingEnabled;
@@ -56,6 +57,7 @@ public class OpenAiLlmClient implements LlmStrategy {
             @Value("${openai.tool-contract-mode:CANONICAL}") OpenAiToolContracts.Mode toolContractMode,
             @Value("${openai.conversation-response-format:PROMPT_ONLY}") ConversationResponseFormat responseFormat,
             @Value("${openai.reasoning-mode:DISABLED}") ReasoningMode reasoningMode,
+            @Value("${openai.model-by-output:}") String modelByOutput,
             @Value("${openai.reasoning-by-output:}") String reasoningByOutput,
             @Value("${openai.temperature-by-output:}") String temperatureByOutput,
             @Value("${openai.evaluation-budget-requirement:OPTIONAL}") BatchBudgetRequirement budgetRequirement,
@@ -68,6 +70,7 @@ public class OpenAiLlmClient implements LlmStrategy {
                 .provider(LlmProvider.OPENAI).model(model).contextTokens(contextTokens).outputReservation(maxOutputTokens)
                 .modelOutputLimit(modelOutputLimit).limitsModel(limitsModel).limitsSource(limitsSource).build(), guard, toolContractMode, batchBudget, responseFormat);
         this.reasoningMode = java.util.Objects.requireNonNull(reasoningMode);
+        this.modelByOutput = byOutput(modelByOutput, java.util.function.Function.identity());
         this.reasoningByOutput = byOutput(reasoningByOutput, ReasoningMode::valueOf);
         this.temperatureByOutput = byOutput(temperatureByOutput, Double::valueOf);
         this.budgetRequirement = java.util.Objects.requireNonNull(budgetRequirement);
@@ -85,6 +88,11 @@ public class OpenAiLlmClient implements LlmStrategy {
     /** Overrides the reasoning mode for the named structured outputs, e.g. {"lili_router_v1": LOW}. */
     public OpenAiLlmClient reasoningByOutput(Map<String, ReasoningMode> modes) {
         this.reasoningByOutput = Map.copyOf(modes);
+        return this;
+    }
+
+    public OpenAiLlmClient modelByOutput(Map<String, String> models) {
+        this.modelByOutput = Map.copyOf(models);
         return this;
     }
 
@@ -164,7 +172,6 @@ public class OpenAiLlmClient implements LlmStrategy {
             ConversationResponseFormat responseFormat
     ) {
         this.restClient = restClient;
-        this.model = limits.model();
         this.apiKey = apiKey;
         this.maxOutputTokens = Math.toIntExact(limits.outputReservation());
         this.limits = limits;
@@ -243,8 +250,9 @@ public class OpenAiLlmClient implements LlmStrategy {
             Consumer<String> onTextDelta
     ) {
         var preparedTools = OpenAiToolContracts.prepare(tools, toolContractMode);
+        TokenBudget.Limits limits = limits(output);
         Map<String, Object> request = new LinkedHashMap<>();
-        request.put("model", model);
+        request.put("model", limits.model());
         request.put("prompt_cache_key", promptCacheKey(output, jsonOutput, tools));
         request.put("input", messages.stream().flatMap(message -> wireItems(message).stream()).toList());
         request.put("stream", onTextDelta != null);
@@ -294,7 +302,7 @@ public class OpenAiLlmClient implements LlmStrategy {
             return guard.call(limits, wireRequest, () -> {
                     if (budgetRequirement == BatchBudgetRequirement.REQUIRED) batchBudget.requireConfigured();
                     reservation.set(batchBudget.reserve(limits));
-                    var counted = countInput(wireRequest);
+                    var counted = countInput(wireRequest, limits);
                     countedInput.set(counted);
                     return counted;
                 },
@@ -320,7 +328,16 @@ public class OpenAiLlmClient implements LlmStrategy {
         return tools.isEmpty() ? "travelmate-text" : "travelmate-conversation_answer_v1";
     }
 
-    private TokenBudget.Count countInput(JsonNode wireRequest) {
+    /** shortcut: 따로 정한 모델도 기본 모델의 한도를 넘지 않게 부른다. 한도가 더 작은 모델을 쓰려면 모델마다 한도를 받아야 한다. */
+    private TokenBudget.Limits limits(StructuredOutput output) {
+        String chosen = output == null ? null : modelByOutput.get(output.name());
+        return chosen == null ? limits : limits.toBuilder().model(chosen).limitsModel(chosen).build();
+    }
+
+    private TokenBudget.Count countInput(
+            JsonNode wireRequest,
+            TokenBudget.Limits limits
+    ) {
         var countRequest = JSON.createObjectNode();
         for (String name : List.of("model", "input", "tools", "text", "parallel_tool_calls")) {
             if (wireRequest.has(name)) countRequest.set(name, wireRequest.get(name));

@@ -41,7 +41,7 @@ import lombok.RequiredArgsConstructor;
 /** 판정 후 설명: 근거에 번호 붙이기 → 조건 판정 → 근거가 조건을 말하는지 확인 → 모두 확인된 곳만 고르기 → 고른 곳만 설명하기. */
 @Component
 @RequiredArgsConstructor
-public class RecommendationAnswer {
+public class RecommendationAnswer implements RecommendationFlow {
     private static final Logger log = LoggerFactory.getLogger(RecommendationAnswer.class);
     private static final AccessGuide ACCESS_GUIDE = new AccessGuide("열린관광 모두의 여행", "https://access.visitkorea.or.kr", false);
     private static final AccessGuide BODY_GUIDE = new AccessGuide(ACCESS_GUIDE.label(), ACCESS_GUIDE.url(), true);
@@ -57,11 +57,12 @@ public class RecommendationAnswer {
     private final PlaceCoverageService coverage;
     private final ObjectMapper mapper;
 
-    /**
-     * @param shownBefore 앞에서 보여 준 장소. "조건이 딱 확인되지는 않은 곳"에만 넣지 않는다
-     * @param onSelected 설명을 기다리지 않고 먼저 보여 줄, 조건이 확인된 장소를 받는다
-     * @param onConfirmed "조건이 딱 확인되지는 않은 곳"이 아직 준비되지 않았을 때, 그것만 빠진 답을 먼저 받는다
-     */
+    @Override
+    public boolean supports(DecisionMethod method) {
+        return method == DecisionMethod.STAGED;
+    }
+
+    @Override
     public ConversationResponse execute(
             ConversationRequest request,
             String query,
@@ -71,13 +72,9 @@ public class RecommendationAnswer {
             Consumer<ConversationTool.Result> onSelected,
             Consumer<ConversationResponse> onConfirmed
     ) {
+        var empty = withoutCandidates(found);
+        if (empty.isPresent()) return empty.get();
         var result = found.prepared().result();
-        if (result == null || result.type() != ResultType.PLACES) return withoutJudgment(result, LiliFixedLines.Line.SEARCH_FAILED);
-        if (result.publicData().isEmpty()) {
-            return found.walkableOnly()
-                    ? withoutJudgment(result, LiliFixedLines.Line.NO_WALKABLE_PLACE).toBuilder().accessGuide(ACCESS_GUIDE).build()
-                    : withoutJudgment(result, LiliFixedLines.Line.NO_RESULTS);
-        }
         List<JudgedPlace> judged;
         Optional<List<JudgedPlace>> supported;
         Optional<CompletableFuture<ConditionLevels.Split>> levels;
@@ -88,9 +85,7 @@ public class RecommendationAnswer {
             supported = supports.execute(judged);
         } catch (Exception exception) {
             log.warn("추천 판정 실패: {}", FailureCause.of(exception));
-            // 조건에 맞는지 모르는 장소를 추천으로 내보내지 않는다.
-            return renderer.liliFallback(cards(result, List.of()), LiliTurns.termination(exception), JUDGMENT_ONLY, List.of()).toBuilder()
-                    .location(found.location() == null ? null : found.location().withoutWider()).build();
+            return withoutDecision(result, found, exception);
         }
         // 근거를 확인하지 못했으면 충족한 조건이 하나도 없는 것으로 보고, 추천 대신 확실하지 않은 곳으로만 보인다.
         var checked = supported.orElseGet(() -> judged.stream().map(place -> place.recheckedMet(condition -> Condition.unknown(condition.text()))).toList());
@@ -105,8 +100,7 @@ public class RecommendationAnswer {
                 allConfirmed.left()
         ));
         if (supported.isPresent() && found.walkableOnly() && selection.recommended().size() <= PartlyConfirmedPlaces.MAX_CONFIRMED_PLACES) levels = partlyConfirmed.start(request.message(), judged);
-        // 3곳을 다 채웠으면 넓힐 까닭이 없다. 모자라도 넓히는 것은 사용자가 고른다.
-        var guide = found.location() != null && selection.isFull() ? found.location().withoutWider() : found.location();
+        var guide = guide(found, selection);
         var selected = cards(result, selection.recommended());
         if (!selection.unchecked().isEmpty()) onSelected.accept(selected);
         // 설명을 만드는 동안 함께 찾아 기다리는 시간을 줄인다.
@@ -128,6 +122,49 @@ public class RecommendationAnswer {
         partly.filter(pending -> !pending.isDone()).ifPresent(pending -> onConfirmed.accept(confirmed));
         return withPartly(confirmed, result, partlyConfirmed.shown(partly).stream()
                 .filter(shown -> !found.walkableOnly() || !shown.place().met().isEmpty()).toList());
+    }
+
+    /** 정할 후보가 없을 때의 답. 후보가 있으면 빈 값이다. */
+    Optional<ConversationResponse> withoutCandidates(RecommendationSearch.Found found) {
+        var result = found.prepared().result();
+        if (result == null || result.type() != ResultType.PLACES) return Optional.of(withoutJudgment(result, LiliFixedLines.Line.SEARCH_FAILED));
+        if (!result.publicData().isEmpty()) return Optional.empty();
+        return Optional.of(found.walkableOnly()
+                ? withoutJudgment(result, LiliFixedLines.Line.NO_WALKABLE_PLACE).toBuilder().accessGuide(ACCESS_GUIDE).build()
+                : withoutJudgment(result, LiliFixedLines.Line.NO_RESULTS));
+    }
+
+    /** 조건에 맞는지 모르는 장소를 추천으로 내보내지 않는다. */
+    ConversationResponse withoutDecision(
+            ConversationTool.Result result,
+            RecommendationSearch.Found found,
+            Exception exception
+    ) {
+        return renderer.liliFallback(cards(result, List.of()), LiliTurns.termination(exception), JUDGMENT_ONLY, List.of()).toBuilder()
+                .location(found.location() == null ? null : found.location().withoutWider()).build();
+    }
+
+    /** 카드에 적을 글까지 정해진 추천. LLM을 더 부르지 않는다. */
+    ConversationResponse selected(
+            ConversationTool.Result result,
+            RecommendationSearch.Found found,
+            RecommendationSelection selection,
+            List<PlaceNote> notes,
+            int modelTurns
+    ) {
+        var guide = guide(found, selection);
+        return answer(cards(result, selection.recommended()), notes, lines(found, selection, guide), modelTurns).toBuilder()
+                .location(guide)
+                .accessGuide(found.walkableOnly() && selection.recommended().isEmpty() ? ACCESS_GUIDE : null)
+                .build();
+    }
+
+    /** 3곳을 다 채웠으면 넓힐 까닭이 없다. 모자라도 넓히는 것은 사용자가 고른다. */
+    private static LocationGuide guide(
+            RecommendationSearch.Found found,
+            RecommendationSelection selection
+    ) {
+        return found.location() != null && selection.isFull() ? found.location().withoutWider() : found.location();
     }
 
     private static List<DialogueCut> lines(

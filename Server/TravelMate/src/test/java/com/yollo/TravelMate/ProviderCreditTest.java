@@ -51,6 +51,7 @@ import com.yollo.TravelMate.domain.conversation.service.BodyCondition;
 import com.yollo.TravelMate.domain.conversation.service.BodyGuide;
 import com.yollo.TravelMate.domain.conversation.service.KakaoAnchorDetails;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationAnswer;
+import com.yollo.TravelMate.domain.conversation.service.RecommendationFlows;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationJobService;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationSearch;
 import com.yollo.TravelMate.domain.place.location.LocationQueryParser;
@@ -124,7 +125,7 @@ class ProviderCreditTest {
         when(jobs.get(any(), anyString())).thenAnswer(call -> Optional.of(
                 new RecommendationJobResponse(call.getArgument(0), JobStatus.QUEUED, "status", null, null, null)));
         when(searches.understand(any(), any(), any(), any())).thenThrow(new ProviderCreditException("status=429 code=insufficient_quota"));
-        new RecommendationJobService(jobs, searches, new BodyCondition(null, mapper, null, false), new BodyGuide(null, mapper, null, false), mock(RecommendationAnswer.class), mock(KakaoAnchorDetails.class), mapper)
+        new RecommendationJobService(jobs, searches, new BodyCondition(null, mapper, null, false), new BodyGuide(null, mapper, null, false), mock(RecommendationAnswer.class), mock(RecommendationFlows.class), mock(KakaoAnchorDetails.class), mapper)
                 .submit("owner", UUID.randomUUID(), new ConversationRequest(QUESTION, null, List.of()), QUESTION);
         verify(jobs, timeout(5000)).update(any(), eq(JobStatus.FAILED), isNull(), eq("지금은 추천을 할 수 없어. 잠시 뒤에 다시 물어봐 줘."));
         verify(searches, times(1)).understand(any(), any(), any(), any());
