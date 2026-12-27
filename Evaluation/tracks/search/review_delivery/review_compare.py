@@ -1,6 +1,6 @@
 """후기를 모두 넣었을 때와 아닐 때의 비교. 질문을 모으고, 근거를 가려 섞고, 고정한 라벨로 센다. LLM은 부르지 않는다.
 
-사용법: python -X utf8 compare.py <prepare|blind|score> <결과 폴더>
+사용법: python -X utf8 review_compare.py <prepare|blind|score> <결과 폴더>
 후기 원문은 결과 폴더에만 쓴다. score가 화면에 쓰는 표에는 원문이 없다.
 """
 import hashlib

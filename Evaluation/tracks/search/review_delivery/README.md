@@ -52,8 +52,8 @@
 
 ## 순서
 
-1. `python -X utf8 compare.py prepare <결과 폴더>`: 질문과 저장된 답을 모은다.
+1. `python -X utf8 review_compare.py prepare <결과 폴더>`: 질문과 저장된 답을 모은다.
 2. `bash run.sh <결과 폴더> off NEAREST 0.62`, `bash run.sh <결과 폴더> on ALL 1.25`
 3. 후기를 읽는 시간을 재어 `<결과 폴더>/review-read-times.jsonl`에 `{"id", "ms"}`로 둔다(모델 서버와 검색 서버만 부른다).
-4. `python -X utf8 compare.py blind <결과 폴더>`: 후보가 같은지 확인하고, 섞어서 가린 근거를 쓴다.
-5. 라벨을 고정한 뒤 `python -X utf8 compare.py score <결과 폴더>`
+4. `python -X utf8 review_compare.py blind <결과 폴더>`: 후보가 같은지 확인하고, 섞어서 가린 근거를 쓴다.
+5. 라벨을 고정한 뒤 `python -X utf8 review_compare.py score <결과 폴더>`

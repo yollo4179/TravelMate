@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from compare import Label, require_same_candidates, summary, write  # noqa: E402
+from review_compare import Label, require_same_candidates, summary, write  # noqa: E402
 
 DESCRIPTION, REVIEW = "넓은 공원이다.", "바람이 시원했다."
 
