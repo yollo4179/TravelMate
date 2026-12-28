@@ -326,29 +326,39 @@ class RecommendationSearch:
         return await self._attach_original_fields(strategy.scope_rows(documents, observation), observation)
 
     async def _retrieve_base_and_review(self, candidates: list[dict[str, Any]], vector: str) -> list[dict[str, Any]]:
-        """후보 장소마다 질문과 가장 가까운 기본 설명 하나와 방문 후기 하나를 읽는다. 후기가 없으면 비워 둔다."""
-        def nearest(condition: str) -> str:
+        """후보 장소마다 질문과 가장 가까운 기본 설명 하나와 방문 후기 하나를 읽는다. 후기가 없으면 비워 둔다.
+
+        순위는 가장 가까운 설명 하나로 매기지만, 근거로는 설명 전부를 준다. 긴 설명은 여러 청크로 나뉘어 있어
+        하나만 주면 "도심에 있다" 같은 마지막 한 문장만 전달될 수 있다.
+        """
+        def chunks(condition: str) -> str:
             return f"""
                 SELECT c.document || jsonb_build_object('context_version', a.context_version,
                            'metadata', s.document->'metadata') AS document,
-                       1 - (c.embedding <=> $1::vector) AS score
+                       1 - (c.embedding <=> $1::vector) AS score, r.source_id, r.start_offset, a.slot
                 FROM place_active_chunks a
                 JOIN retrieval_chunk_contexts c USING(chunk_id, context_version)
                 JOIN retrieval_chunks r USING(chunk_id)
                 JOIN retrieval_source_versions s USING(source_id, source_version)
                 WHERE a.place_id = p.place_id AND a.role = 'subject' AND c.embedding IS NOT NULL AND {condition}
-                ORDER BY c.embedding <=> $1::vector, a.slot LIMIT 1
             """
+
+        def nearest(condition: str) -> str:
+            return f"SELECT * FROM ({chunks(condition)}) found ORDER BY score DESC, slot LIMIT 1"
 
         is_base = "c.document->>'source_type' = $3 AND c.document->'generation'->>'provider' IS DISTINCT FROM $4"
         is_review = "c.document->'generation'->>'provider' = $4 AND c.document->'generation'->>'aspect' = ANY($5::text[])"
         query = f"""
             SELECT p.place_id, p.source_version, p.name, p.description, base.document AS evidence,
                    COALESCE(base.score, 1 - (p.embedding <=> $1::vector)) AS semantic_score,
-                   review.document AS review, review.score AS review_score
+                   review.document AS review, review.score AS review_score, whole.documents AS descriptions
             FROM place_embeddings p
             LEFT JOIN LATERAL ({nearest(is_base)}) base ON true
             LEFT JOIN LATERAL ({nearest(is_review)}) review ON true
+            LEFT JOIN LATERAL (
+                SELECT jsonb_agg(document || jsonb_build_object('semantic_score', score) ORDER BY source_id, start_offset) AS documents
+                FROM ({chunks(is_base)}) found
+            ) whole ON true
             WHERE p.place_id = ANY($2::bigint[]) AND p.document_status = 'READY'
               AND p.source_version = p.latest_seen_version
         """

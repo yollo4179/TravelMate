@@ -94,7 +94,7 @@ class NearestChunkInput:
 
 
 class BaseAndReviewInput:
-    """기본 설명 1개와 가장 가까운 방문 후기 최대 1개를 한 글로 이어 장소마다 한 번만 평가한다.
+    """기본 설명 1개와 가장 가까운 방문 후기 최대 1개를 한 글로 이어 장소마다 한 번만 평가한다. 근거에는 기본 설명을 모두 담는다.
 
     질문과의 유사도가 search.review_min_similarity보다 낮은 후기는 붙이지 않는다.
     상관없는 후기를 붙이면 설명만으로 맞던 장소의 점수가 내려간다.
@@ -136,12 +136,8 @@ class BaseAndReviewInput:
             tokenizer,
             max_length,
         ))
-        documents = tuple(
-            {**document, "semantic_score": float(score)}
-            for document, score in ((base, row["semantic_score"]), (review, row["review_score"]))
-            if document
-        )
-        return PlaceInput(text, description, documents)
+        reviews = [{**review, "semantic_score": float(row["review_score"])}] if review else []
+        return PlaceInput(text, description, (*(evidence_document(row["descriptions"]) or []), *reviews))
 
     def rank(
         self,

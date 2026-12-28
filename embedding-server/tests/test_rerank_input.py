@@ -32,9 +32,10 @@ def document(identifier: str, context: str, text: str) -> dict[str, Any]:
     return {"chunk_id": identifier, "context_version": "v1", "context_text": context, "chunk_text": text}
 
 
-def row(place_id: int, *, base: dict | None = None, review: dict | None = None, description: str | None = None) -> dict[str, Any]:
+def row(place_id: int, *, base: dict | None = None, review: dict | None = None, description: str | None = None, others: tuple[dict, ...] = ()) -> dict[str, Any]:
+    descriptions = [{**chunk, "semantic_score": .6} for chunk in (*others, base) if chunk] or None
     return {"place_id": place_id, "source_version": 1, "name": f"장소{place_id}", "description": description,
-            "evidence": base, "semantic_score": .6, "review": review, "review_score": .8 if review else None}
+            "evidence": base, "semantic_score": .6, "review": review, "review_score": .8 if review else None, "descriptions": descriptions}
 
 
 class RerankInputTests(unittest.IsolatedAsyncioTestCase):
@@ -71,6 +72,12 @@ class RerankInputTests(unittest.IsolatedAsyncioTestCase):
         for scores in ([.2], [.2, float("nan")]):
             with self.assertRaises(ValueError):
                 BaseAndReviewInput().rank(None, candidates, inputs, scores)
+
+    async def test_every_description_chunk_becomes_evidence_but_only_the_nearest_is_ranked(self) -> None:
+        first, last = document("b1", "거리.", "골목이 얽혀 있다."), document("b2", "거리.", "외국인도 많다.")
+        place, = await self.build([row(1, base=last, others=(first,), review=document("r", "[분위기] 거리", "활기차다."))])
+        self.assertEqual([chunk["chunk_id"] for chunk in place.documents], ["b1", "b2", "r"])
+        self.assertNotIn("골목이 얽혀 있다.", place.text)
 
     async def test_place_changed_during_the_search_is_rejected(self) -> None:
         for rows in ([], [{**row(1), "source_version": 2}]):

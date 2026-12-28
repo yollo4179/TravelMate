@@ -37,7 +37,7 @@ INSERT INTO confirmed VALUES
     ('1265735', '서서울호수공원', 'FACILITY', '물놀이장', '물놀이', '2026-09-01', '2027-06-30', TRUE, 'https://parks.seoul.go.kr/content.do?key=2604300017'),
     ('127940', '보라매공원', 'FACILITY', '수경시설', '분수|수경', '2026-10-01', '2027-04-30', TRUE, 'https://parks.seoul.go.kr/park/detailView.do?key=2604070019&pIdx=25'),
     ('127940', '보라매공원', 'FACILITY', '테마 물놀이터', '물놀이', '2026-09-01', '2027-06-30', TRUE, 'https://parks.seoul.go.kr/park/detailView.do?key=2604070019&pIdx=25'),
-    ('126825', '용마폭포공원', 'FACILITY', '인공폭포', '폭포(?!\s*공원)', '2026-09-01', '2027-04-30', TRUE, 'https://www.jungnang.go.kr/portal/main/contents.do?menuNo=200371'),
+    ('126825', '용마폭포공원', 'FACILITY', '인공폭포', '폭포(?!\s*(공원|외에도))', '2026-09-01', '2027-04-30', TRUE, 'https://www.jungnang.go.kr/portal/main/contents.do?menuNo=200371'),
     ('1115299', '봉화산근린공원', 'FACILITY', '인공폭포', '폭포', '2026-09-01', '2027-04-30', TRUE, 'https://www.jungnang.go.kr/portal/main/contents.do?menuNo=200602'),
     ('4093663', '별빛내린천', 'FACILITY', '어린이 물놀이장', '물놀이', '2026-09-01', '2027-06-30', TRUE, 'https://gwanakgongdan.or.kr/www/1615'),
     ('2650756', '망우역사문화공원', 'FACILITY', '셔틀버스', '셔틀', '2026-12-01', '2028-02-29', TRUE, 'https://www.manguripark.or.kr/bbs/content.php?co_id=MUP_106010&me_code=106010&lang=en'),
