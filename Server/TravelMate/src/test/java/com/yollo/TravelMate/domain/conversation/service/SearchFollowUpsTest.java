@@ -125,6 +125,30 @@ class SearchFollowUpsTest {
         assertThat(again.location().previous().use()).isEqualTo(PreviousUse.REPEAT);
     }
 
+    /** 고른 뒤에 화면의 필터가 바뀌었어도 앞 검색의 것을 쓰고, 전체로 넓힐 때만 구와 지도 핀을 푼다. */
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", textBlock = """
+            WHOLE_REGION,    -,    조용한 곳
+            NEXT_CANDIDATES, 마포, 홍대입구역 조용한 곳
+            SIMILAR_TYPES,   마포, 홍대입구역 조용한 곳
+            """)
+    void aChosenSearchRepeatsTheEarlierOne(
+            PreviousUse use,
+            String city,
+            String query
+    ) {
+        var before = jobs.findMemory(jobId, OWNER).orElseThrow();
+        when(jobs.findMemory(jobId, OWNER)).thenReturn(Optional.of(new SearchMemory(ASKED, before.query(),
+                new PlaceSearchContext("서울", "마포", null, List.of(9L), null), null, null, before.wanted(), null)));
+
+        var followUp = followUps.execute(turn("아래에서 고름", use, null));
+
+        assertThat(followUp.decision().searchQuery()).isEqualTo(query);
+        assertThat(followUp.turn().request().message()).isEqualTo(ASKED);
+        assertThat(followUp.turn().request().searchContext()).isEqualTo(new PlaceSearchContext("서울", city, null, List.of(9L), null));
+        assertThat(followUp.turn().request().location().previous().use()).isEqualTo(use);
+    }
+
     @Test
     void whenNoCardWasShownThereIsNothingToDropAndTheSameSearchAnswersAgain() {
         var asked = turn("여기는 빼고 다른 데", PreviousUse.CONTEXT, null).request();

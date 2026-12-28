@@ -75,6 +75,14 @@
     "text": "으음, 찾아봤는데 말한 조건에 맞는 데가 안 보여… 조건을 조금 바꿔서 다시 볼까?",
     "emotion": "THINKING"
   },
+  "NOTHING_FITS": {
+    "text": "딱 맞는 곳은 못 찾았어. 아래에서 고르면 더 찾아볼게.",
+    "emotion": "THINKING"
+  },
+  "SIMILAR_FOUND": {
+    "text": "비슷한 곳이야. 무엇이 다른지는 카드에 적어 뒀어.",
+    "emotion": "GUIDING"
+  },
   "REPLY_UNAVAILABLE": {
     "text": "미안, 방금은 내가 대답을 제대로 못 만들었어. 한 번만 다시 말해 줄래?",
     "emotion": "CONCERNED"

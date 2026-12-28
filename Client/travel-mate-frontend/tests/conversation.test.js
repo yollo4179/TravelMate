@@ -18,6 +18,7 @@ import {
   scopeLabel,
   placeDistance,
   locationChoices,
+  nextSearchChoices,
   placeTexts,
   plainText,
   sameSentence,
@@ -315,6 +316,14 @@ test('a wider range and same-named places are choices, never applied by themselv
     [{ label: '시험카페 가나점 (중구)', location: { kakaoPlaceId: '91' } }],
   )
   assert.deepEqual(locationChoices(undefined), [])
+})
+test('only the searches the server offers become buttons, and pressing one sends back just its use', () => {
+  const offered = [{ use: 'SIMILAR_TYPES', label: '비슷한 곳 보기', placeTypes: ['STREET'], seenPlaceIds: [] }]
+  assert.deepEqual(nextSearchChoices({ nextSearches: offered }), [
+    { label: '비슷한 곳 보기', use: 'SIMILAR_TYPES', location: {} },
+  ])
+  assert.deepEqual(nextSearchChoices({}), [])
+  assert.deepEqual(nextSearchChoices(null), [])
 })
 test('the same sentence is shown once: reason first, then introduction, then quote', () => {
   const line = (text, ...quotes) => ({

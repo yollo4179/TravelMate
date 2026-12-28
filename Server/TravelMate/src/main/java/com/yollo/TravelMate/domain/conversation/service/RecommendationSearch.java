@@ -76,13 +76,24 @@ public class RecommendationSearch {
      * @param location 위치로 찾지 않았으면 null
      * @param walkableOnly 몸 상태를 말해 다닐 수 있다고 적힌 곳에서만 찾았는가
      * @param unusableSentences 장소마다 근거로 쓰지 않을 문장을 찾는 규칙. 지금은 맞지 않는 소개, 가려는 날 멈춘 시설, 좁혀 찾을 때는 분류 이름만 있는 문장
+     * @param similarTypes 말한 종류 대신 비슷한 종류를 찾았으면 그 종류, 아니면 빈 목록
      */
     public record Found(
             Prepared prepared,
             LocationGuide location,
             boolean walkableOnly,
-            Map<Long, Pattern> unusableSentences
-    ) {}
+            Map<Long, Pattern> unusableSentences,
+            List<String> similarTypes
+    ) {
+        public Found(
+                Prepared prepared,
+                LocationGuide location,
+                boolean walkableOnly,
+                Map<Long, Pattern> unusableSentences
+        ) {
+            this(prepared, location, walkableOnly, unusableSentences, List.of());
+        }
+    }
 
     /**
      * 말을 위치, 범위, 찾을 조건으로 나눈다. 말하지 않은 것은 이어지는 말일 때만 앞 추천에서 가져온다.
@@ -97,14 +108,35 @@ public class RecommendationSearch {
     ) {
         LocationQuery before = previous == null ? null : previous.wanted();
         Integer chosenRadius = request.location() == null ? null : request.location().radiusMeters();
-        boolean repeated = before != null && request.location().previous().use() == PreviousUse.REPEAT;
-        LocationQuery wanted = repeated ? before : continued(request, spoken(userUid, request, locationRequest(request), query, before), query, before);
+        boolean repeated = before != null && request.location().previous().use().keepsWanted();
+        LocationQuery wanted = repeated ? repeated(before, request.location().previous().use()) : continued(request, spoken(userUid, request, locationRequest(request), query, before), query, before);
         return chosenRadius == null ? wanted : new LocationQuery(
                 wanted.semanticQuery(),
                 wanted.location(),
                 LocationQuery.Range.within(chosenRadius),
                 wanted.excludePlaceNames()
         );
+    }
+
+    private static LocationQuery repeated(
+            LocationQuery before,
+            PreviousUse use
+    ) {
+        if (use != PreviousUse.WHOLE_REGION) return before;
+        return new LocationQuery(
+                before.semanticQuery(),
+                new LocationQuery.Location(LocationType.NONE, null, null),
+                new LocationQuery.Range(null, null, null, null),
+                before.excludePlaceNames()
+        );
+    }
+
+    /** 이 조건으로 찾을 수 있는 장소 수. 검색 서버와 LLM을 부르지 않는다. */
+    long count(
+            ConversationRequest request,
+            LocationQuery wanted
+    ) {
+        return locations.count(wanted, locationRequest(request), request.searchContext() == null ? null : request.searchContext().area());
     }
 
     private LocationQuery continued(
@@ -141,6 +173,10 @@ public class RecommendationSearch {
         ConversationRequest open = request.withExcludedPlaces(closed.placeIds())
                 .withExcludedPlaces(walkableOnly ? walkable.findUnconfirmedIds() : List.of());
         if (wanted.location().type() == LocationType.NONE) {
+            // 구에서 찾을 때 이름으로 뺀 곳은 전체로 넓혀도 뺀다.
+            if (request.location() != null && request.location().previous() != null && request.location().previous().use().isSearchOption()) {
+                open = open.withExcludedPlaces(locations.named(wanted.excludePlaceNames()));
+            }
             Prepared prepared = evidence.prepare(userUid, turnKey, open.withMessage(query), registry);
             return withCardDetails(prepared, null, closed, walkableOnly);
         }

@@ -407,6 +407,7 @@ class RecommendationJobServiceTest {
                         new ConversationAnswerRenderer(mapper), coverage, mapper);
         var service = new RecommendationJobService(jobs, searches, new BodyCondition(lili, mapper, calls, checksBodyCondition), new BodyGuide(lili, mapper, calls, guidesBody),
                 answers, new RecommendationFlows(List.of(answers), DecisionMethod.STAGED),
+                mock(SearchOptions.class),
                 mock(KakaoAnchorDetails.class), mapper);
         var queued = service.submit("owner", UUID.randomUUID(), request, QUERY);
         assertEquals(ResultType.RECOMMENDATION_JOB, queued.type());

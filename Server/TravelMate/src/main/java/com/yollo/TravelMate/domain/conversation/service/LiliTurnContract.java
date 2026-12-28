@@ -42,9 +42,8 @@ public final class LiliTurnContract {
     public static final int MAX_CONDITIONS = 4;
     /** 종류까지 조건으로 적는다. */
     private static final int MAX_DECISION_CONDITIONS = MAX_CONDITIONS + 1;
-    /** 종류나 반대 근거로 빠져도 3곳이 남을 만큼. */
-    private static final int MAX_DECIDED_PLACES = 8;
-    private static final int MAX_SHOWN_SENTENCES = 2;
+    /** 조건 순번, 등급, 문장 번호 1~2개. 예: 2W7,9 */
+    private static final String GRADE_PATTERN = "^[1-%d][%s][0-9]{1,4}(,[0-9]{1,4})?$".formatted(MAX_DECISION_CONDITIONS, ConditionGrade.codes());
     /** 한 문장에서 말하는 장소 종류로 넉넉하다. */
     private static final int MAX_PLACE_TYPES = 5;
     private static final int MAX_CONDITION_LENGTH = 40;
@@ -131,24 +130,26 @@ public final class LiliTurnContract {
         return ToolSchemas.object(properties);
     }
 
-    /** 조건을 먼저 나누고, 장소마다 근거를 적으면서 추천할 순서대로 늘어놓게 한다. */
+    /** 조건을 먼저 나누고 장소마다 등급을 고르게 한다. 적을 것이 없는 장소도 번호는 적어, 읽지 않고 넘어간 곳을 알 수 있게 한다. */
     public static JsonNode decisionSchema(List<String> placeTypes) {
         var condition = new LinkedHashMap<String, JsonNode>();
         condition.put("text", ToolSchemas.text(MAX_CONDITION_LENGTH));
-        condition.put("role", enumeration(Arrays.asList(ConditionRoles.Role.values())));
-        var evidence = new LinkedHashMap<String, JsonNode>();
-        evidence.put("condition", ToolSchemas.integer(1, MAX_DECISION_CONDITIONS));
-        evidence.put("supports", array(ToolSchemas.integer(1, MAX_SENTENCE_ID), 0, MAX_SHOWN_SENTENCES));
-        evidence.put("opposes", array(ToolSchemas.integer(1, MAX_SENTENCE_ID), 0, MAX_SHOWN_SENTENCES));
+        condition.put("role", enumeration(Arrays.asList(DecisionRole.values())));
         var place = new LinkedHashMap<String, JsonNode>();
-        place.put("placeId", ToolSchemas.integer(1, Long.MAX_VALUE));
-        place.put("evidence", array(ToolSchemas.object(evidence), 0, MAX_DECISION_CONDITIONS));
+        place.put("placeId", placeId());
+        place.put("inside", array(ToolSchemas.integer(1, MAX_SENTENCE_ID), 0, 1));
+        place.put("grades", array(JSON.objectNode().put("type", "string").put("pattern", GRADE_PATTERN), 0, MAX_DECISION_CONDITIONS));
         var properties = new LinkedHashMap<String, JsonNode>();
         properties.put("conditions", array(ToolSchemas.object(condition), 1, MAX_DECISION_CONDITIONS));
         properties.put("placeTypes", placeTypeIds(placeTypes));
         properties.put("excludedPlaceTypes", placeTypeIds(placeTypes));
-        properties.put("places", array(ToolSchemas.object(place), 0, MAX_DECIDED_PLACES));
+        properties.put("places", array(ToolSchemas.object(place), 0, DecisionMethod.SINGLE_CALL.candidates()));
+        properties.put("none", array(placeId(), 0, DecisionMethod.SINGLE_CALL.candidates()));
         return ToolSchemas.object(properties);
+    }
+
+    private static JsonNode placeId() {
+        return ToolSchemas.integer(1, Long.MAX_VALUE);
     }
 
     private static JsonNode placeTypeIds(List<String> placeTypes) {

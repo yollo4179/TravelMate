@@ -33,10 +33,23 @@ public record SearchLocation(
         CONTEXT,        // 새로 한 말이다. "강남역 쪽은?"처럼 위치만 말했으면 범위와 조건을 앞 추천에서 가져온다
         KEEP_LOCATION,  // 앞 추천에서 일부를 빼거나 넓히면서 조건을 더한 말이다. 위치를 말하지 않았으면 앞 기준과 범위를 쓴다
         WITHOUT_BODY_CONDITION, // 몸 상태 안내에서 "몸 상태는 빼고 찾아보기"를 골랐다. 서버가 남겨 둔 나머지 바람으로 찾는다
+        WHOLE_REGION,   // 추천할 곳이 없던 검색을 구에서 전체 지역으로 넓힌다
+        NEXT_CANDIDATES, // 같은 조건으로 다음 후보를 본다
+        SIMILAR_TYPES,  // 말한 종류와 비슷한 종류로 다시 찾는다
         REPEAT;         // 같은 질문이다. 앱이 위치를 알아냈거나, 빼거나 넓혀 달라고만 해서 말을 다시 분석하지 않는다
 
         public boolean saysNothingNew() {
-            return this == REPEAT || this == WITHOUT_BODY_CONDITION;
+            return this != CONTEXT && this != KEEP_LOCATION;
+        }
+
+        /** 앞에서 나눠 담은 조건을 그대로 쓴다. 몸 상태를 빼면 남은 말로 다시 나눈다. */
+        public boolean keepsWanted() {
+            return saysNothingNew() && this != WITHOUT_BODY_CONDITION;
+        }
+
+        /** 추천할 곳이 없을 때 고른 다음 검색. */
+        public boolean isSearchOption() {
+            return keepsWanted() && this != REPEAT;
         }
     }
 

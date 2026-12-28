@@ -3,6 +3,7 @@ package com.yollo.TravelMate.domain.place.repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -35,6 +36,20 @@ public class PlaceCardRepository {
                 (row, number) -> card(row),
                 placeIds.stream().map(String::valueOf).collect(Collectors.joining(","))
         ).stream().collect(Collectors.toMap(PlaceCard::placeId, Function.identity()));
+    }
+
+    /** 종류를 확인하는 데 필요한 것만. */
+    public record CatalogPlace(
+            long placeId,
+            String name,
+            String sourceCategory
+    ) {}
+
+    public List<CatalogPlace> findActive() {
+        return jdbc.query(
+                "SELECT id, name, source_category FROM places WHERE status = 'ACTIVE' ORDER BY id",
+                (row, number) -> new CatalogPlace(row.getLong("id"), row.getString("name"), row.getString("source_category"))
+        );
     }
 
     private static PlaceCard card(ResultSet row) throws SQLException {

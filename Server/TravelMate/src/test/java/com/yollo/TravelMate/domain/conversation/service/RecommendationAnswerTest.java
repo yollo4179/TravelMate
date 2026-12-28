@@ -483,7 +483,7 @@ class RecommendationAnswerTest {
     }
 
     private PlaceTypes types() {
-        return new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper);
+        return new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper, DecisionMethod.STAGED);
     }
 
     private static PlaceCardRepository placeCards() {

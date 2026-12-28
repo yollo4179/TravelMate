@@ -52,6 +52,7 @@ public class RecommendationJobService {
     private final BodyGuide bodyGuide;
     private final RecommendationAnswer answers;
     private final RecommendationFlows flows;
+    private final SearchOptions options;
     private final KakaoAnchorDetails kakaoDetails;
     private final ObjectMapper mapper;
     private final ExecutorService executor = new ThreadPoolExecutor(
@@ -156,7 +157,10 @@ public class RecommendationJobService {
                 jobs.update(jobId, JobStatus.SUCCEEDED, sameAnswer.get().toString(), null);
                 return;
             }
-            var found = searches.execute(userUid, turnKey, asked, query, wanted, rest.isPresent());
+            var pressed = options.pressed(userUid, asked);
+            var searching = pressed.map(each -> asked.withExcludedPlaces(options.skipped(each.option()))).orElse(asked);
+            var searched = searches.execute(userUid, turnKey, searching, query, wanted, rest.isPresent());
+            var found = pressed.map(each -> SearchOptions.applied(searched, each.option())).orElse(searched);
             var prepared = found.prepared();
             var event = mapper.createObjectNode().put("state", prepared.state().name()).put("query", query)
                     .put("walkableOnly", found.walkableOnly()).put("bodyConditionWaitMs", bodyConditionWaitMs)
@@ -174,7 +178,9 @@ public class RecommendationJobService {
                 event.set("publicData", prepared.result().publicData());
             }
             ObservationContext.record(ObservationContext.Event.EVIDENCE_PREPARATION, event);
-            jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answer(jobId, request, query, found, ignoresBody, shownBefore)), null);
+            var answered = answer(jobId, request, query, found, ignoresBody, shownBefore);
+            if (flows.offersNextSearches()) answered = options.execute(request, wanted, found, answered, pressed.orElse(null));
+            jobs.update(jobId, JobStatus.SUCCEEDED, mapper.writeValueAsString(answered), null);
         } catch (Exception exception) {
             log.warn("추천 실패: jobId={}, 원인={}", jobId, FailureCause.of(exception));
             jobs.update(jobId, JobStatus.FAILED, null, ConversationAnswerRenderer.stoppedLine(LiliTurns.termination(exception))

@@ -67,6 +67,10 @@ public record ConversationRequest(
         return new ConversationRequest(message, planningRequest, history, searchContext, intentHint, displayedResult, replacement);
     }
 
+    public ConversationRequest withSearchContext(PlaceSearchContext replacement) {
+        return new ConversationRequest(message, planningRequest, history, replacement, intentHint, displayedResult, location);
+    }
+
     /** Adds the places the user excluded to the app's existing exclusions; region and other filters stay as sent. */
     public ConversationRequest withExcludedPlaces(List<Long> placeIds) {
         if (placeIds.isEmpty()) return this;

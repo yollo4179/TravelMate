@@ -16,6 +16,7 @@ import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationRoutingModule;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.conversation.repository.RecommendationJobRepository;
+import com.yollo.TravelMate.domain.place.data.request.PlaceSearchContext;
 import com.yollo.TravelMate.domain.place.location.LocationSearchService;
 
 import lombok.RequiredArgsConstructor;
@@ -129,13 +130,16 @@ public class SearchFollowUps {
                 location.radiusMeters(),
                 new PreviousSearch(location.previous().jobId(), location.previous().use().saysNothingNew() ? location.previous().use() : PreviousUse.REPEAT)
         );
+        var use = location.previous().use();
+        var asked = use.isSearchOption() ? turn.request().withSearchContext(filters(memory, use)) : turn.request();
         var line = LiliFixedLines.line(LiliFixedLines.Line.SEARCH_STARTED);
         return new FollowUp(
-                with(turn, turn.request().withMessage(memory.message()).withExcludedPlaces(memory.excludedPlaceIds()).withLocation(again)),
+                with(turn, asked.withMessage(memory.message()).withExcludedPlaces(memory.excludedPlaceIds()).withLocation(again)),
                 new LiliTurns.Decision(
                         LiliBranch.SEARCH_PLACES,
                         ConversationIntent.RECOMMENDATION,
-                        memory.query(),
+                        use == PreviousUse.WHOLE_REGION && memory.wanted() != null
+                                ? RecommendationSearch.wantedPlace(memory.wanted(), memory.query()) : memory.query(),
                         null,
                         null,
                         excludePositions,
@@ -144,6 +148,14 @@ public class SearchFollowUps {
                         List.of()
                 )
         );
+    }
+
+    /** 고른 것은 앞 검색을 이어 가는 것이므로, 그새 바뀌었을 수 있는 화면의 필터 대신 그때 쓴 것을 쓴다. */
+    private static PlaceSearchContext filters(
+            SearchMemory memory,
+            PreviousUse use
+    ) {
+        return memory.searchContext() == null || use != PreviousUse.WHOLE_REGION ? memory.searchContext() : memory.searchContext().inWholeRegion();
     }
 
     private static ConversationRoutingModule.Turn with(

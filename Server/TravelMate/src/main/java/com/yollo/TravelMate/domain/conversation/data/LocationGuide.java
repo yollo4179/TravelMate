@@ -46,7 +46,11 @@ public record LocationGuide(
 
     /** 넓히기를 묻지 않을 때. */
     public LocationGuide withoutWider() {
-        return new LocationGuide(status, applied, choices, null, kakaoAnchor);
+        return withWider(null);
+    }
+
+    public LocationGuide withWider(Integer radiusMeters) {
+        return new LocationGuide(status, applied, choices, radiusMeters, kakaoAnchor);
     }
 
     /** 적용한 범위를 사용자에게 말하는 방식. 예: "1.5km", "걸어서 10분", "종로구". */

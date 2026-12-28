@@ -20,6 +20,7 @@ import {
   PreviousUse,
   plainText,
   locationChoices,
+  nextSearchChoices,
   appliedLabel,
   scopeLabel,
 } from '@/conversation/contracts'
@@ -126,7 +127,9 @@ const WITHOUT_BODY_CONDITION_LABEL = '몸 상태는 빼고 찾아보기'
 // 다닐 수 있는 곳을 찾아 줄 수 없을 때만 온다.
 const accessGuide = computed(() => (busy.value ? null : reply.value?.accessGuide))
 const hasUnconfirmed = computed(() => !busy.value && reply.value?.unconfirmed?.items.length > 0)
-const followUps = computed(() => (busy.value ? [] : locationChoices(reply.value?.location, areas.value)))
+const followUps = computed(() =>
+  busy.value ? [] : [...locationChoices(reply.value?.location, areas.value), ...nextSearchChoices(reply.value)],
+)
 const applied = computed(() => appliedLabel(reply.value?.location, areas.value))
 const plans = computed(() => (reply.value?.type === 'DRAFT' ? reply.value.items : []))
 async function send() {
@@ -151,8 +154,10 @@ async function send() {
 // 서버가 준 선택지를 고르면 같은 질문을 위치 정보만 바꿔 다시 보낸다. 범위는 여기서 고를 때만 넓어진다.
 function choose(choice) {
   if (busy.value || !lastQuestion) return
+  // 전체로 넓히면 화면의 구와 지도 핀 제한도 풀어, 보이는 범위와 찾은 범위가 같게 한다.
+  if (choice.use === PreviousUse.WHOLE_REGION) Object.assign(filters, { city: '', useArea: false })
   ask(
-    { ...lastQuestion, location: { ...lastQuestion.location, ...choice.location, previous: sameQuestion() } },
+    { ...lastQuestion, location: { ...lastQuestion.location, ...choice.location, previous: sameQuestion(choice.use) } },
     choice.label,
     // 카카오가 알려준 지점 이름과 구는 화면에만 보이고, 다음 대화에는 사용자가 말한 이름만 보낸다.
     choice.location.kakaoPlaceId ? reply.value.location.kakaoAnchor.name : choice.label,
@@ -185,8 +190,8 @@ function showUnconfirmed() {
   shown.value = displayedResult(lastJobId, unconfirmed.items)
 }
 // 같은 질문을 위치만 바꿔 다시 보낼 때. 서버가 말을 다시 분석하지 않는다.
-function sameQuestion() {
-  return { jobId: lastJobId, use: PreviousUse.REPEAT }
+function sameQuestion(use = PreviousUse.REPEAT) {
+  return { jobId: lastJobId, use }
 }
 // said는 화면에 보일 사용자의 말, spoken은 다음 대화에 보낼 말이다. 추천이나 안내가 끝까지 나왔으면 true를 돌려준다.
 async function ask(question, said, spoken = said) {

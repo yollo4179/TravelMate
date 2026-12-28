@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -31,6 +32,7 @@ import com.yollo.TravelMate.ai.llm.base.StructuredOutput;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.ResultType;
+import com.yollo.TravelMate.domain.conversation.data.SearchLocation.PreviousUse;
 import com.yollo.TravelMate.domain.plan.prompts.ContextPlanPromptFactory.CitationSource;
 import com.yollo.TravelMate.domain.conversation.pipeline.ConversationGenerationPipeline;
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
@@ -47,22 +49,36 @@ class SingleDecisionAnswerTest {
     private final LlmClient llm = mock(LlmClient.class);
     private final PlaceCardRepository cards = mock(PlaceCardRepository.class);
     private boolean walkableOnly;
+    private List<String> similarTypes = List.of();
 
-    /** 근거: 장소 번호:조건 번호와 +(맞음)나 -(반대). 예) 1:2+ */
+    /** 등급: 장소 번호:조건 번호와 등급(D 직접, W 약함, A 반대). 문장 번호는 장소 번호와 같다. i는 물은 종류가 안에 있다는 문장. 예) 1:2D */
     @ParameterizedTest
     @CsvSource(delimiter = '|', nullValues = "-", textBlock = """
-            # 질문 | 조건과 이름표 | 말한 종류 | 뺀 종류 | 장소 분류 | LLM의 답(추천 순서대로) | 보일 곳
-            조용하고 넓은 곳 | 조용함 MODIFIER,넓음 MODIFIER | - | - | 고궁,고궁,고궁,고궁 | 1:1+ 2:1+2+ 3:2+ 4:1+2+ | 2 4 1
-            조용하고 넓은 곳 | 조용함 MODIFIER,넓음 MODIFIER | - | - | 고궁,고궁,고궁 | 1:1+2- 2:2+ 3 | 2
-            넓고 무료인 곳 | 넓음 MODIFIER,무료 BLOCKER | - | - | 고궁,고궁,고궁 | 1:1+ 2:2+ 3:1+2+ | 3 2 1
-            조용한 공원 | 공원 PLACE_TYPE,조용함 MODIFIER | PARK | - | 근린공원,고궁,근린공원 | 2:2+ 3:2+ 1 | 3
-            공원 추천 | 공원 PLACE_TYPE | PARK | - | 근린공원,고궁,근린공원 | 3 2 1 | 3 1
-            공원 말고 조용한 곳 | 조용함 PURPOSE | - | PARK | 근린공원,고궁 | 1:1+ 2:1+ | 2
-            기차역 구경 | 기차역 PLACE_TYPE | - | - | 고궁,고궁 | 1 2:1+ | 2
-            아무 데나 | 둘러볼 거리가 있음 PURPOSE | - | - | 고궁,고궁 | 2 1 | 2 1
-            조용한 곳 | 조용함 PURPOSE | - | - | 고궁,고궁 | 1:1+ 1:1+ 2:1+ 9:1+ | 2
+            # 질문 | 조건과 역할 | 말한 종류 | 뺀 종류 | 장소 분류(검색 순위대로) | LLM의 답 | 보일 곳
+            # 수식어뿐이면 핵심으로 보고 평균을 낸다: 100+0, 100+100, 40+0
+            조용하고 넓은 곳 | 조용함 MODIFIER,넓음 MODIFIER | - | - | 고궁,고궁,고궁,고궁 | 1:1D 2:1D2D 3:1W 4 | 2 1 3
+            # 핵심이 있으면 수식어는 점수만 바꾼다
+            배 타기 좋은 조용한 곳 | 배 타기 CORE,조용함 MODIFIER | - | - | 고궁,고궁,고궁,고궁 | 1:1D2A 2:1D 3:1D2W 4:2D | 3 2 1
+            # 꼭 필요한 조건이 확인된 곳이 점수보다 먼저고, 일부만 확인된 것은 세지 않는다
+            배를 무료로 타는 곳 | 배 타기 CORE,무료 REQUIRED | - | - | 고궁,고궁,고궁 | 1:1D2W 2:1W2D 3:1D | 2 1 3
+            # 핵심과 꼭 필요한 조건은 반대면 빠진다
+            배를 무료로 타는 곳 | 배 타기 CORE,무료 REQUIRED | - | - | 고궁,고궁,고궁 | 1:1D2A 2:1A2D 3:1W | 3
+            # 꼭 필요한 조건은 핵심으로 옮기지 않고, 하나라도 확인된 곳만 보인다
+            예약 없는 실내 | 예약 없음 REQUIRED,실내 REQUIRED | - | - | 고궁,고궁,고궁,고궁 | 1 2:1W 3:1D2A 4:2D | 4 2
+            조용한 무료 공원 | 공원 PLACE_TYPE,조용함 MODIFIER,무료 REQUIRED | PARK | - | 근린공원,근린공원 | 1:3D 2:2W | 2
+            # 종류: 그 자체, 안에 있음, 안에 있으면 안 되는 종류
+            조용한 공원 | 공원 PLACE_TYPE,조용함 MODIFIER | PARK | - | 근린공원,고궁,근린공원 | 1 2:i2D 3:2D | 3
+            공원 추천 | 공원 PLACE_TYPE | PARK | - | 근린공원,고궁,근린공원 | 1 2 3 | 1 3
+            호수 추천 | 호수 PLACE_TYPE | LAKE | - | 고궁,호수,고궁 | 1:i 2 3 | 2 1
+            공원 말고 조용한 곳 | 조용함 MODIFIER | - | PARK | 근린공원,고궁 | 1:1D 2:1D | 2
+            # 표에 없는 종류는 그렇다고 말한 문장이 있어야 하고 약함은 받지 않는다
+            캠핑장 추천 | 캠핑장 PLACE_TYPE | - | - | 고궁,고궁,고궁,고궁 | 1 2:1W 3:i 4:1D | 4 3
+            아무 데나 | 둘러볼 거리가 있음 CORE | - | - | 고궁,고궁 | 1 2:1D | 2
+            # 두 번 답한 곳, 답하지 않은 곳, 한 조건에 등급이 둘인 곳은 쓰지 않는다
+            공원 추천 | 공원 PLACE_TYPE | PARK | - | 근린공원,근린공원,근린공원 | 1 1 3 | 3
+            조용한 곳 | 조용함 MODIFIER | - | - | 고궁,고궁 | 1:1D1A 2:1D 9:1D | 2
             """)
-    void theServerOnlyChecksFactsAndKeepsTheRest(
+    void theServerScoresTheGradesAndDecidesWhatToShow(
             String message,
             String conditions,
             String types,
@@ -73,22 +89,49 @@ class SingleDecisionAnswerTest {
     ) {
         var response = run(message, categories, answer(conditions, types, excluded, places));
         assertThat(response.items()).extracting(card -> card.path("placeId").asText()).containsExactly(expected.split(" "));
-        assertThat(response.unconfirmed()).isNull();
-        assertThat(response.partlyConfirmed()).isNull();
+        assertThat(response.nextSearches()).isEmpty();
         verify(llm, times(1)).chat(anyList(), anyList(), any(StructuredOutput.class));
     }
 
+    /** 못 가게 될 수 있는 것이 맨 앞이고, 일부만 확인된 것은 확인했다고 하지 않는다. */
     @Test
-    void theCardTellsWhatWasFoundAndWhatWasNotEvenWhenItDecidesWhetherOneCanGo() {
-        var response = run("유모차로 가기 좋은 조용한 공원", "근린공원", answer("공원 PLACE_TYPE,유모차로 다니기 좋음 BLOCKER,조용함 MODIFIER", "PARK", null, "1:3+"));
-        assertThat(response.placeNotes()).singleElement().satisfies(note -> assertThat(note.lines()).extracting(line -> line.kind() + " " + line.text())
-                .containsExactly("CONFIRMED 확인: 공원, 조용함", "UNVERIFIED 못 찾음: 유모차로 다니기 좋음", "REASON 소개 글에 이렇게 나와 있어: “장소1 글이다.”"));
+    void theCardTellsHowFarEachConditionWasConfirmed() {
+        var response = run("배 타는 공원", "근린공원", answer(
+                "공원 PLACE_TYPE,배 타기 CORE,무료 REQUIRED,실내 REQUIRED,조용함 MODIFIER", "PARK", null, "1:2D3W5A"));
+        assertThat(lines(response)).containsExactly(
+                "UNVERIFIED 꼭 확인하세요. 확인하지 못했어요: 실내",
+                "UNCERTAIN 일부만 확인됨: 무료 “장소1 글이다.”",
+                "CONFIRMED 확인했어요: 공원, 배 타기",
+                "REASON 소개 글에 이렇게 나와 있어: “장소1 글이다.”",
+                "CAUTION 그렇지 않다는 말이 있어요: 조용함 “장소1 글이다.”");
         assertThat(response.dialogue()).extracting(cut -> cut.text()).containsExactly("1곳 골라 봤어. 확인하지 못한 점은 카드에 적어 뒀어.");
     }
 
     @Test
+    void theCardTellsWhatIsInsideThePlace() {
+        assertThat(lines(run("조용한 호수", "고궁", answer("호수 PLACE_TYPE,조용함 MODIFIER", "LAKE", null, "1:i2W")))).containsExactly(
+                "CONFIRMED 이 안에 있어요: 호수 “장소1 글이다.”",
+                "UNCERTAIN 비슷한 말이 있어요: 조용함 “장소1 글이다.”");
+    }
+
+    @Test
+    void nothingToShowOffersTheTypesLinkedInTheTableAndASimilarPlaceSaysWhatIsDifferent() {
+        String answer = answer("시장 PLACE_TYPE,조용함 MODIFIER", "MARKET", null, "1:2D 2:2D");
+        assertThat(run("조용한 시장", "쇼핑몰,고궁", answer).nextSearches()).singleElement().satisfies(option -> {
+            assertThat(option.use()).isEqualTo(PreviousUse.SIMILAR_TYPES);
+            assertThat(option.placeTypes()).containsExactly("STREET", "FOOD_STREET", "SHOPPING_MALL");
+        });
+        similarTypes = List.of("STREET", "FOOD_STREET", "SHOPPING_MALL");
+        var similar = run("조용한 시장", "쇼핑몰,고궁", answer);
+        assertThat(similar.items()).hasSize(1);
+        assertThat(similar.message()).isEqualTo(LiliFixedLines.line(LiliFixedLines.Line.SIMILAR_FOUND).text());
+        assertThat(lines(similar)).startsWith("CAUTION 비슷한 곳이에요: 시장은 아니고 쇼핑몰이에요");
+        assertThat(run("캠핑장 추천", "고궁", answer("캠핑장 PLACE_TYPE", null, null, "1")).nextSearches()).isEmpty();
+    }
+
+    @Test
     void anUnknownSentenceNumberIsNotEvidence() {
-        String answer = answer("조용함 PURPOSE,넓음 MODIFIER", null, null, "1:1+2+ 2:1+").replace("\"supports\":[2]", "\"supports\":[1]");
+        String answer = answer("조용함 MODIFIER,넓음 MODIFIER", null, null, "1:1D 2:1D").replace("1D2", "1D1");
         var response = run("조용하고 넓은 곳", "고궁,고궁", answer);
         assertThat(response.items()).extracting(card -> card.path("placeId").asLong()).as("장소 2가 장소 1의 문장을 댔다").containsExactly(1L);
     }
@@ -113,7 +156,7 @@ class SingleDecisionAnswerTest {
 
     @Test
     void fifteenPlacesAndTheUsersOwnWordsAreSent() throws Exception {
-        run("조용한 곳", String.join(",", IntStream.range(0, 20).mapToObj(index -> "고궁").toList()), answer("조용함 PURPOSE", null, null, "1:1+"));
+        run("조용한 곳", String.join(",", IntStream.range(0, 20).mapToObj(index -> "고궁").toList()), answer("조용함 MODIFIER", null, null, "1:1D"));
         ArgumentCaptor<List<LlmMessage>> messages = ArgumentCaptor.captor();
         verify(llm).chat(messages.capture(), anyList(), any(StructuredOutput.class));
         var input = mapper.readTree(messages.getValue().get(1).content());
@@ -135,6 +178,10 @@ class SingleDecisionAnswerTest {
         assertThat(new RecommendationFlows(List.of(staged, single), DecisionMethod.SINGLE_CALL).selected()).isSameAs(single);
     }
 
+    private static List<String> lines(ConversationResponse response) {
+        return response.placeNotes().get(0).lines().stream().map(line -> line.kind() + " " + line.text()).toList();
+    }
+
     private ConversationResponse run(
             String message,
             String categories,
@@ -145,15 +192,15 @@ class SingleDecisionAnswerTest {
         when(cards.findByIds(any())).thenReturn(IntStream.rangeClosed(1, category.length)
                 .mapToObj(id -> new PlaceCard((long) id, category[id - 1], null, null, null))
                 .collect(Collectors.toMap(PlaceCard::placeId, card -> card)));
-        var types = new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper);
+        var types = new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper, DecisionMethod.SINGLE_CALL);
         var lili = new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper);
         var reviews = new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST);
         var shared = new RecommendationAnswer(reviews, null, null, null, null, null, new ConversationAnswerRenderer(mapper), mock(PlaceCoverageService.class), mapper);
-        return new SingleDecisionAnswer(reviews, new SingleDecision(lili, types, cards, mapper), shared).execute(
+        return new SingleDecisionAnswer(reviews, new SingleDecision(lili, types, cards, mapper), shared, types).execute(
                 new ConversationRequest(message, null, List.of()),
                 message,
                 new RecommendationSearch.Found(new ConversationEvidencePreparation.Prepared(ConversationEvidencePreparation.State.READY,
-                        ConversationTool.Name.SEARCH_PLACES, found(category.length)), null, walkableOnly, Map.of()),
+                        ConversationTool.Name.SEARCH_PLACES, found(category.length)), null, walkableOnly, Map.of(), similarTypes),
                 AppliedConditions.NONE,
                 List.of(),
                 selected -> {},
@@ -186,7 +233,7 @@ class SingleDecisionAnswerTest {
             String excluded,
             String places
     ) {
-        return "{\"conditions\":[%s],\"placeTypes\":[%s],\"excludedPlaceTypes\":[%s],\"places\":[%s]}".formatted(
+        return "{\"conditions\":[%s],\"placeTypes\":[%s],\"excludedPlaceTypes\":[%s],\"places\":[%s],\"none\":[]}".formatted(
                 Arrays.stream(conditions.split(",")).map(each -> {
                     int role = each.lastIndexOf(' ');
                     return "{\"text\":\"%s\",\"role\":\"%s\"}".formatted(each.substring(0, role), each.substring(role + 1));
@@ -198,8 +245,9 @@ class SingleDecisionAnswerTest {
 
     private static String place(String place) {
         String[] parts = place.split(":");
-        String evidence = parts.length == 1 ? "" : Arrays.stream(parts[1].split("(?<=[+-])")).map(each -> "{\"condition\":%s,\"supports\":[%s],\"opposes\":[%s]}".formatted(
-                each.charAt(0), each.endsWith("+") ? parts[0] : "", each.endsWith("-") ? parts[0] : "")).collect(Collectors.joining(","));
-        return "{\"placeId\":%s,\"evidence\":[%s]}".formatted(parts[0], evidence);
+        String said = parts.length == 1 ? "" : parts[1];
+        String grades = Pattern.compile("\\d[DWA]").matcher(said).results()
+                .map(grade -> "\"%s%s\"".formatted(grade.group(), parts[0])).collect(Collectors.joining(","));
+        return "{\"placeId\":%s,\"inside\":[%s],\"grades\":[%s]}".formatted(parts[0], said.startsWith("i") ? parts[0] : "", grades);
     }
 }

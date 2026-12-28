@@ -187,6 +187,7 @@ export const LocationType = Object.freeze({
 export const PreviousUse = Object.freeze({
   CONTEXT: 'CONTEXT',
   WITHOUT_BODY_CONDITION: 'WITHOUT_BODY_CONDITION',
+  WHOLE_REGION: 'WHOLE_REGION',
   REPEAT: 'REPEAT',
 })
 
@@ -283,6 +284,11 @@ export function locationChoices(location, areas = []) {
   return wider
     ? [...places, { label: `${distanceLabel(wider)}로 넓혀서 찾기`, location: { radiusMeters: wider } }]
     : places
+}
+
+// 추천할 곳이 없을 때 서버가 쓸 수 있다고 알려 준 다음 검색. 무엇을 어떻게 찾을지는 서버가 앞 결과에 저장해 두었다.
+export function nextSearchChoices(reply) {
+  return (reply?.nextSearches ?? []).map(({ label, use }) => ({ label, use, location: {} }))
 }
 
 // 공식 자료로 확인한 방문 조건.

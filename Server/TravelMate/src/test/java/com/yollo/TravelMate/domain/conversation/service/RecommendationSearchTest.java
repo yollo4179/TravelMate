@@ -143,6 +143,24 @@ class RecommendationSearchTest {
         assertThat(request.searchContext().excludePlaceIds()).containsExactly(7L);
     }
 
+    /** 구에서 이름으로 뺀 곳이 전체로 넓혔다고 다시 나오지 않는다. */
+    @Test
+    void theWholeRegionIsSearchedWithoutThePlacesDroppedByName() {
+        var previous = new SearchLocation.PreviousSearch(UUID.randomUUID(), SearchLocation.PreviousUse.WHOLE_REGION);
+        var request = new ConversationRequest("종로구에서 창경궁 말고 조용한 곳", null, List.of()).withLocation(new SearchLocation(null, null, null, null, previous));
+        var before = new LocationQuery("조용한 곳", new LocationQuery.Location(LocationType.ADMIN_AREA, null, "종로"),
+                new LocationQuery.Range(null, null, null, null), List.of("창경궁"));
+        when(locations.named(List.of("창경궁"))).thenReturn(List.of(5L));
+        when(evidence.prepare(any(), any(), any(), any())).thenThrow(new IllegalStateException("전체 지역에서 검색함"));
+
+        var wanted = search.understand("owner", request, "조용한 곳", new SearchMemory(request.message(), "조용한 곳", null, null, null, before, List.of()));
+
+        assertThatThrownBy(() -> search.execute("owner", UUID.randomUUID(), request, "조용한 곳", wanted, false)).hasMessage("전체 지역에서 검색함");
+        var everywhere = ArgumentCaptor.forClass(ConversationRequest.class);
+        verify(evidence).prepare(any(), any(), everywhere.capture(), any());
+        assertThat(everywhere.getValue().searchContext().excludePlaceIds()).containsExactly(5L);
+    }
+
     /** 몸 상태를 말했으면 다닐 수 있다고 적히지 않은 곳도 후보를 고르기 전에 뺀다. */
     @Test
     void placesWithoutAWalkableFactAreDroppedBeforeTheSearch() {

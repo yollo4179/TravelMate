@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import com.yollo.TravelMate.domain.conversation.pipeline.ModuleSelection;
 import com.yollo.TravelMate.domain.place.client.PlaceSemanticSearchClient;
 import com.yollo.TravelMate.domain.place.data.internal.AnchorPlace;
+import com.yollo.TravelMate.domain.place.data.request.PlaceSearchRequest;
 import com.yollo.TravelMate.domain.place.data.result.PlaceSemanticSearchResult;
 import com.yollo.TravelMate.domain.place.location.LocationSearchResponse.AppliedLocation;
 import com.yollo.TravelMate.domain.place.location.LocationSearchResponse.Expansion;
@@ -84,6 +85,36 @@ public class LocationSearchService {
         } catch (LocationSearchStoppedException invalidRange) {
             return false;
         }
+    }
+
+    /**
+     * 검색하지 않고 범위 안의 장소만 센다. 기준 위치를 정할 수 없으면 0이다.
+     *
+     * @param pin 위치를 말하지 않았을 때 앱의 지도 핀으로 좁힌 범위, 없으면 null
+     */
+    public long count(
+            LocationQuery query,
+            LocationSearchRequest request,
+            PlaceSearchRequest.SearchArea pin
+    ) {
+        try {
+            SearchAnchor anchor = anchor(query.location(), request);
+            boolean pinned = query.location().type() == LocationType.NONE && pin != null;
+            GeoPoint center = pinned ? GeoPoint.of(pin.center().lat(), pin.center().lon()) : anchor.center();
+            return places.countCandidates(
+                    center,
+                    pinned ? pin.radiusMeters() : center == null ? 0 : ranges.resolve(range(query, request)).countedMeters(),
+                    districtCodes(request.region(), anchor.city() == null ? request.city() : anchor.city()),
+                    excludedIds(query, request, anchor)
+            );
+        } catch (LocationSearchStoppedException stop) {
+            return 0;
+        }
+    }
+
+    /** 이 이름의 장소. 같은 이름이 여럿이면 모두. */
+    public List<Long> named(List<String> placeNames) {
+        return placeNames.stream().flatMap(name -> places.findByName(name).stream()).map(AnchorPlace::id).distinct().toList();
     }
 
     private LocationSearchResponse find(
@@ -160,7 +191,7 @@ public class LocationSearchService {
     ) {
         return Stream.concat(
                 Stream.concat(Stream.ofNullable(anchor.placeId()), request.excludePlaceIds().stream()),
-                query.excludePlaceNames().stream().flatMap(name -> places.findByName(name).stream()).map(AnchorPlace::id)
+                named(query.excludePlaceNames()).stream()
         ).distinct().toList();
     }
 

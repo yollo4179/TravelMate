@@ -1,6 +1,7 @@
 package com.yollo.TravelMate.domain.conversation.data;
 
 import java.util.List;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.Builder;
 
@@ -27,7 +28,8 @@ public record ConversationResponse(
         LocationGuide location,
         Unconfirmed unconfirmed,
         PartlyConfirmed partlyConfirmed,
-        AccessGuide accessGuide
+        AccessGuide accessGuide,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<SearchOption> nextSearches
 ) {
     public ConversationResponse {
         emotion = emotion == null ? CharacterEmotion.NEUTRAL : emotion;
@@ -38,6 +40,7 @@ public record ConversationResponse(
         }
         dialogue = List.copyOf(dialogue);
         choices = choices == null ? List.of() : List.copyOf(choices);
+        nextSearches = nextSearches == null ? List.of() : List.copyOf(nextSearches);
         placeNotes = placeNotes == null ? List.of() : List.copyOf(placeNotes);
         // Preserve authoritative legacy data, while all candidate/plan consumers use arrays.
         items = List.copyOf(items == null ? itemsOf(type, data) : items);

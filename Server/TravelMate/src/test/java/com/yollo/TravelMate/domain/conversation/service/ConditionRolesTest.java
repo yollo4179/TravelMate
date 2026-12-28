@@ -35,7 +35,7 @@ import com.yollo.TravelMate.domain.place.source.tourapi.classification.LclsSyste
 class ConditionRolesTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final LlmClient llm = mock(LlmClient.class);
-    private final PlaceTypes types = new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper);
+    private final PlaceTypes types = new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper, DecisionMethod.STAGED);
     private final ConditionRoles roles = new ConditionRoles(new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper), types, mapper);
     private String anyOf = "";
     private String placeTypes = "";

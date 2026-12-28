@@ -47,6 +47,9 @@ public final class LiliFixedLines {
         SEARCH_FAILED,
         // 찾은 장소가 모두 조건에 맞지 않고 더 넓힐 수도 없을 때.
         NO_PLACE_MEETS_CONDITIONS,
+        // 추천할 곳이 없고 고를 수 있는 다음 검색이 있을 때, 비슷한 종류로 찾은 곳을 보일 때.
+        NOTHING_FITS,
+        SIMILAR_FOUND,
         REPLY_UNAVAILABLE,
         // 하루 LLM 비용 상한에 닿았을 때.
         DAILY_LIMIT,

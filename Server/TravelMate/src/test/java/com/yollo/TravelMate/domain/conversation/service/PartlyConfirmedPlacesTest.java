@@ -62,7 +62,7 @@ class PartlyConfirmedPlacesTest {
     private final LlmClient llm = mock(LlmClient.class);
     private final PlaceCardRepository cards = mock(PlaceCardRepository.class);
     private final PlaceSemanticSearchClient search = mock(PlaceSemanticSearchClient.class);
-    private final PlaceTypes types = new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper);
+    private final PlaceTypes types = new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper, DecisionMethod.STAGED);
     private final Set<Long> opposed = new HashSet<>();
     /** 근거와 관계없다고 리랭커가 볼 조건. */
     private final Set<String> unrelated = new HashSet<>();
