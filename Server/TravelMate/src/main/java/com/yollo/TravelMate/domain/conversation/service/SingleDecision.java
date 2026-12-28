@@ -21,7 +21,9 @@ import com.yollo.TravelMate.domain.conversation.pipeline.LiliPrompts;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationEvidence.Place;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationEvidence.Sentence;
 import com.yollo.TravelMate.domain.place.data.internal.PlaceCard;
+import com.yollo.TravelMate.domain.place.data.internal.PlaceContainment;
 import com.yollo.TravelMate.domain.place.repository.PlaceCardRepository;
+import com.yollo.TravelMate.domain.place.repository.PlaceContainmentRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -36,6 +38,7 @@ public class SingleDecision {
     private final LiliTurns lili;
     private final PlaceTypes types;
     private final PlaceCardRepository cards;
+    private final PlaceContainmentRepository containments;
     private final ObjectMapper mapper;
 
     /** 찾는 종류가 이 장소와 맞는 방식과 그 점수. */
@@ -85,13 +88,15 @@ public class SingleDecision {
 
     /**
      * @param type 맞은 종류의 이름. 종류를 말하지 않았으면 null
-     * @param typeSentences 종류를 말한 문장. 이름이나 분류로 확인했으면 비어 있다
+     * @param typeSentences 종류를 말한 문장. 이름, 분류, 포함 관계 표로 확인했으면 비어 있다
+     * @param insideFact 포함 관계 표에 적힌 원문. 표로 확인하지 않았으면 null
      */
     record Read(
             Place place,
             TypeMatch match,
             String type,
             List<Sentence> typeSentences,
+            String insideFact,
             List<Graded> conditions,
             double score,
             Outcome outcome
@@ -101,7 +106,7 @@ public class SingleDecision {
         }
 
         private Read as(Outcome decided) {
-            return new Read(place, match, type, typeSentences, conditions, score, decided);
+            return new Read(place, match, type, typeSentences, insideFact, conditions, score, decided);
         }
     }
 
@@ -173,7 +178,7 @@ public class SingleDecision {
         var input = mapper.createObjectNode().put("message", message);
         if (!applied.labels().isEmpty()) input.set("appliedByServer", mapper.valueToTree(applied.labels()));
         var table = input.putObject("placeTypeTable");
-        spoken.forEach(id -> table.putObject(id).put("insideOk", !types.insideOk(List.of(id)).isEmpty()).set("words", mapper.valueToTree(types.words().get(id))));
+        spoken.forEach(id -> table.putObject(id).set("words", mapper.valueToTree(types.words().get(id))));
         var places = input.putArray("places");
         evidence.places().stream().filter(place -> !place.sentences().isEmpty()).forEach(place -> places.add(RecommendationJudge.view(mapper, place)));
         return input;
@@ -214,13 +219,17 @@ public class SingleDecision {
                 stream(answer.path("places")),
                 stream(answer.path("none")).map(id -> mapper.createObjectNode().put("placeId", id.asLong()))
         ).collect(Collectors.groupingBy(place -> place.path("placeId").asLong()));
-        Map<Long, PlaceCard> details = cards.findByIds(evidence.places().stream().map(Place::placeId).toList());
+        List<Long> placeIds = evidence.places().stream().map(Place::placeId).toList();
+        Map<Long, PlaceCard> details = cards.findByIds(placeIds);
+        Map<Long, List<PlaceContainment>> contained = containments.findFound(
+                placeIds, types.insideOk(question.placeTypes()).stream().map(PlaceTypes.Type::id).toList());
         return evidence.places().stream().map(place -> {
             List<JsonNode> given = answers.getOrDefault(place.placeId(), List.of());
             JsonNode only = given.size() == 1 ? given.get(0) : mapper.createObjectNode();
-            var typed = typed(place, only, details.get(place.placeId()), question, evidence, similarTypes);
+            var typed = typed(place, only, details.get(place.placeId()), question, evidence,
+                    contained.getOrDefault(place.placeId(), List.of()), similarTypes);
             List<Graded> conditions = question.conditions().stream().map(condition -> graded(condition, only, place, evidence)).toList();
-            var scored = new Read(place, typed.match(), typed.type(), typed.typeSentences(), conditions, typed.match().points + score(conditions), Outcome.LOWER_RANKED);
+            var scored = new Read(place, typed.match(), typed.type(), typed.typeSentences(), typed.insideFact(), conditions, typed.match().points + score(conditions), Outcome.LOWER_RANKED);
             return given.size() == 1 ? scored.as(outcome(scored, question, details.get(place.placeId()), needsReason)) : scored.as(Outcome.NOT_READ);
         }).toList();
     }
@@ -274,33 +283,45 @@ public class SingleDecision {
     private record Typed(
             TypeMatch match,
             String type,
-            List<Sentence> typeSentences
-    ) {}
+            List<Sentence> typeSentences,
+            String insideFact
+    ) {
+        private Typed(
+                TypeMatch match,
+                String type
+        ) {
+            this(match, type, List.of(), null);
+        }
+    }
 
-    /** 표에 있는 종류는 이름이나 분류로, 표에 없는 종류는 그렇다고 직접 말하는 문장으로만 확인한다. */
+    /** 표에 있는 종류는 이름, 분류, 미리 읽어 둔 포함 관계로, 표에 없는 종류는 그렇다고 직접 말하는 문장으로만 확인한다. */
     private Typed typed(
             Place place,
             JsonNode answer,
             PlaceCard detail,
             Question question,
             RecommendationEvidence evidence,
+            List<PlaceContainment> contained,
             List<String> similarTypes
     ) {
-        if (question.placeTypes().isEmpty() && question.unlisted().isEmpty()) return new Typed(TypeMatch.NOT_ASKED, null, List.of());
+        if (question.placeTypes().isEmpty() && question.unlisted().isEmpty()) return new Typed(TypeMatch.NOT_ASKED, null);
         Optional<PlaceTypes.Type> itself = types.confirmed(question.placeTypes(), place.name(), category(detail));
-        if (itself.isPresent()) return new Typed(TypeMatch.ITSELF, itself.get().name(), List.of());
+        if (itself.isPresent()) return new Typed(TypeMatch.ITSELF, itself.get().name());
         Optional<Graded> said = question.unlisted().stream().map(condition -> graded(condition, answer, place, evidence))
                 .filter(graded -> graded.grade() == ConditionGrade.DIRECT).findFirst();
-        if (said.isPresent()) return new Typed(TypeMatch.ITSELF, said.get().asked().text(), said.get().sentences());
+        if (said.isPresent()) return new Typed(TypeMatch.ITSELF, said.get().asked().text(), said.get().sentences(), null);
+        Optional<Typed> found = types.insideOk(question.placeTypes()).stream()
+                .flatMap(type -> contained.stream().filter(fact -> fact.placeType().equals(type.id()))
+                        .map(fact -> new Typed(TypeMatch.INSIDE, type.name(), List.of(), fact.evidenceText())))
+                .findFirst();
+        if (found.isPresent()) return found.get();
         List<Sentence> inside = evidence.resolve(place.placeId(), RecommendationJudge.ids(answer.path("inside"))).orElse(List.of());
-        List<String> insideTypes = Stream.concat(
-                types.insideOk(question.placeTypes()).stream().map(PlaceTypes.Type::name),
-                question.unlisted().stream().map(Asked::text)
-        ).toList();
-        if (!inside.isEmpty() && !insideTypes.isEmpty()) return new Typed(TypeMatch.INSIDE, String.join("·", insideTypes), inside);
+        if (!inside.isEmpty() && !question.unlisted().isEmpty()) {
+            return new Typed(TypeMatch.INSIDE, question.unlisted().stream().map(Asked::text).collect(Collectors.joining("·")), inside, null);
+        }
         return types.confirmed(similarTypes, place.name(), category(detail))
-                .map(type -> new Typed(TypeMatch.SIMILAR, type.name(), List.<Sentence>of()))
-                .orElseGet(() -> new Typed(TypeMatch.DIFFERENT, null, List.of()));
+                .map(type -> new Typed(TypeMatch.SIMILAR, type.name()))
+                .orElseGet(() -> new Typed(TypeMatch.DIFFERENT, null));
     }
 
     private static String category(PlaceCard detail) {

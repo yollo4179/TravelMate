@@ -131,7 +131,9 @@ public class SingleDecisionAnswer implements RecommendationFlow {
             Decided decided
     ) {
         return switch (place.match()) {
-            case INSIDE -> Stream.of(cited(Kind.CONFIRMED, "이 안에 있어요: " + place.type(), place.typeSentences()));
+            case INSIDE -> Stream.of(place.insideFact() == null
+                    ? cited(Kind.CONFIRMED, "이 안에 있어요: " + place.type(), place.typeSentences())
+                    : new PlaceNote.Line(Kind.CONFIRMED, "이 안에 있어요: %s “%s”".formatted(place.type(), place.insideFact()), List.of()));
             case SIMILAR -> Stream.of(new PlaceNote.Line(Kind.CAUTION, "비슷한 곳이에요: " + difference(place.type(), decided.askedTypes()), List.of()));
             default -> Stream.empty();
         };

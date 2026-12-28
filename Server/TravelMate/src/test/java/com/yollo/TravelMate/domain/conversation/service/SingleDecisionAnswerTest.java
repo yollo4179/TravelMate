@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -38,8 +39,10 @@ import com.yollo.TravelMate.domain.conversation.pipeline.ConversationGenerationP
 import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.conversation.tool.ConversationTool;
 import com.yollo.TravelMate.domain.place.data.internal.PlaceCard;
+import com.yollo.TravelMate.domain.place.data.internal.PlaceContainment;
 import com.yollo.TravelMate.domain.place.data.result.SearchEvidenceChunk;
 import com.yollo.TravelMate.domain.place.repository.PlaceCardRepository;
+import com.yollo.TravelMate.domain.place.repository.PlaceContainmentRepository;
 import com.yollo.TravelMate.domain.place.service.PlaceCoverageService;
 import com.yollo.TravelMate.domain.place.source.tourapi.classification.LclsSystemCodeLookup;
 
@@ -48,10 +51,11 @@ class SingleDecisionAnswerTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final LlmClient llm = mock(LlmClient.class);
     private final PlaceCardRepository cards = mock(PlaceCardRepository.class);
+    private final PlaceContainmentRepository containments = mock(PlaceContainmentRepository.class);
     private boolean walkableOnly;
     private List<String> similarTypes = List.of();
 
-    /** 등급: 장소 번호:조건 번호와 등급(D 직접, W 약함, A 반대). 문장 번호는 장소 번호와 같다. i는 물은 종류가 안에 있다는 문장. 예) 1:2D */
+    /** 등급: 장소 번호:조건 번호와 등급(D 직접, W 약함, A 반대). 문장 번호는 장소 번호와 같다. i는 물은 종류가 안에 있다고 LLM이 고른 문장, t는 포함 관계 표에 있음. 예) 1:2D */
     @ParameterizedTest
     @CsvSource(delimiter = '|', nullValues = "-", textBlock = """
             # 질문 | 조건과 역할 | 말한 종류 | 뺀 종류 | 장소 분류(검색 순위대로) | LLM의 답 | 보일 곳
@@ -69,7 +73,8 @@ class SingleDecisionAnswerTest {
             # 종류: 그 자체, 안에 있음, 안에 있으면 안 되는 종류
             조용한 공원 | 공원 PLACE_TYPE,조용함 MODIFIER | PARK | - | 근린공원,고궁,근린공원 | 1 2:i2D 3:2D | 3
             공원 추천 | 공원 PLACE_TYPE | PARK | - | 근린공원,고궁,근린공원 | 1 2 3 | 1 3
-            호수 추천 | 호수 PLACE_TYPE | LAKE | - | 고궁,호수,고궁 | 1:i 2 3 | 2 1
+            # 표에 있는 종류가 안에 있는지는 포함 관계 표만 믿는다
+            호수 추천 | 호수 PLACE_TYPE | LAKE | - | 고궁,호수,고궁 | 1:t 2 3:i | 2 1
             공원 말고 조용한 곳 | 조용함 MODIFIER | - | PARK | 근린공원,고궁 | 1:1D 2:1D | 2
             # 표에 없는 종류는 그렇다고 말한 문장이 있어야 하고 약함은 받지 않는다
             캠핑장 추천 | 캠핑장 PLACE_TYPE | - | - | 고궁,고궁,고궁,고궁 | 1 2:1W 3:i 4:1D | 4 3
@@ -109,7 +114,7 @@ class SingleDecisionAnswerTest {
 
     @Test
     void theCardTellsWhatIsInsideThePlace() {
-        assertThat(lines(run("조용한 호수", "고궁", answer("호수 PLACE_TYPE,조용함 MODIFIER", "LAKE", null, "1:i2W")))).containsExactly(
+        assertThat(lines(run("조용한 호수", "고궁", answer("호수 PLACE_TYPE,조용함 MODIFIER", "LAKE", null, "1:t2W")))).containsExactly(
                 "CONFIRMED 이 안에 있어요: 호수 “장소1 글이다.”",
                 "UNCERTAIN 비슷한 말이 있어요: 조용함 “장소1 글이다.”");
     }
@@ -196,7 +201,7 @@ class SingleDecisionAnswerTest {
         var lili = new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper);
         var reviews = new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST);
         var shared = new RecommendationAnswer(reviews, null, null, null, null, null, new ConversationAnswerRenderer(mapper), mock(PlaceCoverageService.class), mapper);
-        return new SingleDecisionAnswer(reviews, new SingleDecision(lili, types, cards, mapper), shared, types).execute(
+        return new SingleDecisionAnswer(reviews, new SingleDecision(lili, types, cards, containments, mapper), shared, types).execute(
                 new ConversationRequest(message, null, List.of()),
                 message,
                 new RecommendationSearch.Found(new ConversationEvidencePreparation.Prepared(ConversationEvidencePreparation.State.READY,
@@ -227,12 +232,15 @@ class SingleDecisionAnswerTest {
         return ConversationTool.Result.builder().type(ResultType.PLACES).publicData(found).modelData(modelData).sources(sources).build();
     }
 
-    private static String answer(
+    private String answer(
             String conditions,
             String types,
             String excluded,
             String places
     ) {
+        if (types != null) when(containments.findFound(any(), any())).thenReturn(Pattern.compile("(\\d+):t").matcher(places).results()
+                .map(place -> Long.valueOf(place.group(1)))
+                .collect(Collectors.toMap(Function.identity(), id -> List.of(new PlaceContainment(id, types, "장소" + id + " 글이다.")))));
         return "{\"conditions\":[%s],\"placeTypes\":[%s],\"excludedPlaceTypes\":[%s],\"places\":[%s],\"none\":[]}".formatted(
                 Arrays.stream(conditions.split(",")).map(each -> {
                     int role = each.lastIndexOf(' ');
