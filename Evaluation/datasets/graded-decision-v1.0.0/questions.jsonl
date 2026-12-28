@@ -1,0 +1,30 @@
+{"id": "G01", "set": "data", "query": "아이가 킥보드 타기 좋은 공원 추천해줘.", "expectedType": "공원"}
+{"id": "G02", "set": "data", "query": "음악 들으면서 혼자 앉아 있기 좋은 차분한 공원 있어?", "expectedType": "공원"}
+{"id": "G03", "set": "data", "query": "봄에 진달래나 철쭉이 예쁜 산 추천해줘.", "expectedType": "산"}
+{"id": "G04", "set": "data", "query": "바위가 멋있는 산에 가 보고 싶어.", "expectedType": "산"}
+{"id": "G05", "set": "data", "query": "나무 데크로 된 산책길 알려줘.", "expectedType": "산책길"}
+{"id": "G06", "set": "data", "query": "역사 이야기가 담긴 둘레길을 걷고 싶어.", "expectedType": "산책길"}
+{"id": "G07", "set": "data", "query": "연등이 예쁜 절 알려줘.", "expectedType": "절"}
+{"id": "G08", "set": "data", "query": "혼자 기도하기 좋은 절 추천해줘.", "expectedType": "절"}
+{"id": "G09", "set": "data", "query": "왕비가 지내던 건물을 볼 수 있는 궁궐 알려줘.", "expectedType": "궁궐"}
+{"id": "G10", "set": "data", "query": "악기 가게가 모여 있는 거리 있어?", "expectedType": "거리"}
+{"id": "G11", "set": "data", "query": "젊은 사람들이 많이 모이는 거리 추천해줘.", "expectedType": "거리"}
+{"id": "G12", "set": "data", "query": "늦은 시간까지 문 여는 먹자골목 알려줘.", "expectedType": "먹자골목"}
+{"id": "G13", "set": "data", "query": "예술가들이 모여 사는 마을을 구경하고 싶어.", "expectedType": "마을"}
+{"id": "G14", "set": "data", "query": "야경이 예쁜 성곽 알려줘.", "expectedType": "성곽"}
+{"id": "G15", "set": "data", "query": "마당이 예쁜 고택 추천해줘.", "expectedType": "고택"}
+{"id": "G16", "set": "data", "query": "숲길이 좋은 왕릉 추천해줘.", "expectedType": "왕릉"}
+{"id": "G17", "set": "data", "query": "아이에게 선사시대를 보여 줄 만한 유적지 있어?", "expectedType": "유적지"}
+{"id": "G18", "set": "data", "query": "겨울에 스케이트 탈 수 있는 광장 있어?", "expectedType": "광장"}
+{"id": "G19", "set": "data", "query": "유리 바닥이 있는 전망대 있어?", "expectedType": "전망대"}
+{"id": "G20", "set": "data", "query": "성당 추천해줘.", "expectedType": "성당"}
+{"id": "L01", "set": "few", "query": "디저트가 맛있는 카페 추천해줘.", "expectedType": "카페"}
+{"id": "L02", "set": "few", "query": "칼국수 맛집 알려줘.", "expectedType": "식당"}
+{"id": "L03", "set": "few", "query": "밤에 열리는 시장 있어?", "expectedType": "시장"}
+{"id": "L04", "set": "few", "query": "도자기를 볼 수 있는 박물관 알려줘.", "expectedType": "박물관"}
+{"id": "L05", "set": "few", "query": "아이가 책 읽기 좋은 도서관 추천해줘.", "expectedType": "도서관"}
+{"id": "L06", "set": "few", "query": "바다 생물을 볼 수 있는 아쿠아리움 있어?", "expectedType": "아쿠아리움"}
+{"id": "L07", "set": "few", "query": "땀 빼면서 쉴 수 있는 찜질방 알려줘.", "expectedType": "찜질방"}
+{"id": "L08", "set": "few", "query": "볼링장 어디 좋아?", "expectedType": "볼링장 (표에 없음)"}
+{"id": "L09", "set": "few", "query": "배 타고 들어가는 섬에 가 보고 싶어.", "expectedType": "섬"}
+{"id": "L10", "set": "few", "query": "로봇을 볼 수 있는 과학관 추천해줘.", "expectedType": "과학관"}

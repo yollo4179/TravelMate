@@ -24,7 +24,19 @@ class AskThroughTest(unittest.TestCase):
 
     def test_a_recommendation_needs_no_wider_search(self) -> None:
         found = job(items=[{"name": "공원"}], location={"status": "OK", "widerRadiusMeters": 2000})
-        self.assertIsNone(ask_through.asked_for(found))
+        self.assertEqual(ask_through.asked_for(found), [])
+
+    def test_buttons_are_pressed_once_wider_first_until_something_is_found(self) -> None:
+        both = [{"use": "WHOLE_REGION"}, {"use": "SIMILAR_TYPES"}]
+        replies = [
+            job(items=[], nextSearches=both),
+            job(items=[], nextSearches=[{"use": "NEXT_CANDIDATES"}, {"use": "SIMILAR_TYPES"}]),
+            job(items=[{"name": "거리"}], nextSearches=[]),
+        ]
+        with patch.object(ask_through, "send", side_effect=replies) as send:
+            steps = ask_through.ask("시장", {}, "")
+        self.assertEqual([call.args[2]["previous"]["use"] for call in send.call_args_list[1:]], ["WHOLE_REGION", "SIMILAR_TYPES"])
+        self.assertEqual([step.get("asked") for step in steps], ["WIDER", "SIMILAR_TYPES", None])
 
 
 if __name__ == "__main__":
