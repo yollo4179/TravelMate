@@ -72,7 +72,7 @@ public class SingleDecision {
         NO_REASON
     }
 
-    /** @param promoted 핵심이 없어 수식어에서 옮겨 왔는가 */
+    /** @param promoted 핵심도 꼭 필요한 조건도 없어 수식어에서 옮겨 왔는가 */
     record Asked(
             int number,
             String text,
@@ -195,12 +195,11 @@ public class SingleDecision {
                 .flatMap(Optional::stream)
                 .toList();
         List<Asked> wishes = all.stream().filter(condition -> condition.role() != DecisionRole.PLACE_TYPE).toList();
-        boolean hasCore = wishes.stream().anyMatch(condition -> condition.role() == DecisionRole.CORE);
+        boolean onlyModifiers = wishes.stream().allMatch(condition -> condition.role() == DecisionRole.MODIFIER);
         List<String> placeTypes = RecommendationJudge.texts(answer.path("placeTypes"));
         return new Question(
-                // 하거나 보려는 것이 따로 없으면 남은 바람이 이 질문의 핵심이다. 꼭 필요한 조건은 옮기지 않는다.
-                hasCore ? wishes : wishes.stream().map(condition -> condition.role() == DecisionRole.MODIFIER
-                        ? new Asked(condition.number(), condition.text(), DecisionRole.CORE, true) : condition).toList(),
+                // 바람이 수식어뿐이면 그것이 이 질문의 핵심이다. 꼭 필요한 조건이 있으면 그것이 추천 자격을 정한다.
+                onlyModifiers ? wishes.stream().map(condition -> new Asked(condition.number(), condition.text(), DecisionRole.CORE, true)).toList() : wishes,
                 placeTypes.isEmpty() ? all.stream().filter(condition -> condition.role() == DecisionRole.PLACE_TYPE).toList() : List.of(),
                 placeTypes,
                 RecommendationJudge.texts(answer.path("excludedPlaceTypes"))
@@ -242,7 +241,9 @@ public class SingleDecision {
     ) {
         if (types.confirmed(question.excludedPlaceTypes(), place.place().name(), category(detail)).isPresent()) return Outcome.EXCLUDED_TYPE;
         if (place.match() == TypeMatch.DIFFERENT) return Outcome.DIFFERENT_TYPE;
-        if (place.conditions().stream().anyMatch(each -> each.asked().role().mustNotBeOpposed() && each.grade() == ConditionGrade.OPPOSED)) return Outcome.OPPOSED;
+        // 핵심이 없으면 수식어도 반대일 때 추천하지 않는다.
+        if (place.conditions().stream().anyMatch(each -> each.grade() == ConditionGrade.OPPOSED
+                && (each.asked().role().mustNotBeOpposed() || !question.asks(DecisionRole.CORE)))) return Outcome.OPPOSED;
         if (question.asks(DecisionRole.CORE)) return supports(place, DecisionRole.CORE) ? Outcome.LOWER_RANKED : Outcome.CORE_UNKNOWN;
         if (question.asks(DecisionRole.REQUIRED)) return supports(place, DecisionRole.REQUIRED) ? Outcome.LOWER_RANKED : Outcome.REQUIRED_UNKNOWN;
         return needsReason ? Outcome.NO_REASON : Outcome.LOWER_RANKED;

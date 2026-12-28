@@ -69,7 +69,8 @@ class SingleDecisionAnswerTest {
             배를 무료로 타는 곳 | 배 타기 CORE,무료 REQUIRED | - | - | 고궁,고궁,고궁 | 1:1D2A 2:1A2D 3:1W | 3
             # 꼭 필요한 조건은 핵심으로 옮기지 않고, 하나라도 확인된 곳만 보인다
             예약 없는 실내 | 예약 없음 REQUIRED,실내 REQUIRED | - | - | 고궁,고궁,고궁,고궁 | 1 2:1W 3:1D2A 4:2D | 4 2
-            조용한 무료 공원 | 공원 PLACE_TYPE,조용함 MODIFIER,무료 REQUIRED | PARK | - | 근린공원,근린공원 | 1:3D 2:2W | 2
+            # 핵심이 없고 꼭 필요한 조건이 있으면 수식어를 올리지 않는다. 수식어만 확인된 곳(2)과 수식어가 반대인 곳(3)은 빠진다
+            조용한 무료 공원 | 공원 PLACE_TYPE,조용함 MODIFIER,무료 REQUIRED | PARK | - | 근린공원,근린공원,근린공원,근린공원 | 1:3D 2:2D 3:2A3D 4:2D3W | 1 4
             # 종류: 그 자체, 안에 있음, 안에 있으면 안 되는 종류
             조용한 공원 | 공원 PLACE_TYPE,조용함 MODIFIER | PARK | - | 근린공원,고궁,근린공원 | 1 2:i2D 3:2D | 3
             공원 추천 | 공원 PLACE_TYPE | PARK | - | 근린공원,고궁,근린공원 | 1 2 3 | 1 3
@@ -110,6 +111,12 @@ class SingleDecisionAnswerTest {
                 "REASON 소개 글에 이렇게 나와 있어: “장소1 글이다.”",
                 "CAUTION 그렇지 않다는 말이 있어요: 조용함 “장소1 글이다.”");
         assertThat(response.dialogue()).extracting(cut -> cut.text()).containsExactly("1곳 골라 봤어. 확인하지 못한 점은 카드에 적어 뒀어.");
+    }
+
+    @Test
+    void aModifierNextToARequiredConditionIsShownAsNotConfirmed() {
+        assertThat(lines(run("조용한 무료 공원", "근린공원", answer("공원 PLACE_TYPE,조용함 MODIFIER,무료 REQUIRED", "PARK", null, "1:3D"))))
+                .contains("CONFIRMED 확인했어요: 공원, 무료", "UNVERIFIED 확인하지 못했어요: 조용함");
     }
 
     @Test

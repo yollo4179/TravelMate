@@ -1,0 +1,6 @@
+{"id": "N1", "set": "tune", "query": "처남이랑 낚시하면서 라면 먹을 만한 곳 있어?", "why": "DROP_COMPANION, 하려는 일은 둘"}
+{"id": "N2", "set": "tune", "query": "고양이 데리고 스케치할 만한 곳 알려줘.", "why": "KEEP_ACCESS_SUBJECT"}
+{"id": "N3", "set": "tune", "query": "칙칙한 데 질렸어. 발랄하고 돈 안 내는 곳 있어?", "why": "AVOIDANCE_IS_CORE"}
+{"id": "N4", "set": "tune", "query": "새벽 다섯 시에 들어가서 안개를 볼 수 있는 곳 알려줘.", "why": "ENTRY_TIME_IS_REQUIRED"}
+{"id": "N5", "set": "tune", "query": "한겨울에도 푸릇푸릇한 곳 추천해줘.", "why": "바람의 일부인 때는 그대로"}
+{"id": "N6", "set": "tune", "query": "쌍둥이 유모차 끌고 옛날 물건 구경할 만한 곳 있어?", "why": "KEEP_ACCESS_SUBJECT"}

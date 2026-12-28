@@ -60,6 +60,7 @@ class SingleDecisionReplayRunTest {
         when(lili.answer(any(), any(), any(), any(), any(), any())).thenReturn(saved.path("answer"));
         List<JsonNode> events = new ArrayList<>();
         var context = ObservationContext.Context.builder().mode(ObservationContext.Mode.MOCK).phase(ObservationContext.Phase.CONVERSATION).sink(events::add).build();
+        long began = System.nanoTime();
         try (var scope = ObservationContext.open(context)) {
             decision.execute(
                     new ConversationRequest(saved.path("message").asText(), null, List.of()),
@@ -69,7 +70,7 @@ class SingleDecisionReplayRunTest {
                     saved.path("needsReason").asBoolean()
             );
         }
-        return mapper.createObjectNode().put("id", saved.path("id").asText()).set("decision", events.get(0).path("payload")).toString();
+        return mapper.createObjectNode().put("id", saved.path("id").asText()).put("ms", (System.nanoTime() - began) / 1e6).set("decision", events.get(0).path("payload")).toString();
     }
 
     private static RecommendationEvidence evidence(JsonNode saved) {
