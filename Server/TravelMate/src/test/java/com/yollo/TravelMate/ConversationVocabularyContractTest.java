@@ -14,6 +14,7 @@ import com.yollo.TravelMate.domain.conversation.pipeline.ConversationModuleConfi
 import com.yollo.TravelMate.domain.conversation.pipeline.PromptTemplates;
 import com.yollo.TravelMate.domain.conversation.pipeline.ResourcePromptV1;
 import com.yollo.TravelMate.domain.conversation.service.ConversationAnswerRenderer;
+import com.yollo.TravelMate.domain.conversation.service.DecisionMethod;
 import com.yollo.TravelMate.domain.conversation.service.PlaceConversationEvidence;
 import com.yollo.TravelMate.domain.conversation.tool.*;
 import com.yollo.TravelMate.domain.place.data.request.PlaceSearchContext;
@@ -69,7 +70,7 @@ class ConversationVocabularyContractTest {
             }
         };
         var registry = new ConversationToolRegistry(List.of(capturing));
-        var evidence = new PlaceConversationEvidence(mapper, new DefaultResourceLoader(), "classpath:conversation/queries/v1-theme-hint.txt");
+        var evidence = new PlaceConversationEvidence(mapper, new DefaultResourceLoader(), "classpath:conversation/queries/v1-theme-hint.txt", DecisionMethod.STAGED);
         var themed = new PlaceSearchContext(null, null, null, List.of(), null, List.of("역사", "산책"));
         evidence.prepare("user", null, new ConversationRequest("조용한 궁", null, List.of(), themed), registry);
         assertEquals("조용한 궁\n사용자 선호 테마: 역사, 산책", query.get());

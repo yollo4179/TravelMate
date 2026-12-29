@@ -1,0 +1,9 @@
+# 검색 서버 이미지를 배포 때처럼 제 모델로 띄운다. 모델 볼륨은 원본과 함께 쓰므로 읽기만 하고, GPU 메모리가 모자라 CPU를 쓴다.
+services:
+  embedding:
+    environment:
+      EMBEDDING_DEVICE: cpu
+      RERANKER_DEVICE: cpu
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - stack_models:/models:ro

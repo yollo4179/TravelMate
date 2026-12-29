@@ -1,0 +1,6 @@
+{
+  "questions": "final",
+  "configurations": [
+    {"name": "before-reviews", "database": "travel_search_ctrl", "review_min_similarity": 0.54, "candidates": "base-then-review", "port": 50061}
+  ]
+}

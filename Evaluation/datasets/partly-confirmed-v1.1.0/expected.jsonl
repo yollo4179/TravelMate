@@ -1,0 +1,88 @@
+{"id": "A1", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "A2", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "A3", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "A4", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "A5", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "A6", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "A7", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "A8", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "B1", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "B2", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "B3", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "B4", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "B5", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "B6", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "B7", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "C1", "placeTypes": ["TRAIL"], "excludedPlaceTypes": []}
+{"id": "C2", "placeTypes": ["MOUNTAIN"], "excludedPlaceTypes": []}
+{"id": "C3", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "C5", "placeTypes": ["TRAIL"], "excludedPlaceTypes": []}
+{"id": "C6", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "D1", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "D2", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "D3", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "D4", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "E1", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "E2", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "E3", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "E4", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NA1", "placeTypes": ["STREET"], "excludedPlaceTypes": []}
+{"id": "NA2", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NA3", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NA4", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NA5", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NA6", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NA7", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NA8", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NB1", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NB2", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NB3", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NB4", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NB5", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NB6", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NB7", "placeTypes": ["EXHIBITION"], "excludedPlaceTypes": []}
+{"id": "NB8", "placeTypes": ["TEMPLE"], "excludedPlaceTypes": [], "ambiguous": "절에서 체험하고 싶다고 했지만 찾는 말은 '곳'이다"}
+{"id": "NC1", "placeTypes": ["TRAIL"], "excludedPlaceTypes": []}
+{"id": "NC2", "placeTypes": ["TRAIL"], "excludedPlaceTypes": [], "ambiguous": "'코스'가 산책길인지"}
+{"id": "NC3", "placeTypes": ["TRAIL"], "excludedPlaceTypes": []}
+{"id": "NC4", "placeTypes": ["TRAIL"], "excludedPlaceTypes": []}
+{"id": "NC5", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NC6", "placeTypes": ["BRIDGE"], "excludedPlaceTypes": [], "ambiguous": "'출렁다리나 하늘길 같은 데'"}
+{"id": "ND1", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "ND2", "placeTypes": [], "excludedPlaceTypes": [], "ambiguous": "'계곡이나 폭포 물소리를 들을 수 있는 곳'은 소리를 말한 것으로 봤다"}
+{"id": "ND3", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "ND4", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NE1", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NE2", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NE3", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "NE4", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "P1", "placeTypes": ["PARK"], "excludedPlaceTypes": []}
+{"id": "P2", "placeTypes": [], "excludedPlaceTypes": ["PARK"]}
+{"id": "P3", "placeTypes": ["PARK"], "excludedPlaceTypes": []}
+{"id": "P4", "placeTypes": ["TEMPLE", "CATHEDRAL"], "excludedPlaceTypes": []}
+{"id": "P5", "placeTypes": ["OBSERVATORY"], "excludedPlaceTypes": []}
+{"id": "P6", "placeTypes": ["ART_MUSEUM"], "excludedPlaceTypes": []}
+{"id": "P7", "placeTypes": ["MARKET"], "excludedPlaceTypes": []}
+{"id": "P8", "placeTypes": ["VALLEY"], "excludedPlaceTypes": []}
+{"id": "P9", "placeTypes": ["STREET"], "excludedPlaceTypes": []}
+{"id": "P10", "placeTypes": ["PALACE"], "excludedPlaceTypes": []}
+{"id": "P11", "placeTypes": ["GARDEN"], "excludedPlaceTypes": []}
+{"id": "P12", "placeTypes": ["MUSEUM"], "excludedPlaceTypes": []}
+{"id": "P13", "placeTypes": ["EXHIBITION"], "excludedPlaceTypes": []}
+{"id": "P14", "placeTypes": ["TRAIL"], "excludedPlaceTypes": []}
+{"id": "G1", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "G2", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "G3", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "G4", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "G5", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "G6", "placeTypes": [], "excludedPlaceTypes": []}
+{"id": "Q1", "placeTypes": [], "excludedPlaceTypes": [], "parts": ["친구랑", "사진 찍기", "산책하기"]}
+{"id": "Q2", "placeTypes": ["PARK"], "excludedPlaceTypes": [], "parts": ["부모님이랑", "앉아서 쉬기", "경치 보기"]}
+{"id": "Q3", "placeTypes": ["TRAIL"], "excludedPlaceTypes": [], "parts": ["아이랑", "천천히 걷기", "꽃구경"]}
+{"id": "Q4", "placeTypes": [], "excludedPlaceTypes": [], "parts": ["혼자", "책 읽기", "조용히 쉬기"]}
+{"id": "Q5", "placeTypes": [], "excludedPlaceTypes": [], "parts": ["유모차(필수)", "아이랑 구경하기"]}
+{"id": "Q6", "placeTypes": ["BRIDGE"], "excludedPlaceTypes": [], "parts": ["연인이랑", "야경 보기", "걷기"]}
+{"id": "Q7", "placeTypes": ["PALACE"], "excludedPlaceTypes": [], "parts": ["외국인 친구랑", "한복 입기", "사진 찍기"]}
+{"id": "Q8", "placeTypes": ["VALLEY"], "excludedPlaceTypes": [], "parts": ["가족이랑", "도시락 먹기", "물놀이하기"]}
+{"id": "Q9", "placeTypes": ["MOUNTAIN"], "excludedPlaceTypes": [], "parts": ["운동 삼아 오르기", "서울 전망 보기"]}
+{"id": "Q10", "placeTypes": [], "excludedPlaceTypes": [], "parts": ["친구들이랑", "역사 이야기 듣기", "천천히 구경하기"]}

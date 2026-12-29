@@ -1,0 +1,60 @@
+{"id": "R1", "expected": "SEARCH", "group": "WISH", "query": "오늘은 물가에서 해 지는 거 구경할 수 있는 데로 나가고 싶다."}
+{"id": "R2", "expected": "SEARCH", "group": "WISH", "query": "돌담 따라 느긋하게 거닐 만한 데가 있으면 가볼 텐데."}
+{"id": "R3", "expected": "SEARCH", "group": "WISH", "query": "옛날 임금님이 살던 곳을 직접 한번 보러 가고 싶네."}
+{"id": "R4", "expected": "SEARCH", "group": "WISH", "query": "나무 냄새 맡으면서 쉴 수 있는 데로 가고 싶어."}
+{"id": "R5", "expected": "SEARCH", "group": "WISH", "query": "밤에 도시 불빛이 한눈에 들어오는 데를 가보고 싶었어."}
+{"id": "R6", "expected": "SEARCH", "group": "WISH", "query": "전통 공예품을 구경할 수 있는 곳에 들러 보고 싶어."}
+{"id": "R7", "expected": "SEARCH", "group": "WISH", "query": "큰 잔디밭에 누워서 하늘 볼 수 있는 곳이면 딱인데."}
+{"id": "R8", "expected": "SEARCH", "group": "WISH", "query": "처음 서울 온 친구한테 보여 줄 만한 데를 찾는 중이야."}
+{"id": "R9", "expected": "SEARCH", "group": "WISH", "query": "물고기 구경할 수 있는 데 가면 조카가 좋아할 것 같아서 찾고 있어."}
+{"id": "R10", "expected": "SEARCH", "group": "WISH", "query": "벽화가 그려진 동네를 돌아다녀 보고 싶어."}
+{"id": "R11", "expected": "SEARCH", "group": "WISH", "query": "근현대사 자료를 볼 수 있는 곳에 가보려고 해."}
+{"id": "R12", "expected": "SEARCH", "group": "WISH", "query": "연날리기 할 만큼 넓은 데가 있으면 이번 주에 가려고."}
+{"id": "R13", "expected": "SEARCH", "group": "WISH", "query": "꽃이 가득한 정원 같은 데를 걷고 싶은 날이야."}
+{"id": "R14", "expected": "SEARCH", "group": "WISH", "query": "자전거 타고 달릴 수 있는 강변 쪽으로 나가 볼까 하는데 어디가 좋을지 모르겠어."}
+{"id": "R15", "expected": "SEARCH", "group": "SITUATION", "query": "이번 주말에 조카 둘을 맡게 됐는데 데리고 나갈 데가 마땅치 않네."}
+{"id": "R16", "expected": "SEARCH", "group": "SITUATION", "query": "공항 가기 전까지 네 시간이 비는데 잠깐 들를 데가 필요해."}
+{"id": "R17", "expected": "SEARCH", "group": "SITUATION", "query": "시험 끝나고 머리 좀 식히러 어디든 나가야겠는데 갈 데가 안 떠올라."}
+{"id": "R18", "expected": "SEARCH", "group": "SITUATION", "query": "아버지가 퇴직하셔서 낮에 같이 다닐 만한 데를 찾고 있어."}
+{"id": "R19", "expected": "SEARCH", "group": "SITUATION", "query": "허리 디스크가 있어서 오래 못 걷는데 그래도 다녀올 만한 데가 있으려나."}
+{"id": "R20", "expected": "SEARCH", "group": "SITUATION", "query": "집에만 있던 할아버지를 모시고 나가려는데 갈 만한 곳이 어디일까."}
+{"id": "R21", "expected": "SEARCH", "group": "SITUATION", "query": "강아지 산책 겸 새로운 데를 가 보려는데 매번 가던 데만 가게 돼."}
+{"id": "R22", "expected": "SEARCH", "group": "SITUATION", "query": "이사 온 지 얼마 안 돼서 주말에 어디 가야 할지 하나도 모르겠어."}
+{"id": "R23", "expected": "SEARCH", "group": "SITUATION", "query": "쌍둥이 데리고 나가는데 화장실이 가까이 있는 데여야 해서 고민이야."}
+{"id": "R24", "expected": "SEARCH", "group": "SITUATION", "query": "미세먼지가 심한데 애가 자꾸 나가자고 해서 갈 데를 찾아야 해."}
+{"id": "R25", "expected": "SEARCH", "group": "SITUATION", "query": "돈을 거의 안 쓰고 하루 놀다 올 수 있는 데가 필요한 상황이야."}
+{"id": "R26", "expected": "SEARCH", "group": "SITUATION", "query": "귀가 잘 안 들리시는 외할머니랑 가도 불편하지 않을 데를 알아보고 있어."}
+{"id": "R27", "expected": "SEARCH", "group": "SITUATION", "query": "부부 싸움하고 화해할 겸 둘이 나들이 갈 데를 고르는 중이야."}
+{"id": "R28", "expected": "SEARCH", "group": "UNDERSPECIFIED", "query": "어디 갈 만한 데 없어?"}
+{"id": "R29", "expected": "SEARCH", "group": "UNDERSPECIFIED", "query": "나 내일 어디 가면 좋을까?"}
+{"id": "R30", "expected": "SEARCH", "group": "UNDERSPECIFIED", "query": "심심한데 놀러 갈 데 좀 골라 줘."}
+{"id": "R31", "expected": "SEARCH", "group": "UNDERSPECIFIED", "query": "아무 데나 괜찮으니까 가 볼 만한 데 하나 알려 줘."}
+{"id": "R32", "expected": "SEARCH", "group": "UNDERSPECIFIED", "query": "주말에 가 볼 만한 데 뭐 있어?"}
+{"id": "R33", "expected": "SEARCH", "group": "UNDERSPECIFIED", "query": "남들 다 가 본 데 말고 다른 데 없나?"}
+{"id": "R34", "expected": "SEARCH", "group": "UNDERSPECIFIED", "query": "색다른 데 가고 싶은데 뭐가 있을까?"}
+{"id": "R35", "expected": "SEARCH", "group": "UNDERSPECIFIED", "query": "오늘 오후에 다녀올 데 좀 찾아봐 줘."}
+{"id": "R36", "expected": "SEARCH", "group": "UNDERSPECIFIED", "query": "둘이서 갈 만한 데 있으면 말해 줘."}
+{"id": "R37", "expected": "SEARCH", "group": "UNDERSPECIFIED", "query": "재밌는 데 좀 찾아 줄래?"}
+{"id": "R38", "expected": "SEARCH", "group": "UNDERSPECIFIED", "query": "기억에 남을 만한 곳으로 부탁해."}
+{"id": "R39", "expected": "SEARCH", "group": "UNDERSPECIFIED", "query": "가볍게 다녀올 데 있을까?"}
+{"id": "R40", "expected": "SEARCH", "group": "UNDERSPECIFIED", "query": "네가 보기에 요즘 가면 좋은 데가 어디야?"}
+{"id": "R41", "expected": "OTHER", "group": "GREETING", "query": "안녕, 만나서 반가워!"}
+{"id": "R42", "expected": "OTHER", "group": "GREETING", "query": "좋은 아침이야 리리."}
+{"id": "R43", "expected": "OTHER", "group": "GREETING", "query": "고마워, 덕분에 잘 다녀왔어."}
+{"id": "R44", "expected": "OTHER", "group": "GREETING", "query": "오늘은 여기까지 할게. 잘 자!"}
+{"id": "R45", "expected": "OTHER", "group": "GREETING", "query": "너는 이름이 뭐야?"}
+{"id": "R46", "expected": "OTHER", "group": "CHAT", "query": "오늘 회사에서 실수해서 하루 종일 우울했어."}
+{"id": "R47", "expected": "OTHER", "group": "CHAT", "query": "나 어제 영화 보다가 펑펑 울었잖아."}
+{"id": "R48", "expected": "OTHER", "group": "CHAT", "query": "너는 여름이 좋아, 겨울이 좋아?"}
+{"id": "R49", "expected": "OTHER", "group": "CHAT", "query": "요즘 잠을 잘 못 자서 피곤해."}
+{"id": "R50", "expected": "OTHER", "group": "CHAT", "query": "재미있는 농담 하나 해 줘."}
+{"id": "R51", "expected": "OTHER", "group": "PLAN", "query": "다음 주 토요일 하루 여행 일정표를 짜 줘."}
+{"id": "R52", "expected": "OTHER", "group": "PLAN", "query": "2박 3일 여행 일정 초안을 만들어 줘."}
+{"id": "R53", "expected": "OTHER", "group": "PLAN", "query": "아침 열 시부터 저녁 여섯 시까지 시간표로 일정 만들어 줘."}
+{"id": "R54", "expected": "OTHER", "group": "PLAN", "query": "아까 맡긴 일정 만들기가 어디까지 됐는지 알려 줘."}
+{"id": "R55", "expected": "OTHER", "group": "PLAN", "query": "이번 휴가 일정을 날짜별로 정리해서 만들어 줘."}
+{"id": "R56", "expected": "OTHER", "group": "SINGLE_PLACE", "query": "경복궁은 몇 시에 문 닫아?"}
+{"id": "R57", "expected": "OTHER", "group": "SINGLE_PLACE", "query": "남산서울타워 입장료가 얼마야?"}
+{"id": "R58", "expected": "OTHER", "group": "SINGLE_PLACE", "query": "창덕궁은 누가 지었어?"}
+{"id": "R59", "expected": "OTHER", "group": "SINGLE_PLACE", "query": "국립중앙박물관에 주차할 수 있어?"}
+{"id": "R60", "expected": "OTHER", "group": "SINGLE_PLACE", "query": "덕수궁은 월요일에도 열어?"}

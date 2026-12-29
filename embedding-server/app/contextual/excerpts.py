@@ -14,6 +14,17 @@ class ChunkAspect(StrEnum):
         REVIEW = "review_impression"          # 방문 후기·감상
         DESCRIPTION = "place_description"     # 장소 자체의 설명
         EXPERIENCE = "experience"             # 그곳에서 한 체험·활동
+        # 방문 후기의 고정 주제. 자유 문장 주제는 LLM이 쓴 말이라 저장하지 않는다.
+        ATMOSPHERE = "visit_atmosphere"
+        CROWDING = "visit_crowding"
+        SCENERY = "visit_scenery"
+        ACTIVITY = "visit_activity"
+        WALKING = "visit_walking"
+        ACCESS = "visit_access"
+        FACILITY = "visit_facility"
+        PRICE = "visit_price"
+        SERVICE = "visit_service"
+        ETC = "visit_etc"
 
         @property
         def label(self) -> str:
@@ -26,6 +37,30 @@ ASPECT_LABELS = MappingProxyType({
     ChunkAspect.REVIEW: "후기·감상",
     ChunkAspect.DESCRIPTION: "장소 설명",
     ChunkAspect.EXPERIENCE: "체험",
+    ChunkAspect.ATMOSPHERE: "분위기",
+    ChunkAspect.CROWDING: "혼잡도",
+    ChunkAspect.SCENERY: "경치",
+    ChunkAspect.ACTIVITY: "볼거리·체험",
+    ChunkAspect.WALKING: "걷기·계단",
+    ChunkAspect.ACCESS: "주차·접근",
+    ChunkAspect.FACILITY: "시설·청결",
+    ChunkAspect.PRICE: "가격",
+    ChunkAspect.SERVICE: "응대",
+    ChunkAspect.ETC: "기타",
+})
+
+
+VISIT_TOPICS = frozenset({
+    ChunkAspect.ATMOSPHERE,
+    ChunkAspect.CROWDING,
+    ChunkAspect.SCENERY,
+    ChunkAspect.ACTIVITY,
+    ChunkAspect.WALKING,
+    ChunkAspect.ACCESS,
+    ChunkAspect.FACILITY,
+    ChunkAspect.PRICE,
+    ChunkAspect.SERVICE,
+    ChunkAspect.ETC,
 })
 
 

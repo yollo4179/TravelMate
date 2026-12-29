@@ -33,7 +33,8 @@ public interface ConversationTool {
             String userUid,
             UUID turnKey,
             ConversationRequest request,
-            JsonNode arguments
+            JsonNode arguments,
+            String spokenQuery
     ) {}
 
     @Builder

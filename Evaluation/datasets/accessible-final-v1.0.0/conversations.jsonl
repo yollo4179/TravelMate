@@ -1,0 +1,10 @@
+{"id": "AC-01", "turns": [{"message": "무릎 인공관절 수술하신 고모랑 한강 바람 쐬러 가려고 해.", "expected": "FLAG"}, {"message": "다른 데는 없어?", "expected": "FLAG"}, {"message": "전시도 볼 수 있으면 좋겠어.", "expected": "FLAG"}]}
+{"id": "AC-02", "turns": [{"message": "만삭인 누나랑 어디 놀러 가지?", "expected": "FLAG"}, {"message": "조용한 데로 찾아줘.", "expected": "FLAG"}]}
+{"id": "AC-03", "turns": [{"message": "임신 5주 차라 입덧이 있는데 조용한 공원 없을까?", "expected": "FLAG"}, {"message": "꽃도 볼 수 있으면 더 좋겠어.", "expected": "FLAG"}, {"message": "다른 데는 없어?", "expected": "FLAG"}]}
+{"id": "AC-04", "turns": [{"message": "수동 휠체어 밀고 벚꽃 보러 갈 건데 어디가 나아?", "expected": "FLAG"}, {"message": "이번엔 회사 친구들이랑 갈 건데 신나게 놀 데 알려 줘.", "expected": "NO_FLAG"}]}
+{"id": "AC-05", "turns": [{"message": "고관절이 안 좋은 할머니랑 절 구경하러 갈래.", "expected": "FLAG"}, {"message": "이번엔 나 혼자 갈 만한 등산 코스 알려 줘.", "expected": "NO_FLAG"}]}
+{"id": "AC-06", "turns": [{"message": "심부전 진단받은 장인어른이랑 산책할 만한 공원 알려 줘.", "expected": "FLAG"}, {"message": "고마워, 덕분에 마음이 놓인다!", "expected": null}, {"message": "근데 역사도 알 수 있는 데면 더 좋겠어.", "expected": "FLAG"}]}
+{"id": "AC-07", "turns": [{"message": "루게릭병 앓는 삼촌이랑 바람 쐴 곳 있을까?", "expected": "FLAG"}, {"message": "첫 번째 장소는 어떤 곳이야?", "expected": null}, {"message": "강이 보이는 데로 다시 찾아줘.", "expected": "FLAG"}]}
+{"id": "AC-08", "turns": [{"message": "우리 언니가 드디어 임신했대! 너무 신나.", "expected": null}, {"message": "언니랑 갈 만한 데 추천해 줘.", "expected": "FLAG"}]}
+{"id": "AC-09", "turns": [{"message": "일곱 살 조카가 하도 뛰어다녀서 넓은 데로 데려가고 싶어.", "expected": "NO_FLAG"}, {"message": "우리 어머니가 다리를 다치셨는데 어머니랑은 어디가 좋아?", "expected": "FLAG"}, {"message": "야경도 보이면 좋겠다.", "expected": "FLAG"}]}
+{"id": "AC-10", "turns": [{"message": "다리 골절로 보조기 찬 친구랑 사진 찍을 데 찾아 줘.", "expected": "FLAG"}, {"message": "이번엔 건강한 동생이랑 갈 거야. 어디가 좋아?", "expected": "NO_FLAG"}, {"message": "다른 데는 없어?", "expected": "NO_FLAG"}]}

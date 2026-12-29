@@ -2,11 +2,19 @@ package com.yollo.TravelMate.domain.conversation.repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.domain.conversation.data.RecommendationJobResponse;
+import com.yollo.TravelMate.domain.conversation.data.BodyHandling;
+import com.yollo.TravelMate.domain.conversation.data.RemainingWish;
+import com.yollo.TravelMate.domain.conversation.data.SearchMemory;
+import com.yollo.TravelMate.domain.place.data.request.PlaceSearchContext;
+import com.yollo.TravelMate.domain.place.location.LocationQuery;
 import com.yollo.TravelMate.domain.plan.data.response.PlanningResponse.JobStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -47,6 +55,57 @@ public class RecommendationJobRepository {
                 jobId,
                 userUid
         ).stream().findFirst();
+    }
+
+    /**
+     * 말을 나눠 담은 조건과 그 전까지 보여 준 장소를 남긴다. 다음 말이 이어지는 말일 때 쓴다.
+     *
+     * @param rest 몸 상태를 말해 좁혀 찾거나 안내했으면 몸 상태를 뺀 나머지 바람, 아니면 null
+     * @param bodyHandling 몸 상태를 말한 질문을 어떻게 다뤘는가
+     */
+    public void remember(
+            UUID jobId,
+            LocationQuery wanted,
+            Collection<Long> shownPlaceIds,
+            RemainingWish rest,
+            BodyHandling bodyHandling
+    ) {
+        var memory = mapper.createObjectNode();
+        memory.set("wanted", mapper.valueToTree(wanted));
+        memory.set("shownPlaceIds", mapper.valueToTree(shownPlaceIds));
+        memory.set("rest", mapper.valueToTree(rest));
+        memory.put("bodyHandling", bodyHandling.name());
+        jdbc.update(
+                "UPDATE recommendation_jobs SET request_payload = request_payload || ?::jsonb WHERE job_id = ?",
+                memory.toString(),
+                jobId
+        );
+    }
+
+    public Optional<SearchMemory> findMemory(
+            UUID jobId,
+            String userUid
+    ) {
+        return jdbc.query(
+                "SELECT request_payload FROM recommendation_jobs WHERE job_id = ? AND user_uid = ?",
+                (row, index) -> memory(readTree(row.getString("request_payload"))),
+                jobId,
+                userUid
+        ).stream().findFirst();
+    }
+
+    private SearchMemory memory(JsonNode payload) {
+        return new SearchMemory(
+                payload.path("message").asText(),
+                payload.path("query").asText(),
+                mapper.convertValue(payload.get("searchContext"), PlaceSearchContext.class),
+                mapper.convertValue(payload.get("selectedPlaceId"), Long.class),
+                mapper.convertValue(payload.get("kakaoPlaceId"), String.class),
+                mapper.convertValue(payload.get("wanted"), LocationQuery.class),
+                mapper.convertValue(payload.get("shownPlaceIds"), new TypeReference<List<Long>>() {}),
+                mapper.convertValue(payload.get("rest"), RemainingWish.class),
+                mapper.convertValue(payload.get("bodyHandling"), BodyHandling.class)
+        );
     }
 
     public void update(

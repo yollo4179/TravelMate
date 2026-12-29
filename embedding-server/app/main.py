@@ -9,6 +9,8 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 
 from app.observability import configure_tracing, tracer
 from app.kafka_runtime import KafkaRuntime
+from app.recommendation_search import RecommendationSearch
+from app.grpc_server import start_grpc_server
 from app.enrichment.repository import ensure_schema as ensure_enrichment_schema
 from routers import embed, rerank
 
@@ -34,7 +36,14 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         kafka_runtime = KafkaRuntime(application.state.database_pool)
         await kafka_runtime.start()
         application.state.kafka_runtime = kafka_runtime
+    application.state.grpc_server = None
+    if application.state.database_pool is not None:
+        # Kafka 작업자가 있으면 같은 검색 설정을 공유한다.
+        search = application.state.kafka_runtime or RecommendationSearch(application.state.database_pool)
+        application.state.grpc_server, _ = await start_grpc_server(search, f"[::]:{os.environ.get('GRPC_PORT', '50051')}")
     yield
+    if application.state.grpc_server is not None:
+        await application.state.grpc_server.stop(grace=5)
     if application.state.kafka_runtime is not None:
         await application.state.kafka_runtime.stop()
     if application.state.database_pool is not None:

@@ -20,7 +20,7 @@ public class ExecutionRecorder {
     public synchronized void write(JsonNode event) {
         try {
             Files.createDirectories(directory);
-            Files.writeString(directory.resolve("execution.jsonl"), event.toString() + "\n",
+            Files.writeString(directory.resolve("execution.jsonl"), CoordinateRedaction.execute(event.toString()) + "\n",
                     StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (java.io.IOException exception) {
             throw new IllegalStateException("실행 관측을 기록하지 못했습니다.", exception);

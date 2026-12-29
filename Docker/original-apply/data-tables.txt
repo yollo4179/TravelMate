@@ -1,0 +1,12 @@
+legal_districts
+legal_district_names
+places
+place_alias
+place_corrections
+place_merged_contents
+place_programs
+place_visit_conditions
+place_closures
+tour_api_raw
+tour_accessibility_raw
+place_walkable

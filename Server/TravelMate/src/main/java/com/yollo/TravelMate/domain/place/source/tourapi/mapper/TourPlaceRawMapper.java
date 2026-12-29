@@ -9,13 +9,13 @@ import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.yollo.TravelMate.domain.place.data.internal.LegalDistrict;
 import com.yollo.TravelMate.domain.place.source.tourapi.classification.LclsSystemCodeLookup;
 import com.yollo.TravelMate.domain.place.source.tourapi.client.TourApiPlaceDetailClient;
 import com.yollo.TravelMate.domain.place.source.tourapi.client.TourApiPlaceDetailClient.TourApiCommonResult;
 import com.yollo.TravelMate.domain.place.source.tourapi.client.TourApiPlaceDetailClient.TourApiInfoItem;
 import com.yollo.TravelMate.domain.place.source.tourapi.client.TourApiPlaceListClient;
 import com.yollo.TravelMate.domain.place.source.tourapi.client.TourApiPlaceListClient.TourApiListItem;
-import com.yollo.TravelMate.domain.place.source.tourapi.code.TourAreaCode;
 import com.yollo.TravelMate.domain.place.source.tourapi.code.TourContentType;
 import com.yollo.TravelMate.domain.place.source.tourapi.data.TourPlaceCandidate;
 import com.yollo.TravelMate.domain.place.source.tourapi.repository.TourPlaceRawRepository.RawRow;
@@ -48,7 +48,6 @@ public class TourPlaceRawMapper {
             TourApiListItem listItem = TourApiPlaceListClient.toListItem(listNode);
             TourApiCommonResult commonResult = parseCommonResult(rawRow.rawCommon());
             List<TourApiInfoItem> informationItems = parseInformationItems(rawRow.rawInfo());
-            TourAreaCode areaCode = TourAreaCode.fromCode(listItem.areaCode());
             String sourceCategory = categoryLookup.resolveName(
                     listItem.lclsSystm1(),
                     listItem.lclsSystm2(),
@@ -64,7 +63,7 @@ public class TourPlaceRawMapper {
             return Optional.of(new TourPlaceCandidate(
                     listItem,
                     commonResult,
-                    areaCode == null ? null : areaCode.getRegion(),
+                    extractRegion(listItem.addr1()),
                     extractCity(listItem.addr1()),
                     contentType,
                     sourceCategory,
@@ -91,6 +90,13 @@ public class TourPlaceRawMapper {
         return TourApiPlaceDetailClient.toInfoResult(objectMapper.readTree(rawInformation)).items();
     }
 
+    // region·city는 화면에 보여 줄 이름이다. 지역 검색은 legal_district_code로 한다.
+    private String extractRegion(String address) {
+        return address == null || address.isBlank()
+                ? null
+                : LegalDistrict.shortRegionName(address.trim().split("\\s+")[0]);
+    }
+
     private String extractCity(String address) {
         if (address == null || address.isBlank()) {
             return null;
@@ -99,6 +105,6 @@ public class TourPlaceRawMapper {
         if (addressTokens.length < 2) {
             return null;
         }
-        return addressTokens[1].replaceAll("(시|군|구)$", "");
+        return LegalDistrict.shortDistrictName(addressTokens[1]);
     }
 }

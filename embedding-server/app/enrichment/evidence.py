@@ -83,14 +83,3 @@ def normalize_response(place: ExistingPlace, raw: dict[str, Any]) -> dict[str, A
 
 def searchable_claims(document: dict[str, Any]) -> list[dict[str, Any]]:
     return [claim for claim in document["claims"] if claim["searchable"]]
-
-
-def search_description(place: ExistingPlace, document: dict[str, Any]) -> str:
-    lines = [place.description or ""]
-    for claim in searchable_claims(document):
-        evidence = next(item for item in claim["evidence"] if item["status"] == EvidenceStatus.EXCERPT_MATCHED)
-        condition = " / ".join(claim["conditions"])
-        lines.append(f"[웹 자료의 관찰·후기, 현재 사실 여부는 별도 확인] {claim['aspect']}: {claim['statement']}"
-                     + (f" (조건: {condition})" if condition else "")
-                     + f" 근거: {evidence['quote']} 출처: {evidence['url']}")
-    return "\n".join(line for line in lines if line)

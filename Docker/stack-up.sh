@@ -33,6 +33,10 @@ cp "$repo_dir/Docker/migrations/20261025_place_recommendation_messaging.sql" "$s
 cp "$repo_dir/Docker/migrations/20261104_add_plan_character_emotion.sql" "$state_dir/init/04-plan-character-emotion.sql"
 cp "$repo_dir/Docker/migrations/20261105_lili_dialogue_and_recommendation_jobs.sql" "$state_dir/init/05-lili-dialogue-and-recommendation-jobs.sql"
 cp "$repo_dir/Docker/migrations/20261105c_planning_job_failure_dialogue.sql" "$state_dir/init/06-planning-job-failure-dialogue.sql"
+cp "$repo_dir/Docker/migrations/20261226_place_districts_and_status.sql" "$state_dir/init/07-place-districts-and-status.sql"
+cp "$repo_dir/Docker/migrations/20261226b_place_visit_conditions.sql" "$state_dir/init/08-place-visit-conditions.sql"
+cp "$repo_dir/Docker/migrations/20261226c_place_corrections.sql" "$state_dir/init/09-place-corrections.sql"
+cp "$repo_dir/Docker/migrations/20261227_place_closures.sql" "$state_dir/init/10-place-closures.sql"
 cat > "$state_dir/init/02-local-user-column.sql" <<'SQL'
 ALTER TABLE users ADD COLUMN IF NOT EXISTS provider_id VARCHAR(255);
 SQL
@@ -106,8 +110,13 @@ db_ready=false
 for attempt in {1..30}; do
   if "${compose[@]}" exec -T postgres pg_isready -U ssafy -d travel_db >/dev/null 2>&1; then
     "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U ssafy -d travel_db -c 'ALTER TABLE users ADD COLUMN IF NOT EXISTS provider_id VARCHAR(255);'
-    "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U ssafy -d travel_db -f /docker-entrypoint-initdb.d/03-place-recommendation-messaging.sql
+    # 이미 적용한 DB에 다시 실행하면 뒤에 고친 변경 알림 함수가 옛것으로 돌아가고, 추천에서 뺀 장소까지 알림이 새로 쌓여 검색에 되살아난다.
+    if [ -z "$("${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U ssafy -d travel_db -Atc "SELECT to_regclass('place_change_outbox')")" ]; then
+      "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U ssafy -d travel_db -f /docker-entrypoint-initdb.d/03-place-recommendation-messaging.sql
+    fi
     "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U ssafy -d travel_db -f /docker-entrypoint-initdb.d/06-planning-job-failure-dialogue.sql
+    # 몸 상태를 말한 질문은 이 표가 없으면 실패한다. 이미 있으면 아무것도 바꾸지 않는다.
+    "${compose[@]}" exec -T postgres psql -q -v ON_ERROR_STOP=1 -U ssafy -d travel_db < "$repo_dir/Docker/migrations/20261227c_place_accessibility.sql"
     db_ready=true
     break
   fi

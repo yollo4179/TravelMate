@@ -8,11 +8,24 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.yollo.TravelMate.jwt.JwtTokenProvider;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.test.util.ReflectionTestUtils;
 import static org.junit.jupiter.api.Assertions.*;
 
 class JwtTokenProviderLoggingTest {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "  "})
+    void withoutASigningSecretTheServerStopsAndNamesTheMissingVariable(String missing) {
+        var provider = new JwtTokenProvider();
+        ReflectionTestUtils.setField(provider, "secretKey", missing);
+        var failure = assertThrows(IllegalStateException.class, () -> ReflectionTestUtils.invokeMethod(provider, "init"));
+        assertTrue(failure.getMessage().contains("JWT_SECRET"));
+    }
+
     private static final String SECRET = "test-only-signing-secret-that-is-long-enough-123";
 
     @Test

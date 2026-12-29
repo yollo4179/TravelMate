@@ -1,0 +1,6 @@
+# 되돌릴 때 새로 만든 이미지 대신 적용 전에 이름표를 붙여 둔 이미지를 쓴다.
+services:
+  embedding:
+    image: travelmate-embedding:${OLD_IMAGE_TAG:?되돌릴 이미지의 이름표가 필요합니다}
+  server:
+    image: travelmate-server:${OLD_IMAGE_TAG}

@@ -27,6 +27,11 @@ public record PlaceSearchContext(
         this(region, city, category, excludePlaceIds, area, List.of());
     }
 
+    /** 구나 지도 핀으로 좁힌 것을 풀고 나머지 필터와 뺀 장소는 그대로 둔다. */
+    public PlaceSearchContext inWholeRegion() {
+        return new PlaceSearchContext(region, null, category, excludePlaceIds, null, themes);
+    }
+
     @JsonAnySetter
     public void rejectUnknownField(String name, JsonNode value) {
         throw new IllegalArgumentException("Unknown search context field: " + name);

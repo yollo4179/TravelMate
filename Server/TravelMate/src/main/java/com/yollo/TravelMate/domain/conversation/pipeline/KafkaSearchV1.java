@@ -29,7 +29,9 @@ public class KafkaSearchV1 implements SearchModule {
                 original.limit(),
                 config.searchRanking().resolve(original.rankingMode())
         );
-        var resolved = new Resolved(criteria, input.provenance());
-        return new Batch(resolved, searches.search(criteria));
+        var resolved = new Resolved(criteria, input.provenance(), input.spokenQuery());
+        return new Batch(resolved, input.spokenQuery() == null
+                ? searches.search(criteria)
+                : searches.search(criteria, input.spokenQuery()));
     }
 }

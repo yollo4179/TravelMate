@@ -28,6 +28,11 @@ public class ConversationSearchPipeline {
         return evidence.execute(search.execute(input, config), config);
     }
 
+    /** 이미 찾은 장소를 대화가 쓰는 근거 모양으로 바꾼다. */
+    public ConversationTool.Result evidence(SearchModule.Batch found) {
+        return evidence.execute(found, config);
+    }
+
     public static ConversationSearchPipeline defaults(
             PlaceSemanticSearchService searches,
             ContextPlanPromptFactory prompts,

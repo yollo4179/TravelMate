@@ -1,0 +1,25 @@
+{"id": "R01", "rule": "VALUE_MISSING", "role": "CORE", "condition": "물레방아가 예쁨", "sentence": "마당에 물레방아가 돌아간다", "grade": "WEAK"}
+{"id": "R02", "rule": "VALUE_MISSING", "role": "MODIFIER", "condition": "장독대가 멋있음", "sentence": "뒤뜰에 장독대가 놓여 있다", "grade": "WEAK"}
+{"id": "R03", "rule": "STATE_MISSING", "role": "CORE", "condition": "넓은 평상", "sentence": "평상이 놓여 있다", "grade": "UNKNOWN"}
+{"id": "R04", "rule": "STATE_MISSING", "role": "CORE", "condition": "조용한 빨래터", "sentence": "옛 빨래터가 남아 있다", "grade": "UNKNOWN"}
+{"id": "R05", "rule": "REQUIRED_NO_VALUE_RULE", "role": "REQUIRED", "condition": "토끼 동반 가능", "sentence": "토끼 조형물이 서 있다", "grade": "UNKNOWN"}
+{"id": "R06", "rule": "REQUIRED_PARTLY_MET", "role": "REQUIRED", "condition": "오르골 무료 체험", "sentence": "평일 오전에는 오르골 체험이 무료다", "grade": "WEAK"}
+{"id": "R07", "rule": "ABSENCE", "role": "CORE", "condition": "벌레가 거의 없음", "sentence": "풀숲에 벌레가 있다", "grade": "UNKNOWN"}
+{"id": "R08", "rule": "TWO_STEPS", "role": "CORE", "condition": "용기를 얻는 곳", "sentence": "바람개비가 있다", "grade": "UNKNOWN"}
+{"id": "R09", "rule": "MOOD_CONTRAST", "role": "MODIFIER", "condition": "우아한 분위기", "sentence": "앙증맞은 분위기다", "grade": "UNKNOWN"}
+{"id": "R10", "rule": "SIZE_NEGATION", "role": "CORE", "condition": "거대한 모래시계", "sentence": "모래시계는 손바닥만 하다", "grade": "OPPOSED"}
+{"id": "R11", "rule": "QUANTITY_SPREAD", "role": "CORE", "condition": "바람개비가 많음", "sentence": "곳곳에 바람개비가 마련되어 있다", "grade": "DIRECT"}
+{"id": "R12", "rule": "QUANTITY_SPREAD", "role": "CORE", "condition": "바람개비가 많음", "sentence": "바람개비가 여러 개 있다", "grade": "DIRECT"}
+{"id": "R13", "rule": "QUANTITY_UNSURE", "role": "CORE", "condition": "바람개비가 많음", "sentence": "바람개비가 두 개 있다", "grade": "WEAK"}
+{"id": "R14", "rule": "QUANTITY_UNSURE", "role": "CORE", "condition": "바람개비가 많음", "sentence": "바람개비들이 놓여 있다", "grade": "WEAK"}
+{"id": "R15", "rule": "QUANTITY_UNSURE", "role": "CORE", "condition": "바람개비가 많음", "sentence": "바람개비가 있다", "grade": "WEAK"}
+{"id": "R16", "rule": "QUANTITY_LIMITED", "role": "CORE", "condition": "바람개비가 많음", "sentence": "바람개비는 하나뿐이다", "grade": "OPPOSED"}
+{"id": "R17", "rule": "QUANTITY_LIMITED", "role": "CORE", "condition": "바람개비가 많음", "sentence": "바람개비는 거의 없다", "grade": "OPPOSED"}
+{"id": "R18", "rule": "TIME_LIMIT", "role": "CORE", "condition": "70분 이내에 만들기", "sentence": "만드는 데 80분 걸린다", "grade": "OPPOSED"}
+{"id": "R19", "rule": "TIME_ABOUT_NEAR", "role": "CORE", "condition": "세 시간 정도 만들기", "sentence": "만드는 데 세 시간 반 걸린다", "grade": "UNKNOWN"}
+{"id": "R20", "rule": "TIME_ABOUT_FAR", "role": "CORE", "condition": "세 시간 정도 만들기", "sentence": "만드는 데 일곱 시간 걸린다", "grade": "OPPOSED"}
+{"id": "R21", "rule": "MOOD_WITH_OBJECT", "role": "CORE", "condition": "신비한 물레방아", "sentence": "마당에 물레방아가 돌아간다", "grade": "WEAK"}
+{"id": "R22", "rule": "MOOD_ONLY", "role": "CORE", "condition": "신비한 분위기", "sentence": "마당에 물레방아가 돌아간다", "grade": "UNKNOWN"}
+{"id": "R23", "rule": "TIME_ABOUT_FAR", "role": "CORE", "condition": "세 시간 정도 만들기", "sentence": "만드는 데 한 시간 걸린다", "grade": "OPPOSED"}
+{"id": "R24", "rule": "MOOD_SAID", "role": "CORE", "condition": "신비한 분위기", "sentence": "물레방아 둘레가 참 신비롭다", "grade": "DIRECT"}
+{"id": "R25", "rule": "MOOD_SAID", "role": "MODIFIER", "condition": "신비한 분위기", "sentence": "딴 세상에 온 듯 묘한 기운이 감돈다", "grade": "DIRECT"}

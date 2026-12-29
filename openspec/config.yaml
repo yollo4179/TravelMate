@@ -1,0 +1,32 @@
+schema: spec-driven
+
+context: |
+  Language: Korean
+  All artifacts must be written in Korean.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+  TravelMate의 코딩 규칙은 AGENTS.md를 따르고 화면 요구사항은 MDs/travel_app_screen_structure.md에서 확인한다.
+  추천 평가에서는 docs/graded-decision/RULES.md와 docs/graded-decision-v2/TEST.md를 기준으로 삼는다.
+  평가 기록에는 비밀값과 후기 원문을 넣지 않는다.
+skillsScope: project
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing

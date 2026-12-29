@@ -18,8 +18,8 @@ from test_contextual_subject_filter import mock_database
 
 class IndependentSearchFilterTests(unittest.IsolatedAsyncioTestCase):
     async def test_region_city_exclusions_and_meter_radius_reach_where_before_top_k(self) -> None:
-        module = ast.parse((ROOT / "app/kafka_runtime.py").read_text(encoding="utf-8"))
-        runtime = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "KafkaRuntime")
+        module = ast.parse((ROOT / "app/recommendation_search.py").read_text(encoding="utf-8"))
+        runtime = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "RecommendationSearch")
         method = next(node for node in runtime.body if isinstance(node, ast.AsyncFunctionDef) and node.name == "_retrieve_candidates")
         namespace = {"PlaceMetadataFilter": __import__("app.contextual.metadata_filter", fromlist=["PlaceMetadataFilter"]).PlaceMetadataFilter, "Any": Any, "ObservationFilter": ObservationFilter, "resolve_retrieval_strategy": resolve_retrieval_strategy,
                      "time": time, "tracer": lambda: MagicMock(), "RETRIEVE_TOP_K": 30}
@@ -36,10 +36,10 @@ class IndependentSearchFilterTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("region = $2", query)
             self.assertIn("city = $3", query)
             self.assertIn("category = $4", query)
-            self.assertIn("NOT (place_id = ANY($5::bigint[]))", query)
-            self.assertIn("6371000 * 2 * asin", query)
+            self.assertIn("NOT (place_id = ANY($5::bigint[]) OR COALESCE(parent_place_id = ANY($5::bigint[]), false))", query)
+            self.assertIn("ST_DWithin(location, ST_SetSRID(ST_MakePoint($6, $7), 4326)::geography, $8)", query)
             self.assertLess(query.index("NOT (place_id"), query.rindex("LIMIT"))
-            self.assertEqual(parameters, ["[0]", "서울", "종로", "공원", [378, 379], 37.57, 37.57, 126.98, 500, "[0]", 30])
+            self.assertEqual(parameters, ["[0]", "서울", "종로", "공원", [378, 379], 126.98, 37.57, 500, "[0]", 30])
 
 
 if __name__ == "__main__":

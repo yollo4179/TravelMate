@@ -68,6 +68,15 @@ class BootstrapTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bootstrap.prepare(self.state)
 
+    def test_rerank_input_can_be_rolled_back_and_reset(self):
+        for value, expected in (('nearest-chunk', True), ('', False)):
+            (self.state / 'source.env').write_text(f'CONTEXTUAL_RERANK_INPUT={value}\n')
+            bootstrap.prepare(self.state)
+            self.assertEqual('CONTEXTUAL_RERANK_INPUT=nearest-chunk\n' in (self.state / 'runtime.env').read_text(), expected)
+        (self.state / 'source.env').write_text('CONTEXTUAL_RERANK_INPUT=unknown\n')
+        with self.assertRaises(ValueError):
+            bootstrap.prepare(self.state)
+
     def test_contextual_relation_mode_is_forwarded_removed_and_validated(self) -> None:
         (self.state / 'source.env').write_text('CONTEXTUAL_RELATION_RETRIEVAL="chunk-and-relation-v1"\n')
         bootstrap.prepare(self.state)
@@ -188,6 +197,10 @@ if args[0] == 'inspect':
         self.assertEqual(
             (self.scripts / 'build/stack/init/06-planning-job-failure-dialogue.sql').read_text(),
             (DOCKER_DIR / 'migrations/20261105c_planning_job_failure_dialogue.sql').read_text(),
+        )
+        self.assertEqual(
+            (self.scripts / 'build/stack/init/07-place-districts-and-status.sql').read_text(),
+            (DOCKER_DIR / 'migrations/20261226_place_districts_and_status.sql').read_text(),
         )
         calls = self.calls()
         helper = next(x['args'] for x in calls if x['args'][0] == 'run')

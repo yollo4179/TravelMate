@@ -36,9 +36,6 @@ public class FilterChannelInterceptor implements ChannelInterceptor {
         	//3way handshake는 할필요 없습니다.(브라우저랑 axios 통신하면서 이미 한번 함)
         	String bearerToken = accessor.getFirstNativeHeader("Authorization");
             
-            log.info("[WebSocket CONNECT] Authorization Header: {}", bearerToken);
-
-            
             if (bearerToken != null && bearerToken.startsWith("Bearer ")) {
                 String token = bearerToken.substring(7);
                 try {
@@ -59,7 +56,7 @@ public class FilterChannelInterceptor implements ChannelInterceptor {
                         log.info("[WebSocket CONNECT] 인증 성공 - User UID: {}", uid);
                     }
                 } catch (Exception e) {
-                    log.error("[WebSocket CONNECT] JWT Token Verification Failed: {}", e.getMessage());
+                    log.error("[WebSocket CONNECT] JWT Token Verification Failed: {}", e.getClass().getSimpleName());
                 }
             } else {
                 log.warn("[WebSocket CONNECT] No Bearer token found in STOMP headers");

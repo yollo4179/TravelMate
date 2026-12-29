@@ -32,6 +32,10 @@ services:
       - ./migrations/20261104_add_plan_character_emotion.sql:/docker-entrypoint-initdb.d/04-plan-character-emotion.sql:ro
       - ./migrations/20261105_lili_dialogue_and_recommendation_jobs.sql:/docker-entrypoint-initdb.d/05-lili-dialogue-and-recommendation-jobs.sql:ro
       - ./migrations/20261105c_planning_job_failure_dialogue.sql:/docker-entrypoint-initdb.d/06-planning-job-failure-dialogue.sql:ro
+      - ./migrations/20261226_place_districts_and_status.sql:/docker-entrypoint-initdb.d/07-place-districts-and-status.sql:ro
+      - ./migrations/20261226b_place_visit_conditions.sql:/docker-entrypoint-initdb.d/08-place-visit-conditions.sql:ro
+      - ./migrations/20261226c_place_corrections.sql:/docker-entrypoint-initdb.d/09-place-corrections.sql:ro
+      - ./migrations/20261227_place_closures.sql:/docker-entrypoint-initdb.d/10-place-closures.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ssafy -d travel_db"]
       interval: 10s

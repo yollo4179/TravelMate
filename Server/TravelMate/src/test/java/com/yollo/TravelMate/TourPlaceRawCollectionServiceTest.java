@@ -7,7 +7,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import com.yollo.TravelMate.domain.place.source.tourapi.code.TourAreaCode;
 import com.yollo.TravelMate.domain.place.source.tourapi.code.TourContentType;
 import com.yollo.TravelMate.domain.place.source.tourapi.service.TourPlaceRawCollectionService;
 import com.yollo.TravelMate.domain.place.source.tourapi.service.TourPlaceRawCollectionService.CollectRawResult;
@@ -29,7 +28,7 @@ class TourPlaceRawCollectionServiceTest {
     @Test
     void 서울_관광지_raw수집() {
         CollectRawResult result = rawCollector.collectRaw(
-                List.of(TourAreaCode.서울),
+                List.of("11"),
                 List.of(TourContentType.관광지));
 
         System.out.println("=== raw 수집 결과 ===");

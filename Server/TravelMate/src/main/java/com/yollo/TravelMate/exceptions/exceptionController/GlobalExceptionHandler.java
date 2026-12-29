@@ -6,7 +6,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import com.fasterxml.jackson.core.JsonParseException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.yollo.TravelMate.exceptions.cumtom.ErrorCodeException;
 import com.yollo.TravelMate.domain.auth.exception.AuthErrorCode;
 import com.yollo.TravelMate.exceptions.errorCodes.ErrorResponse;
@@ -77,6 +80,23 @@ public class GlobalExceptionHandler {
 				.message(e.getMessage())
 				.build();
 		return ResponseEntity.badRequest().body(response);
+	}
+
+	/**
+	 * 형식이 틀린 본문이나 요청 값 → 400 ERR_BAD_REQUEST.
+	 * 예외 문구에는 거절한 값(예: 현재 좌표)이 들어 있어 응답에도 로그에도 쓰지 않는다.
+	 */
+	@ExceptionHandler({
+			MismatchedInputException.class,
+			JsonParseException.class,
+			MethodArgumentTypeMismatchException.class
+	})
+	public ResponseEntity<ErrorResponse> handleMalformedRequest() {
+		return ResponseEntity.badRequest().body(ErrorResponse.builder()
+				.status(400)
+				.code("ERR_BAD_REQUEST")
+				.message("요청 형식이 올바르지 않습니다.")
+				.build());
 	}
 	/************제공에러 핸들링***************/
 	

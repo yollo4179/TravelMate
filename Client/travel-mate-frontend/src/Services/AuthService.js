@@ -64,7 +64,7 @@ export async function login({ userId, password }) {
 
     if (accessToken) {
       authStore.setAccessToken(accessToken)
-      DebugManager.DebugConsolelog('AuthService', `Login successful, accessToken: ${accessToken}`)
+      DebugManager.DebugConsolelog('AuthService', 'Login successful')
     }
 
     return loginResult

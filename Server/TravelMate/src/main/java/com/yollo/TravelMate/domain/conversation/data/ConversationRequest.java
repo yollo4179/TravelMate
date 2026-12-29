@@ -13,7 +13,8 @@ public record ConversationRequest(
         @Size(max = 20) List<@NotNull @Valid HistoryMessage> history,
         @Valid PlaceSearchContext searchContext,
         ConversationIntent intentHint,
-        @Valid DisplayedResult displayedResult
+        @Valid DisplayedResult displayedResult,
+        @Valid SearchLocation location
 ) {
     public ConversationRequest {
         intentHint = intentHint == null ? ConversationIntent.AUTO : intentHint;
@@ -38,13 +39,36 @@ public record ConversationRequest(
         this(message, planningRequest, history, searchContext, intentHint, null);
     }
 
+    public ConversationRequest(
+            String message,
+            GeneratePlanRequest planningRequest,
+            List<HistoryMessage> history,
+            PlaceSearchContext searchContext,
+            ConversationIntent intentHint,
+            DisplayedResult displayedResult
+    ) {
+        this(message, planningRequest, history, searchContext, intentHint, displayedResult, null);
+    }
+
     /** LiLi's search query replaces the raw sentence for retrieval; the original turn stays in the job payload. */
     public ConversationRequest withMessage(String replacement) {
-        return new ConversationRequest(replacement, planningRequest, history, searchContext, intentHint, displayedResult);
+        return new ConversationRequest(replacement, planningRequest, history, searchContext, intentHint, displayedResult, location);
+    }
+
+    public ConversationRequest withoutHistory() {
+        return new ConversationRequest(message, planningRequest, List.of(), searchContext, intentHint, displayedResult, location);
     }
 
     public ConversationRequest withPlanningRequest(GeneratePlanRequest replacement) {
-        return new ConversationRequest(message, replacement, history, searchContext, intentHint, displayedResult);
+        return new ConversationRequest(message, replacement, history, searchContext, intentHint, displayedResult, location);
+    }
+
+    public ConversationRequest withLocation(SearchLocation replacement) {
+        return new ConversationRequest(message, planningRequest, history, searchContext, intentHint, displayedResult, replacement);
+    }
+
+    public ConversationRequest withSearchContext(PlaceSearchContext replacement) {
+        return new ConversationRequest(message, planningRequest, history, replacement, intentHint, displayedResult, location);
     }
 
     /** Adds the places the user excluded to the app's existing exclusions; region and other filters stay as sent. */
@@ -53,7 +77,7 @@ public record ConversationRequest(
         var base = searchContext == null ? new PlaceSearchContext(null, null, null, List.of(), null) : searchContext;
         var merged = Stream.concat(base.excludePlaceIds().stream(), placeIds.stream()).distinct().toList();
         var context = new PlaceSearchContext(base.region(), base.city(), base.category(), merged, base.area(), base.themes());
-        return new ConversationRequest(message, planningRequest, history, context, intentHint, displayedResult);
+        return new ConversationRequest(message, planningRequest, history, context, intentHint, displayedResult, location);
     }
 
     public enum HistoryRole { USER, ASSISTANT }

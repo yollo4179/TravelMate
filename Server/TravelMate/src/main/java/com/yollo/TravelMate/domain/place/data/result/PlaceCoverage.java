@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import com.yollo.TravelMate.domain.place.data.internal.Sido;
 
 /**
@@ -74,6 +75,14 @@ public record PlaceCoverage(
         return matches.size() == 1 ? Optional.of(matches.get(0)) : Optional.empty();
     }
 
+    /** 문장에 시·도나 자료에 있는 시·군·구 이름이 들어 있는지. 한 글자 구는 "중구"처럼 붙여 말한 것만 본다. */
+    public boolean mentionsArea(String sentence) {
+        return Stream.concat(
+                Sido.labels().stream(),
+                cities.values().stream().flatMap(List::stream).map(District::spoken)
+        ).anyMatch(sentence::contains);
+    }
+
     // places.city keeps the short form; users say it with or without the administrative suffix.
     private static final List<String> DISTRICT_SUFFIXES = List.of("", "구", "군", "시");
 
@@ -81,8 +90,13 @@ public record PlaceCoverage(
             Sido region,
             String city
     ) {
+        /** 화면과 대사에 보이는 이름. 이미 시·군·구로 끝나면 그대로 둔다. shortcut: 서울에는 구만 있다. 시·군이 있는 지역을 넣으면 접미사도 저장한다. */
+        public static String label(String city) {
+            return city == null || city.length() > 1 && city.matches(".*[시군구]") ? city : city + "구";
+        }
+
         /**
-         * How LiLi says a stored district: "송파" reads as a place, but a one-letter name ("중") does not, and every
+         * How a user says a stored district: "송파" reads as a place, but a one-letter name ("중") does not, and every
          * one-letter district in Korea is a 구 (중구, 동구, 서구, 남구, 북구).
          */
         public static String spoken(String city) {

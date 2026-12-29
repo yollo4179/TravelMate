@@ -1,9 +1,11 @@
 package com.yollo.TravelMate.domain.place.source.tourapi;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -34,7 +36,10 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.yollo.TravelMate.domain.place.data.internal.LegalDistrict;
+import com.yollo.TravelMate.domain.place.repository.LegalDistrictRepository;
 import com.yollo.TravelMate.domain.place.repository.PlaceCatalogRepository;
+import com.yollo.TravelMate.domain.place.source.tourapi.client.TourApiLegalDistrictClient;
 import com.yollo.TravelMate.domain.place.repository.PlaceDetailRepository;
 import com.yollo.TravelMate.domain.place.source.tourapi.client.TourApiCollectionException;
 import com.yollo.TravelMate.domain.place.source.tourapi.client.TourApiPlaceDetailClient;
@@ -42,7 +47,6 @@ import com.yollo.TravelMate.domain.place.source.tourapi.client.TourApiPlaceListC
 import com.yollo.TravelMate.domain.place.source.tourapi.client.TourApiResponseClient;
 import com.yollo.TravelMate.domain.place.source.tourapi.client.TourApiUrlBuilder;
 import com.yollo.TravelMate.domain.place.source.tourapi.code.TourApiFailureReason;
-import com.yollo.TravelMate.domain.place.source.tourapi.code.TourAreaCode;
 import com.yollo.TravelMate.domain.place.source.tourapi.code.TourContentType;
 import com.yollo.TravelMate.domain.place.source.tourapi.repository.TourPlaceRawRepository;
 import com.yollo.TravelMate.domain.place.source.tourapi.service.TourPlaceDetailSyncService;
@@ -277,6 +281,37 @@ class TourApiFailurePreservationTest {
     }
 
     @Test
+    void placeAlreadySavedOnlyGetsItsDistrictCodeWithoutDetailCalls() {
+        server.expect(requestTo(TEST_URL)).andRespond(withSuccess(
+                response(1, "{\"item\":{\"contentid\":\"saved\",\"contenttypeid\":\"12\",\"areacode\":\"\","
+                        + "\"lDongRegnCd\":\"11\",\"lDongSignguCd\":\"110\"}}"),
+                MediaType.APPLICATION_JSON
+        ));
+        var districts = mock(TourApiLegalDistrictClient.class);
+        var jongno = List.of(new LegalDistrict("11", "110", "서울특별시", "종로구"));
+        when(districts.fetch("11")).thenReturn(jongno);
+        var districtTable = mock(LegalDistrictRepository.class);
+        var catalog = mock(PlaceCatalogRepository.class);
+        when(catalog.existsByTourContentId("saved")).thenReturn(true);
+        when(catalog.updateLegalDistrictCode("saved", "11110")).thenReturn(1);
+        var raw = mock(TourPlaceRawRepository.class);
+        var collector = new TourPlaceRawCollectionService(listClient, detailClient, districts, districtTable, catalog, raw);
+        var result = collector.collectRaw(List.of("11"), List.of(TourContentType.관광지));
+        assertEquals(1, result.skipped());
+        assertEquals(1, result.districtCodesFilled());
+        verify(districtTable).saveAll(jongno);
+        server.verify();
+    }
+
+    @Test
+    void collectionAsksByLegalDistrictCodeBecauseTourApiBlanksTheOldAreaCode() {
+        var urls = new TourApiUrlBuilder("key");
+        String url = urls.areaBasedList("11", "110", "12", 100, 1);
+        assertTrue(url.contains("lDongRegnCd=11&lDongSignguCd=110"));
+        assertFalse((url + urls.areaBasedList("11", "12", 100, 1)).contains("areaCode="));
+    }
+
+    @Test
     void detailFailureCannotSaveMissingContentAsSuccessfulRawCollection() {
         server.expect(requestTo(TEST_URL)).andRespond(withSuccess(
                 response(1, "{\"item\":{\"contentid\":\"preserved\",\"contenttypeid\":\"12\"}}"),
@@ -285,9 +320,18 @@ class TourApiFailurePreservationTest {
         server.expect(requestTo(TEST_URL)).andRespond(withServerError());
         var catalog = mock(PlaceCatalogRepository.class);
         var raw = mock(TourPlaceRawRepository.class);
-        var collector = new TourPlaceRawCollectionService(listClient, detailClient, catalog, raw);
+        var districts = mock(TourApiLegalDistrictClient.class);
+        when(districts.fetch("11")).thenReturn(List.of(new LegalDistrict("11", "110", "서울특별시", "종로구")));
+        var collector = new TourPlaceRawCollectionService(
+                listClient,
+                detailClient,
+                districts,
+                mock(LegalDistrictRepository.class),
+                catalog,
+                raw
+        );
         assertThrows(TourApiCollectionException.class, () -> collector.collectRaw(
-                List.of(TourAreaCode.서울),
+                List.of("11"),
                 List.of(TourContentType.관광지)
         ));
         verify(raw).exists("preserved");

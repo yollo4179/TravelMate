@@ -2,7 +2,10 @@
 # Start with: bash Docker/stack-up.sh
 services:
   searchdb:
-    image: pgvector/pgvector:pg17
+    image: travelmate-searchdb:pg17-postgis
+    build:
+      context: ../Docker
+      dockerfile: searchdb.Dockerfile
     container_name: travelmate-search-postgres
     restart: unless-stopped
     environment:
@@ -60,7 +63,9 @@ services:
     restart: on-failure:3
     ports:
       - "127.0.0.1:${EMBEDDING_PORT:-8000}:8000"
+      - "127.0.0.1:${SEARCH_GRPC_PORT:-50051}:50051"
     environment:
+      GRPC_PORT: "50051"
       DATABASE_URL: postgresql://${FASTAPI_DB_USERNAME:-travel_search}:${FASTAPI_DB_PASSWORD}@searchdb:5432/travel_search_db
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_PLACE_CHANGES_TOPIC: travelmate.place-changes.v1
@@ -73,7 +78,12 @@ services:
       RERANK_DIAGNOSTICS_ENABLED: ${RERANK_DIAGNOSTICS_ENABLED:-false}
       RERANK_EXECUTION_STRATEGY: ${RERANK_EXECUTION_STRATEGY:-}
       CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE: ${CONTEXTUAL_RERANK_EVIDENCE_PER_PLACE:-1}
+      # 이전 방식(가장 가까운 청크 하나)으로 되돌리려면 nearest-chunk
+      CONTEXTUAL_RERANK_INPUT: ${CONTEXTUAL_RERANK_INPUT:-base-and-review}
       CONTEXTUAL_RELATION_RETRIEVAL: ${CONTEXTUAL_RELATION_RETRIEVAL:-chunk-only}
+      # 채택한 방식(기본 후보 + 관련 후기)은 base-then-review와 0.54를 함께 준다.
+      CONTEXTUAL_CANDIDATES: ${CONTEXTUAL_CANDIDATES:-nearest-chunk}
+      CONTEXTUAL_REVIEW_MIN_SIMILARITY: ${CONTEXTUAL_REVIEW_MIN_SIMILARITY:-0}
       PRESERVED_ORIGINAL_EVIDENCE: ${PRESERVED_ORIGINAL_EVIDENCE:-post-retrieval-field-v1}
       EMBEDDING_MODEL: BAAI/bge-m3
       PERPLEXITY_API_KEY: ${PERPLEXITY_API_KEY:-}
@@ -141,6 +151,9 @@ services:
       REDIS_PASSWORD: ""
       SPRING_DATA_REDIS_SSL_ENABLED: "false"
       EMBEDDING_SERVER_URL: http://embedding:8000
+      # 현재 위치 검색은 GRPC에서만 된다.
+      SEARCH_TRANSPORT: ${SEARCH_TRANSPORT:-KAFKA}
+      SEARCH_GRPC_TARGET: embedding:50051
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_RECOMMENDATION_REQUESTS_TOPIC: travelmate.recommendation-requests.v1
       KAFKA_RECOMMENDATION_RESULTS_TOPIC: travelmate.recommendation-results.v1
@@ -162,8 +175,24 @@ services:
       OPENAI_LIMITS_SOURCE: ${OPENAI_LIMITS_SOURCE:-}
       OPENAI_RESPONSE_FORMAT: ${OPENAI_RESPONSE_FORMAT:-JSON_SCHEMA_V1}
       OPENAI_REASONING_MODE: ${OPENAI_REASONING_MODE:-DISABLED}
-      OPENAI_MAX_OUTPUT_TOKENS: ${OPENAI_MAX_OUTPUT_TOKENS:-1024}
-      OPENAI_REASONING_BY_OUTPUT: ${OPENAI_REASONING_BY_OUTPUT:-}
+      OPENAI_MAX_OUTPUT_TOKENS: ${OPENAI_MAX_OUTPUT_TOKENS:-2048}
+      OPENAI_REASONING_BY_OUTPUT: ${OPENAI_REASONING_BY_OUTPUT:-recommendation_decision_v1=LOW,decision_conditions_v1=LOW,decision_grades_v1=LOW}
+      # 추천 근거 확인 방법: RERANKER 또는 SECOND_JUDGMENT(유료).
+      CONVERSATION_DECISION: ${CONVERSATION_DECISION:-STAGED}
+      CONVERSATION_SUPPORT_CHECK: ${CONVERSATION_SUPPORT_CHECK:-SECOND_JUDGMENT}
+      # "조건이 딱 확인되지는 않은 곳" 구역(유료 호출 1번 추가).
+      CONVERSATION_PARTLY_CONFIRMED: ${CONVERSATION_PARTLY_CONFIRMED:-true}
+      # 확인된 곳이 0곳일 때 그 구역의 남는 자리를 확실하지 않은 곳으로 채운다.
+      CONVERSATION_UNCERTAIN_PLACES: ${CONVERSATION_UNCERTAIN_PLACES:-true}
+      # 이동이 힘든 사람과 가는 질문은 다닐 수 있다고 자료에 적힌 곳에서만 찾는다(유료 호출 1번 추가).
+      CONVERSATION_BODY_CONDITION: ${CONVERSATION_BODY_CONDITION:-true}
+      # 이동이 힘든 사람과 가는 질문에 추천 대신 확인할 누리집을 안내한다(유료 호출 1번 추가).
+      CONVERSATION_BODY_GUIDE: ${CONVERSATION_BODY_GUIDE:-false}
+      # 판정에 넣는 후기: NEAREST(관련 후기 최대 1개) 또는 ALL(장소마다 최대 10개).
+      CONVERSATION_JUDGMENT_REVIEWS: ${CONVERSATION_JUDGMENT_REVIEWS:-NEAREST}
+      # A paid model without a price here is refused, so change both together with OPENAI_MODEL.
+      LLM_DAILY_COST_LIMIT_USD: ${LLM_DAILY_COST_LIMIT_USD:-1.00}
+      LLM_PRICES: ${LLM_PRICES:-gpt-5.4-mini-2026-03-17=0.75/4.50,gpt-6-luna=0.10/0.50}
       # The server runs as a non-root user that cannot create /app/build; execution records go to a writable path.
       EXECUTION_OBSERVATION_DIRECTORY: ${EXECUTION_OBSERVATION_DIRECTORY:-/tmp/travelmate-observations}
       KAKAO_REST_API_KEY: ${KAKAO_REST_API_KEY:-}

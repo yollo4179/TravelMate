@@ -17,27 +17,27 @@ public class TourApiPlaceListClient {
     private final TourApiUrlBuilder urlBuilder;
 
     public TourApiListPage fetchPage(
-            String areaCode,
+            String regionCode,
             String contentTypeId,
             int numOfRows,
             int pageNo
     ) {
         return fetchPage(
-                urlBuilder.areaBasedList(areaCode, contentTypeId, numOfRows, pageNo),
+                urlBuilder.areaBasedList(regionCode, contentTypeId, numOfRows, pageNo),
                 numOfRows,
                 pageNo
         );
     }
 
     public TourApiListPage fetchPage(
-            String areaCode,
-            String sigunguCode,
+            String regionCode,
+            String districtCode,
             String contentTypeId,
             int numOfRows,
             int pageNo
     ) {
         return fetchPage(
-                urlBuilder.areaBasedList(areaCode, sigunguCode, contentTypeId, numOfRows, pageNo),
+                urlBuilder.areaBasedList(regionCode, districtCode, contentTypeId, numOfRows, pageNo),
                 numOfRows,
                 pageNo
         );
@@ -83,13 +83,18 @@ public class TourApiPlaceListClient {
                 blankToNull(node.path("firstimage").asText(null)),   // 이미지 없으면 빈 문자열 → null
                 parseDouble(node.path("mapx").asText(null)),         // 경도
                 parseDouble(node.path("mapy").asText(null)),         // 위도
-                blankToNull(node.path("areacode").asText(null)),     // processRaw에서 TourAreaCode 역조회용
-                blankToNull(node.path("sigungucode").asText(null)),
+                legalDistrictCode(node),
                 blankToNull(node.path("lclsSystm1").asText(null)),
                 blankToNull(node.path("lclsSystm2").asText(null)),   // 신분류체계 중분류
                 blankToNull(node.path("lclsSystm3").asText(null)),   // 신분류체계 소분류
                 node.toString()                                      // raw JSON (스테이징 저장용)
         );
+    }
+
+    private static String legalDistrictCode(JsonNode node) {
+        String regionCode = blankToNull(node.path("lDongRegnCd").asText(null));
+        String districtCode = blankToNull(node.path("lDongSignguCd").asText(null));
+        return regionCode == null || districtCode == null ? null : regionCode + districtCode;
     }
 
     private static String blankToNull(String source) {
@@ -111,8 +116,7 @@ public class TourApiPlaceListClient {
             String imageUrl,
             Double mapX,        // 경도(longitude)
             Double mapY,        // 위도(latitude)
-            String areaCode,
-            String sigunguCode,
+            String legalDistrictCode,   // 시도 + 시군구 법정동 코드(종로구 11110)
             String lclsSystm1,
             String lclsSystm2,
             String lclsSystm3,

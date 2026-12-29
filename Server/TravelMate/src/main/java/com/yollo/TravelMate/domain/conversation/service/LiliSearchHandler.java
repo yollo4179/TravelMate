@@ -7,6 +7,7 @@ import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse;
 import com.yollo.TravelMate.domain.conversation.data.ConversationResponse.Termination;
 import com.yollo.TravelMate.domain.conversation.data.LiliBranch;
+import com.yollo.TravelMate.domain.conversation.pipeline.LiliFixedLines;
 import com.yollo.TravelMate.domain.conversation.tool.ConversationTool;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -51,7 +52,8 @@ public class LiliSearchHandler implements LiliBranchHandler {
                 job,
                 decision.intent(),
                 List.of(),
-                List.of(decision.cut()),
+                // 위치를 아직 적용하지 않았으므로 LiLi가 "서울역 쪽"처럼 쓴 대사는 보이지 않는다.
+                List.of(LiliFixedLines.line(LiliFixedLines.Line.SEARCH_STARTED)),
                 List.of(),
                 Termination.COMPLETED,
                 1,

@@ -49,6 +49,18 @@ def validate_token_budget(pairs: list[EvidencePair], lengths: list[int]) -> None
         raise ValueError('리랭킹 토큰 예산을 초과했습니다')
 
 
+def one_per_linked_place(ranked: list[tuple[dict[str, Any], float | None]]) -> list[tuple[dict[str, Any], float | None]]:
+    """상위·하위로 연결된 장소는 순위가 가장 높은 하나만 남긴다. 상위 장소가 같은 하위 장소끼리도 하나만 남긴다."""
+    seen: set[int] = set()
+    kept = []
+    for place, score in ranked:
+        linked = {place["place_id"], place["parent_place_id"]} - {None}
+        if linked.isdisjoint(seen):
+            kept.append((place, score))
+            seen |= linked
+    return kept
+
+
 def build_pairs(
     candidates: list[dict[str, Any]],
     rows: list[dict[str, Any]],

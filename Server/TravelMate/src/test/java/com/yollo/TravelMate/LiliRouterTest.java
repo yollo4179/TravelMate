@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.base.LlmClient;
 import com.yollo.TravelMate.ai.llm.base.LlmMessage;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
+import com.yollo.TravelMate.ai.llm.base.ReusableAnswer;
 import com.yollo.TravelMate.ai.llm.base.StructuredOutput;
 import com.yollo.TravelMate.domain.conversation.data.CharacterEmotion;
 import com.yollo.TravelMate.domain.conversation.data.ConversationIntent;
@@ -39,6 +40,8 @@ import com.yollo.TravelMate.domain.conversation.tool.ConversationToolRegistry;
 import com.yollo.TravelMate.domain.conversation.tool.GeneratePlanTool;
 import com.yollo.TravelMate.domain.conversation.tool.GetPlanningJobTool;
 import com.yollo.TravelMate.domain.plan.data.request.GeneratePlanRequest;
+import com.yollo.TravelMate.domain.conversation.repository.RecommendationJobRepository;
+import com.yollo.TravelMate.domain.place.location.LocationSearchService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -62,6 +65,8 @@ class LiliRouterTest {
     private final List<ConversationTool.Invocation> jobInvocations = new ArrayList<>();
     private final List<StructuredOutput> outputs = new ArrayList<>();
     private final List<List<LlmMessage>> prompts = new ArrayList<>();
+    private final RepeatedQuestions repeated = mock(RepeatedQuestions.class);
+    private String keptAnswer;
     private LiliRouterV1 router;
 
     @BeforeEach
@@ -78,7 +83,19 @@ class LiliRouterTest {
                 new LiliPlanHandler(actions, renderer, mapper),
                 new LiliJobHandler(actions, renderer, mapper)), renderer, mapper,
                 coverage, List.of(new PlaceCoverageGate(coverage, renderer, mapper),
-                        new SearchScopeGate(coverage, scope, renderer, mapper)));
+                        new SearchScopeGate(coverage, scope, renderer, mapper)),
+                new SearchFollowUps(mock(RecommendationJobRepository.class), mock(LocationSearchService.class)), repeated);
+        when(repeated.answer(anyString(), any(), anyString(), any())).thenReturn(new ReusableAnswer() {
+            @Override
+            public Optional<String> find() {
+                return Optional.ofNullable(keptAnswer);
+            }
+
+            @Override
+            public void save(String content) {
+                keptAnswer = content;
+            }
+        });
         when(coverage.current()).thenReturn(new PlaceCoverage(List.of(Sido.SEOUL), List.of("관광지"),
                 Map.of(Sido.SEOUL, List.of("종로", "송파", "강남"))));
         var queued = mapper.createObjectNode().put("jobId", UUID.randomUUID().toString()).put("status", "QUEUED");
@@ -133,6 +150,61 @@ class LiliRouterTest {
     }
 
     @Test
+    void theSameQuestionSearchesWithTheSameSentenceWithoutAskingAgain() {
+        answer(decision("SEARCH_PLACES", "RECOMMENDATION", QUERY, "HAPPY", "찾아볼게!", List.of()));
+        var question = new ConversationRequest("종로에 궁궐 있어?", null, List.of());
+
+        assertEquals(ResultType.RECOMMENDATION_JOB, respond(question).type());
+        assertEquals(ResultType.RECOMMENDATION_JOB, respond(question).type());
+
+        verify(llm, times(1)).chat(anyList(), anyList(), any(StructuredOutput.class));
+        verify(recommendations, times(2)).submit(eq(OWNER), any(), any(), eq(QUERY));
+    }
+
+    @Test
+    void onlyAValidSearchDecisionIsKept() {
+        answer(decision("CHAT", "CONVERSATION", null, "HAPPY", "안녕!", List.of()), "{\"branch\":\"SEARCH_PLACES\"}");
+        respond(new ConversationRequest("안녕", null, List.of()));
+        assertNull(keptAnswer, "a greeting is answered anew every time");
+        assertEquals(Termination.INVALID_RESPONSE, respond(new ConversationRequest("궁궐", null, List.of())).termination());
+        assertNull(keptAnswer);
+    }
+
+    @Test
+    void aKeptAnswerThatNoLongerFitsTheContractIsAskedAgain() {
+        keptAnswer = "{\"branch\":\"OLD\"}";
+        answer(decision("SEARCH_PLACES", "RECOMMENDATION", QUERY, "HAPPY", "찾아볼게!", List.of()));
+        assertEquals(ResultType.RECOMMENDATION_JOB, respond(new ConversationRequest("궁궐", null, List.of())).type());
+        verify(recommendations).submit(eq(OWNER), any(), any(), eq(QUERY));
+    }
+
+    // The user answered "서울역" and saw "서울역 쪽이면 괜찮지" although the search never used that station.
+    @Test
+    void aSearchTurnNeverStreamsTheLineWrittenBeforeTheLocationWasApplied() throws Exception {
+        String reply = decision("SEARCH_PLACES", "RECOMMENDATION", QUERY, "HAPPY", "서울역 쪽이면 괜찮지!", List.of());
+        when(llm.chatStream(anyList(), anyList(), any(StructuredOutput.class), any())).thenAnswer(invocation -> {
+            java.util.function.Consumer<String> pieces = invocation.getArgument(3);
+            reply.chars().forEach(letter -> pieces.accept(String.valueOf((char) letter)));
+            return LlmTurn.builder().content(reply).build();
+        });
+        List<ConversationStreamEvent> events = new ArrayList<>();
+        router.execute(new ConversationRoutingModule.Turn(OWNER, UUID.randomUUID(), new ConversationRequest("서울역", null, List.of()), events::add));
+        assertTrue(events.stream().noneMatch(event -> event.type() == ConversationStreamEvent.Type.ANSWER_DELTA));
+    }
+
+    @Test
+    void withoutCreditTheTurnEndsWithItsOwnLineAfterOneCall() {
+        when(llm.chat(anyList(), anyList(), any(StructuredOutput.class)))
+                .thenThrow(new com.yollo.TravelMate.ai.llm.budget.ProviderCreditException("status=429"));
+        var response = router.execute(new ConversationRoutingModule.Turn(OWNER, UUID.randomUUID(),
+                new ConversationRequest("조용한 데 가고 싶어", null, List.of()), null));
+        assertEquals(ConversationResponse.Termination.CREDIT_EXHAUSTED, response.termination());
+        assertEquals("지금은 추천을 할 수 없어. 잠시 뒤에 다시 물어봐 줘.", response.message());
+        verify(llm, times(1)).chat(anyList(), anyList(), any(StructuredOutput.class));
+        verifyNoInteractions(recommendations);
+    }
+
+    @Test
     void clarificationOffersChoicesInsteadOfGuessing() throws Exception {
         answer(decision("CLARIFY", "RECOMMENDATION", null, "THINKING", "배고프구나! 어떤 게 땡겨?", List.of("든든한 식사", "카페랑 디저트")));
         var response = respond(new ConversationRequest("배고파", null, List.of()));
@@ -147,7 +219,8 @@ class LiliRouterTest {
         var response = respond(request);
         verify(recommendations).submit(eq(OWNER), any(), eq(request), eq(QUERY));
         assertEquals(ResultType.RECOMMENDATION_JOB, response.type());
-        assertEquals("오, 궁궐 좋지! 잠깐만 찾아볼게.", response.message());
+        assertEquals(LiliFixedLines.line(LiliFixedLines.Line.SEARCH_STARTED).text(), response.message(),
+                "her line was written before the location was looked up");
         assertEquals("search_places", response.toolResults().get(0).name());
         assertEquals(QUERY, mapper.readTree(response.toolResults().get(0).arguments()).path("query").asText());
     }
@@ -160,9 +233,9 @@ class LiliRouterTest {
         var response = respond(new ConversationRequest("부산 해운대 근처 관광지 알려줘.", null, List.of()));
         verifyNoInteractions(recommendations);
         assertEquals(ResultType.TEXT, response.type());
-        assertEquals(List.of(LiliFixedLines.outsideCoverage("부산", "서울", "관광지")), response.dialogue(),
+        assertEquals(List.of(LiliFixedLines.outsideCoverage(List.of("서울"))), response.dialogue(),
                 "her promise to look in Busan is replaced, not shown");
-        assertTrue(response.message().contains("서울 관광지만"));
+        assertEquals("아직 서울만 추천할 수 있어.", response.message());
         assertTrue(lastUserInput(0).contains("\"searchCoverage\":{\"regions\":[\"서울\"],\"categories\":[\"관광지\"]}"));
     }
 
@@ -179,8 +252,8 @@ class LiliRouterTest {
         verifyNoInteractions(recommendations);
         assertEquals(ResultType.TEXT, response.type());
         assertEquals(1, response.dialogue().size(), "her promise to search there is replaced, not shown");
-        assertTrue(response.message().contains("송파 쪽에 반경 9.4km"), response.message());
-        assertTrue(response.message().contains("종로 쪽은 범위 밖"), response.message());
+        assertTrue(response.message().contains("송파구 쪽에 반경 9.4km"), response.message());
+        assertTrue(response.message().contains("종로구 쪽은 범위 밖"), response.message());
     }
 
     @Test
@@ -192,8 +265,8 @@ class LiliRouterTest {
         var response = respond(withContext("종로구 궁궐 보여 줘.", new PlaceSearchContext("서울", null, null, List.of(),
                 pin(37.58, 126.98, 500))));
         verifyNoInteractions(recommendations);
-        assertTrue(response.message().contains("반경 0.5km 안에는 종로 쪽 장소가 하나도"), response.message());
-        assertFalse(response.message().contains("핀이 종로 쪽"));
+        assertTrue(response.message().contains("반경 0.5km 안에는 종로구 쪽 장소가 하나도"), response.message());
+        assertFalse(response.message().contains("핀이 종로구 쪽"));
     }
 
     @Test
@@ -202,7 +275,7 @@ class LiliRouterTest {
         answer(decision("SEARCH_PLACES", "RECOMMENDATION", "종로 카페", "HAPPY", "종로 카페 찾아볼게!", List.of()));
         var response = respond(withContext("종로 카페 추천해 줘.", new PlaceSearchContext("서울", "강남", null, List.of(), null)));
         verifyNoInteractions(recommendations, scope);
-        assertTrue(response.message().contains("구·군이 강남 쪽으로 골라져 있어서 종로 쪽은"), response.message());
+        assertTrue(response.message().contains("구·군이 강남구 쪽으로 골라져 있어서 종로구 쪽은"), response.message());
     }
 
     @Test
@@ -214,7 +287,7 @@ class LiliRouterTest {
                 pin(37.5526, 126.9934, 10000)));
         var response = respond(request);
         verify(recommendations).submit(eq(OWNER), any(), eq(request), eq("종로 궁궐"));
-        assertEquals("종로 궁궐 찾아볼게!", response.message());
+        assertEquals(LiliFixedLines.line(LiliFixedLines.Line.SEARCH_STARTED).text(), response.message());
     }
 
     // A landmark alone names no district; a guessed district could be wrong and block a search that would have worked.
@@ -242,7 +315,7 @@ class LiliRouterTest {
         answer(decision("CLARIFY", "RECOMMENDATION", null, "THINKING", "제주로 범위를 바꿔서 다시 물어봐 줄래?",
                 List.of("제주로 범위 바꾸기", "서울에서 찾기")));
         var response = respond(new ConversationRequest("성산일출봉 쪽 볼거리 추천해줘.", null, List.of()));
-        assertEquals(List.of(LiliFixedLines.outsideCoverage("제주", "서울", "관광지")), response.dialogue());
+        assertEquals(List.of(LiliFixedLines.outsideCoverage(List.of("서울"))), response.dialogue());
         assertTrue(response.choices().isEmpty(), "no choice leads to an area the data does not hold");
     }
 
@@ -438,9 +511,13 @@ class LiliRouterTest {
         LiliTurnContract.routerSchema().path("properties").fieldNames().forEachRemaining(order::add);
         assertEquals(List.of("branch", "intent", "search_query", "requested_region", "requested_city", "exclude_positions",
                 "emotion", "message", "choices"), order);
-        var recommendation = new ArrayList<String>();
-        LiliTurnContract.recommendationSchema().path("properties").fieldNames().forEachRemaining(recommendation::add);
-        assertTrue(recommendation.indexOf("citations") < recommendation.indexOf("dialogue"));
+        var fact = new ArrayList<String>();
+        LiliTurnContract.recommendationSchema().at("/properties/facts/items/properties").fieldNames().forEachRemaining(fact::add);
+        assertTrue(fact.indexOf("evidenceIds") < fact.indexOf("text"));
+        var judgment = new ArrayList<String>();
+        LiliTurnContract.judgmentSchema().at("/properties/places/items/properties/judgments/items/properties")
+                .fieldNames().forEachRemaining(judgment::add);
+        assertEquals("verdict", judgment.get(judgment.size() - 1), "the evidence comes before the verdict");
     }
 
     private String lastUserInput(int call) {

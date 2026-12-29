@@ -1,5 +1,6 @@
 package com.yollo.TravelMate.jwt.config;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
@@ -46,6 +47,8 @@ public class SecurityConfig {
         	.csrf(csrf -> csrf.disable()) /* JWT Authorization 헤더 기반 인증 사용  (세션 쿠키 기반 인증이 아니므로) 기본 CSRF 보호 비활성화 */
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)) /* 서버 세션 사용 안 함, 매 요청마다 JWT 토큰 검증 */ 
             .authorizeHttpRequests(auth -> auth
+            	// 처음 요청에서 이미 인증했다. 스트리밍 응답을 마무리하는 내부 재전달까지 막으면 연결이 중간에 끊긴다.
+            	.dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
             	.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll() /* 브라우저의 CORS preflight(OPTIONS) 요청은 인증 없이 허용 +나중에 mvc에서 헝용정보 생성*/
                 .requestMatchers(
                 		"/swagger-ui/**", 

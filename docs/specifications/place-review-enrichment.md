@@ -1,7 +1,8 @@
 # 기존 장소의 웹 근거 보강
 
 > 청크 확장 이후 검색 반영은 [공통 청크 명세](contextual-retrieval.md)를 우선한다.
-> 아래의 장소별 긴 search_description은 보강 표시/호환용으로 보존한다. 신규 작업자는 TourAPI·웹 근거를
+> 2026-12-26부터 search_description에는 아무것도 저장하지 않는다. 수집한 후기는 저장하기로 정한 원문 인용만
+> `[고정 주제] 장소 이름 + 인용` 청크가 되고, LLM이 쓴 설명과 조건은 색인하지 않는다. 작업자는 TourAPI·웹 근거를
 > 원문/문맥으로 분리하고 장소별 최대 20개 subject 청크를 색인하며, 선택된 근거를 기존 리랭커에 전달한다.
 > Agent의 원문 수집과 문맥 생성은 별도 단계다. 기존 collect는 모델을 명시하며 새 contextual generate는
 > 기본 sonar-pro를 제공한다. 실제 자료는 `/enrichment-data/LocationReview/<place_id>_<장소명>/`에 저장한다.
@@ -89,13 +90,13 @@ DATABASE_URL은 Spring DB가 아니라 FastAPI 검색 DB여야 한다.
 - PROVIDER_EXCERPT_MATCHED는 공급자가 반환한 조각과의 일치다. 별도 원문 접속·독립 사실 검증·사람 검수 완료를 뜻하지 않는다.
 - entity_match는 모델의 장소 일치 판단이며 독립적인 지리 검증은 아니다. ID 변경이나 불명확한 대상은 검색에 반영하지 않는다.
 - 상충한 aspect와 미확인 인용은 기록에 남기되 확정된 검색 특성으로 넣지 않는다.
-- 검색 문서에 들어가는 후기는 조건·인용·URL과 '웹 자료의 관찰·후기'라는 표시를 유지한다.
-- place_embeddings.description 등 기본정보를 덮어쓰지 않고 search_description에 별도로 저장한다.
+- 후기 청크에는 장소 이름, 고정 주제, 원문 인용만 넣는다. URL과 게시일은 출처 정보에 저장한다.
+- place_embeddings.description 등 기본정보와 장소의 기본 벡터는 후기로 바꾸지 않는다.
 - source_fingerprint가 달라지면 기존 보강을 새 기본정보에 조용히 재사용하지 않는다.
 - 재색인 중 더 최신 보강이 적용되면 오래된 작업이 그 결과를 덮어쓰지 못하도록 SQL에서 확인한다.
 
 /enrichment-data는 전용 Docker 볼륨이다. 원문·출처 아카이브는 Git에 자동 포함하지 않는다.
-조회 응답의 description에는 보강 문맥을 포함하고, DB 기본 description은 그대로 유지한다.
+조회 응답의 description에는 선택된 근거 청크를 담고, DB 기본 description은 그대로 유지한다.
 Kafka 완료 항목의 enrichment_snapshot_id로 사용한 보강 버전을 추적하며 Spring은 원본 완료 메시지를 보존한다.
 새로운 Spring DTO나 프런트엔드 출처 카드 UI를 구현한 것은 아니다.
 

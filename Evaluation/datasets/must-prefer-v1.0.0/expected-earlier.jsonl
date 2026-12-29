@@ -1,0 +1,5 @@
+{"id": "B4", "conditions": [{"text": "무릎에 무리가 가지 않고 많이 걷지 않음", "said": "무릎이 안 좋은 엄마랑 갈 건데 많이 안 걷는", "level": "MUST"}], "allowed": []}
+{"id": "P14", "conditions": [{"text": "경사가 심하지 않음", "said": "경사가 심하지 않고", "level": "MUST"}, {"text": "걷기 편함", "said": "걷기 편한", "level": "PREFER"}], "allowed": []}
+{"id": "C1", "conditions": [{"text": "계단이 거의 없음", "said": "계단이 거의 없는", "level": "MUST"}, {"text": "평평함", "said": "평평한", "level": "MUST"}], "allowed": []}
+{"id": "NE2", "conditions": [{"text": "아침 일찍 갈 수 있음", "said": "새벽부터 움직일 건데 아침 일찍 갈 수 있는", "level": "MUST"}], "allowed": []}
+{"id": "A8", "conditions": [{"text": "가본 사람들이 만족함", "said": "가본 사람들이 만족한", "level": "PREFER"}], "allowed": ["안 유명해도 괜찮으니까"]}

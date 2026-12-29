@@ -9,7 +9,7 @@ public final class TokenBudget {
     public enum Quality { CONFIRMED_API, EXACT_LOCAL_CROSSCHECKED, CONSERVATIVE_BOUND, ESTIMATE }
     public enum Status { SUCCEEDED, FAILED, BUDGET_REJECTED, COUNT_UNAVAILABLE }
 
-    @Builder
+    @Builder(toBuilder = true)
     public record Limits(
             LlmProvider provider,
             String model,

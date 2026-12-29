@@ -3,7 +3,9 @@ package com.yollo.TravelMate.config.observability;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.yollo.TravelMate.ai.llm.budget.LlmCallGuard;
 import com.yollo.TravelMate.ai.llm.observation.*;
 import jakarta.servlet.FilterChain;
@@ -20,6 +22,7 @@ import org.springframework.web.util.ContentCachingResponseWrapper;
 @Component
 @Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 20)
 public class ExecutionObservationFilter extends OncePerRequestFilter {
+    private static final String REDACTED = "REDACTED";
     private final ExecutionRecorder recorder;
     private final ObjectMapper mapper;
     private final ObservationContext.Mode mode;
@@ -63,7 +66,7 @@ public class ExecutionObservationFilter extends OncePerRequestFilter {
             if (request.getRequestURI().equals("/api/v1/conversation/turns/stream")) {
                 // 응답을 버퍼에 모으면 보낸 SSE 프레임이 생성이 끝날 때까지 보이지 않으므로, 스트림 요청은 요청 본문만 기록한다.
                 chain.doFilter(cachedRequest, response);
-                String rawBody = new String(cachedRequest.getContentAsByteArray(), StandardCharsets.UTF_8);
+                String rawBody = CoordinateRedaction.execute(withoutCurrentLocation(new String(cachedRequest.getContentAsByteArray(), StandardCharsets.UTF_8)));
                 var input = mapper.createObjectNode().put("method", request.getMethod()).put("path", request.getRequestURI())
                         .put("rawBody", rawBody).put("bodySha256", LlmCallGuard.sha256(rawBody));
                 ObservationContext.record(ObservationContext.Event.API_REQUEST, input);
@@ -72,7 +75,7 @@ public class ExecutionObservationFilter extends OncePerRequestFilter {
             try {
                 chain.doFilter(cachedRequest, cachedResponse);
             } finally {
-                String rawBody = new String(cachedRequest.getContentAsByteArray(), StandardCharsets.UTF_8);
+                String rawBody = CoordinateRedaction.execute(withoutCurrentLocation(new String(cachedRequest.getContentAsByteArray(), StandardCharsets.UTF_8)));
                 var input = mapper.createObjectNode().put("method", request.getMethod()).put("path", request.getRequestURI())
                         .put("rawBody", rawBody).put("bodySha256", LlmCallGuard.sha256(rawBody));
                 var output = mapper.createObjectNode().put("httpStatus", cachedResponse.getStatus())
@@ -87,6 +90,18 @@ public class ExecutionObservationFilter extends OncePerRequestFilter {
                     cachedResponse.copyBodyToResponse();
                 }
             }
+        }
+    }
+
+    /** 사용자의 현재 좌표는 파일에 남기지 않는다. 읽을 수 없는 본문은 좌표가 들어 있는지 알 수 없어 통째로 남기지 않는다. */
+    private String withoutCurrentLocation(String body) {
+        try {
+            JsonNode request = mapper.readTree(body);
+            if (!(request.path("location") instanceof ObjectNode location) || !location.has("current")) return body;
+            location.put("current", REDACTED);
+            return request.toString();
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            return REDACTED;
         }
     }
 

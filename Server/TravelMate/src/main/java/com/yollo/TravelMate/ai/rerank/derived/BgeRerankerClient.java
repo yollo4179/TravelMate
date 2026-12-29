@@ -1,5 +1,6 @@
 package com.yollo.TravelMate.ai.rerank.derived;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -8,6 +9,7 @@ import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -28,8 +30,13 @@ public class BgeRerankerClient implements RerankClient {
 			@Value("${embedding.server.url:http://127.0.0.1:8000}") String baseUrl,
 			SearchTracing searchTracing
 	) {
+		// 추천 답변이 이 호출을 기다리므로 서버가 멈춰도 끝나게 한다.
+		var requests = new SimpleClientHttpRequestFactory();
+		requests.setConnectTimeout(Duration.ofSeconds(2));
+		requests.setReadTimeout(Duration.ofSeconds(10));
 		this.restClient = RestClient.builder()
 				.baseUrl(baseUrl)
+				.requestFactory(requests)
 				.requestInterceptor(searchTracing.tracePropagationInterceptor())
 				.build();
 		this.searchTracing = searchTracing;

@@ -14,6 +14,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.yollo.TravelMate.config.observability.SearchTracing;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
 import com.yollo.TravelMate.domain.conversation.tool.*;
+import com.yollo.TravelMate.domain.place.client.KafkaPlaceSearchTransport;
 import com.yollo.TravelMate.domain.place.client.PlaceSemanticSearchClient;
 import com.yollo.TravelMate.domain.place.controller.PlaceSearchController;
 import com.yollo.TravelMate.domain.place.data.request.*;
@@ -182,12 +183,13 @@ class IndependentPlaceSearchTest {
         service.search(request);
         verify(client).search(eq(request.query()), eq("서울"), eq("종로"), isNull(), eq(10),
                 eq(request.area().toPlanArea()), eq(RankingMode.RERANKED), eq(List.of(378L)));
-        var actual = new PlaceSemanticSearchClient(mock(JdbcTemplate.class), mapper, mock(TransactionTemplate.class),
+        var actual = new KafkaPlaceSearchTransport(mock(JdbcTemplate.class), mapper, mock(TransactionTemplate.class),
                 mock(SearchTracing.class), "mock-topic", 1);
         JsonNode kafka = ReflectionTestUtils.invokeMethod(actual, "buildRequest", UUID.randomUUID(), request.query(),
-                request.region(), request.city(), "관광지", request.limit(), request.area().toPlanArea(), request.rankingMode(), request.excludePlaceIds());
+                request.region(), request.city(), List.of("11110"), "관광지", request.limit(), request.area().toPlanArea(), request.rankingMode(), request.excludePlaceIds());
         assertEquals("서울", kafka.path("filters").path("region").asText());
         assertEquals("종로", kafka.path("filters").path("city").asText());
+        assertEquals("11110", kafka.path("filters").path("legal_district_codes").get(0).asText());
         assertEquals("관광지", kafka.path("filters").path("category").asText());
         assertEquals(378, kafka.path("filters").path("exclude_place_ids").get(0).asInt());
         assertEquals(500, kafka.path("filters").path("area").path("radius_meters").asInt());

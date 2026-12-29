@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -183,6 +184,15 @@ class LiliScoreTests(unittest.TestCase):
 
     def test_single_cut_job_dialogue_fails(self) -> None:
         self.assertIn("job_dialogue_cuts", self.failed(self.search_trace(TWO_CUTS[:1])))
+
+    def test_the_two_step_answer_is_one_cut_with_facts_on_the_places(self) -> None:
+        lili = {"recommendation_schema": {"properties": {"facts": {}, "talk": CUT_SCHEMA["items"]}}, "plan_dialogue_schema": CUT_SCHEMA}
+        with patch.dict(CONTRACT["lili"], lili):
+            trace = self.search_trace(TWO_CUTS[:1])
+            self.assertNotIn("job_dialogue_cuts", self.failed(trace))
+            self.assertIn("job_dialogue_cuts", self.failed(self.search_trace()))
+            trace.record["followed_job"]["job"]["result"]["placeNotes"] = [{"placeId": 311, "lines": [{"text": "운현궁이 조용해요."}]}]
+            self.assertIn("job_dialogue_no_unevidenced_places", self.failed(trace))
 
     def test_citation_outside_supplied_evidence_fails(self) -> None:
         trace = self.search_trace()

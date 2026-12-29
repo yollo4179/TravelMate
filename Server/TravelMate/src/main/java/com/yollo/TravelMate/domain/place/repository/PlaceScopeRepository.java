@@ -18,7 +18,8 @@ public class PlaceScopeRepository {
             PlaceSearchRequest.SearchArea area
     ) {
         Long count = jdbc.queryForObject(
-                "SELECT count(*) FROM places WHERE region = ? AND city = ? AND " + PlaceDistanceSql.HAS_COORDINATES
+                "SELECT count(*) FROM places WHERE status = 'ACTIVE' AND legal_district_code IN (SELECT code FROM legal_district_names"
+                        + " WHERE region_name = ? AND district_name = ?) AND " + PlaceDistanceSql.HAS_COORDINATES
                         + " AND " + PlaceDistanceSql.DISTANCE_METERS + " <= ?",
                 Long.class,
                 region,
@@ -34,7 +35,7 @@ public class PlaceScopeRepository {
     /** The district of the place nearest the pin, so LiLi can say where the range is instead of coordinates. */
     public Optional<String> nearestCity(PlaceSearchRequest.SearchArea area) {
         return jdbc.queryForList(
-                "SELECT city FROM places WHERE city IS NOT NULL AND city <> '' AND " + PlaceDistanceSql.HAS_COORDINATES
+                "SELECT city FROM places WHERE status = 'ACTIVE' AND city IS NOT NULL AND city <> '' AND " + PlaceDistanceSql.HAS_COORDINATES
                         + " ORDER BY " + PlaceDistanceSql.DISTANCE_METERS + " LIMIT 1",
                 String.class,
                 area.center().lat(),

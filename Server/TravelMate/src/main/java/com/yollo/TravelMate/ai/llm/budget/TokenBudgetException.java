@@ -1,7 +1,7 @@
 package com.yollo.TravelMate.ai.llm.budget;
 
 public class TokenBudgetException extends IllegalStateException {
-    public enum Reason { LIMITS_UNVERIFIED, COUNT_UNAVAILABLE, COUNT_UNVERIFIED, OUTPUT_LIMIT, CONTEXT_LIMIT }
+    public enum Reason { LIMITS_UNVERIFIED, COUNT_UNAVAILABLE, COUNT_UNVERIFIED, OUTPUT_LIMIT, CONTEXT_LIMIT, PRICE_UNKNOWN, DAILY_COST_LIMIT }
     private final Reason reason;
 
     public TokenBudgetException(Reason reason) {

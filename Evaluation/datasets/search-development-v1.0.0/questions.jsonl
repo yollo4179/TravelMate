@@ -1,0 +1,20 @@
+{"id":"DF1","kind":"fact","query":"둥근 초록색 지붕이 있는 국회 건물을 보고 싶어.","filters":{"region":"서울","city":null},"answer_place_ids":[47]}
+{"id":"DF2","kind":"fact","query":"중구에서 조선 시대 한양 도성의 성문을 보고 싶어.","filters":{"region":"서울","city":"중"},"answer_place_ids":[248,1091]}
+{"id":"DF3","kind":"fact","query":"강남에서 조선 시대 왕과 왕비의 무덤을 둘러보고 싶어.","filters":{"region":"서울","city":"강남"},"answer_place_ids":[200]}
+{"id":"DF4","kind":"fact","query":"성북에 있는 조선 왕릉을 알려줘.","filters":{"region":"서울","city":"성북"},"answer_place_ids":[1213,1215]}
+{"id":"DF5","kind":"fact","query":"버려진 물건에 디자인을 더해 새 물건으로 만드는 걸 배우는 곳이 있어?","filters":{"region":"서울","city":null},"answer_place_ids":[216]}
+{"id":"DF6","kind":"fact","query":"병인박해 때 천주교 신자들이 순교한 한강변 언덕에 가고 싶어.","filters":{"region":"서울","city":null},"answer_place_ids":[364]}
+{"id":"DF7","kind":"fact","query":"고종이 황제가 되면서 하늘에 제사를 지낸 제단을 보고 싶어.","filters":{"region":"서울","city":null},"answer_place_ids":[1381]}
+{"id":"DF8","kind":"fact","query":"석유를 저장하던 탱크를 문화공간으로 바꾼 곳이 있다던데 어디야?","filters":{"region":"서울","city":null},"answer_place_ids":[1151]}
+{"id":"DF9","kind":"fact","query":"퇴역한 군함과 잠수함을 구경할 수 있는 곳 알려줘.","filters":{"region":"서울","city":null},"answer_place_ids":[225]}
+{"id":"DF10","kind":"fact","query":"고종이 활쏘기 연습을 하라고 지은 정자를 보고 싶어.","filters":{"region":"서울","city":null},"answer_place_ids":[439]}
+{"id":"DE1","kind":"experience","query":"강아지랑 같이 산책하기 좋은 곳 있을까?","filters":{"region":"서울","city":null},"conditions":["반려견과 함께 갈 수 있다는 근거가 있음","산책할 수 있음"]}
+{"id":"DE2","kind":"experience","query":"자전거 타고 달릴 만한 곳 알려줘.","filters":{"region":"서울","city":null},"conditions":["자전거를 탈 수 있음"]}
+{"id":"DE3","kind":"experience","query":"아침에 러닝하기 좋은 코스를 찾고 있어.","filters":{"region":"서울","city":null},"conditions":["달리거나 빠르게 걸을 수 있는 길이나 트랙이 있음"]}
+{"id":"DE4","kind":"experience","query":"한국에 처음 온 외국인 친구가 좋아할 만한 곳 추천해줘.","filters":{"region":"서울","city":null},"conditions":["한국 문화를 보거나 체험할 수 있음","외국인이 이용하거나 만족했다는 근거가 있음"]}
+{"id":"DE5","kind":"experience","query":"친구 여러 명이랑 시끌벅적하게 놀 만한 곳 없을까?","filters":{"region":"서울","city":null},"conditions":["여럿이 함께 즐길 놀이나 먹거리가 있음"]}
+{"id":"DE6","kind":"experience","query":"다음 약속까지 한 시간쯤 비는데 가볍게 들를 곳 알려줘.","filters":{"region":"서울","city":null},"conditions":["한 시간 안에 둘러볼 수 있다는 근거가 있음"]}
+{"id":"DE7","kind":"experience","query":"직원이 친절해서 기분 좋았다는 곳으로 가고 싶어.","filters":{"region":"서울","city":null},"conditions":["직원이나 안내가 친절하다는 근거가 있음"]}
+{"id":"DE8","kind":"experience","query":"돈 안 들이고 알차게 구경할 곳 있어?","filters":{"region":"서울","city":null},"conditions":["입장료가 없음","볼거리가 있음"]}
+{"id":"DE9","kind":"experience","query":"화장실이 깨끗하고 편의시설이 잘 갖춰진 공원 추천해줘.","filters":{"region":"서울","city":null},"conditions":["공원임","화장실이나 편의시설이 깨끗하거나 잘 갖춰졌다는 근거가 있음"]}
+{"id":"DE10","kind":"experience","query":"밤에 혼자 걸어도 괜찮은 산책길 있을까?","filters":{"region":"서울","city":null},"conditions":["산책할 수 있음","밤에도 이용하기 좋다는 근거가 있음"]}
