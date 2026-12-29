@@ -171,25 +171,30 @@ private fun ReplyContent(reply: Reply, state: ConversationState, viewModel: Conv
         ) { Text(MORE_CANDIDATES) }
     }
     if (reply.type == ReplyType.PLANNING_JOB) {
-        val job = reply.raw.objectAt("data")
-        Text("작업 ${reply.jobId.orEmpty()} · ${job?.string("status").orEmpty()}")
+        Text(
+            "작업 ${reply.jobId.orEmpty()} · ${reply.jobStatusText}",
+            modifier = Modifier.testTag("conversation_plan_job")
+        )
         TextButton(
             onClick = viewModel::checkPlanningJob,
             enabled = !state.busy,
             modifier = Modifier.testTag("conversation_plan_status")
         ) { Text("작업 상태 확인") }
     }
-    if (reply.type == ReplyType.DRAFT) {
-        reply.raw.elements("items").forEach { item ->
-            val draft = item.asJsonObject
-            Text(draft.string("title").orEmpty(), style = MaterialTheme.typography.titleMedium)
-            draft.elements("pins").forEach { pin ->
-                val stop = pin.asJsonObject
-                Text("${stop.string("name")} · ${stop.number("stayMinutes")}분")
-                stop.string("explanation")?.let { Text(it) }
-            }
-            draft.elements("warnings").forEach { Text(it.asString) }
+    reply.drafts.forEachIndexed { index, draft ->
+        Text(
+            draft.title,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.testTag("draft_${index}_title")
+        )
+        draft.stops.forEach { stop ->
+            Text(
+                "${stop.sequence}. ${stop.name} · ${stop.stayMinutes}분",
+                modifier = Modifier.testTag("draft_${index}_stop_${stop.sequence}")
+            )
+            stop.explanation?.let { Text(it) }
         }
+        draft.warnings.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
 

@@ -3,6 +3,13 @@ package com.ssafy.travelmate.conversation
 import java.util.Locale
 import kotlin.math.*
 
+fun Place.position(): Position? {
+    val lat = latitude ?: return null
+    val lon = longitude ?: return null
+    if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
+    return Position(lat, lon)
+}
+
 fun districtLabel(city: String?): String {
     if (city.isNullOrEmpty()) return ""
     return if (city.length > 1 && city.last() in "시군구") city else "${city}구"

@@ -78,6 +78,13 @@ private fun PlaceCard(
                 modifier = Modifier.testTag("${key}_pick"),
                 label = { Text(if (selected) "기준으로 고름" else "여기를 기준으로") }
             )
+            if (place.position() != null) {
+                OutlinedButton(
+                    onClick = { viewModel.showRoute(place) },
+                    enabled = !state.busy,
+                    modifier = Modifier.testTag("${key}_route")
+                ) { Text("경로 보기") }
+            }
             texts.lines.forEachIndexed { index, line ->
                 val color = when (line.kind) {
                     "CONFIRMED" -> Color(0xff1f6b4a)

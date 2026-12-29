@@ -7,6 +7,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -48,6 +49,8 @@ data class ConversationState(
     val searchedLocation: LocationGuide? = null,
     val here: Position? = null,
     val selected: Place? = null,
+    val route: RouteDisplay? = null,
+    val mapError: String? = null,
     val permissionRequested: Boolean = false,
     val settingsOpen: Boolean = false,
     val menu: SearchMenu? = null,
@@ -85,6 +88,7 @@ class ConversationViewModel @Inject constructor(
     private var permission: CompletableDeferred<Boolean>? = null
     private var activeTurn: Job? = null
     private var optionsJob: Job? = null
+    private var routeJob: Job? = null
 
     init {
         loadOptions()
@@ -120,7 +124,7 @@ class ConversationViewModel @Inject constructor(
     }
 
     fun openSettings(open: Boolean) {
-        _state.update { it.copy(settingsOpen = open, menu = null) }
+        _state.update { it.copy(settingsOpen = open, menu = null, mapError = null) }
         if (open) loadOptions()
     }
 
@@ -142,6 +146,7 @@ class ConversationViewModel @Inject constructor(
     }
 
     fun setFilters(filters: SearchFilters) {
+        if (filters.center != _state.value.filters.center) clearRoute()
         _state.update { current ->
             val changed = filters.region != current.filters.region
             val next = if (changed) filters.copy(city = "") else filters
@@ -149,6 +154,38 @@ class ConversationViewModel @Inject constructor(
                 next.useArea && next.center != current.filters.center
             current.copy(filters = next, searchedLocation = if (scopeChanged) null else current.searchedLocation)
         }
+    }
+
+    fun movePin(position: Position) {
+        if (position == _state.value.filters.center) clearRoute()
+        setFilters(_state.value.filters.copy(center = position))
+    }
+
+    fun setMapError(message: String?) {
+        _state.update { it.copy(mapError = message) }
+    }
+
+    fun showRoute(place: Place) {
+        val destination = place.position() ?: return
+        val origin = _state.value.filters.center
+        if (!_state.value.settingsOpen) openSettings(true)
+        routeJob?.cancel()
+        _state.update {
+            it.copy(
+                route = RouteDisplay("${place.name}까지 경로를 찾는 중…")
+            )
+        }
+        routeJob = viewModelScope.launch {
+            val result = repository.routes(origin, destination, place.name)
+            ensureActive()
+            _state.update { it.copy(route = result) }
+        }
+    }
+
+    private fun clearRoute() {
+        routeJob?.cancel()
+        routeJob = null
+        _state.update { it.copy(route = null) }
     }
 
     fun setTimes(times: PlanningTimes) {
@@ -208,6 +245,7 @@ class ConversationViewModel @Inject constructor(
         val reply = current.reply ?: return
         val section = reply.unconfirmed ?: return
         val line = section.line ?: return
+        clearRoute()
         val raw = reply.raw.deepCopy().apply {
             remove("unconfirmed")
             remove("partlyConfirmed")
@@ -225,7 +263,7 @@ class ConversationViewModel @Inject constructor(
     }
 
     fun checkPlanningJob() {
-        val jobId = _state.value.reply?.jobId ?: return
+        val jobId = _state.value.reply?.takeIf { it.type == ReplyType.PLANNING_JOB }?.jobId ?: return
         if (_state.value.busy) return
         setIntent(Intent.PLAN)
         setDraft("작업 ${jobId}의 현재 상태와 완성된 초안을 확인해줘.")
@@ -276,6 +314,7 @@ class ConversationViewModel @Inject constructor(
                     is IOException, is IllegalStateException, is IllegalArgumentException -> failure.message.orEmpty()
                     else -> "요청을 완료하지 못했습니다."
                 }
+                if (_state.value.reply !== before.reply) clearRoute()
                 _state.update {
                     it.copy(
                         messages = before.messages,
@@ -384,6 +423,7 @@ class ConversationViewModel @Inject constructor(
     }
 
     private fun showCards(preview: JsonObject, jobId: String) {
+        clearRoute()
         val reply = Reply(preview)
         _state.update {
             it.copy(
@@ -398,6 +438,7 @@ class ConversationViewModel @Inject constructor(
         if (location == null || location.applied != null) location else previous
 
     private fun showReply(reply: Reply, jobId: String? = null, replaceLast: Boolean = false) {
+        clearRoute()
         if (jobId != null) lastJobId = jobId
         kakaoPlaceId = reply.location?.kakaoAnchor?.placeId ?: kakaoPlaceId
         val bubbles = reply.cuts.mapIndexed { index, cut ->

@@ -25,6 +25,8 @@ import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.http.GET
 import retrofit2.http.Path
+import retrofit2.http.Query
+import retrofit2.http.QueryMap
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -35,6 +37,15 @@ interface ConversationApi {
 
     @GET("api/v1/recommendation-jobs/{jobId}")
     suspend fun job(@Path("jobId") jobId: String): JsonObject
+
+    @GET("api/routes/walkway")
+    suspend fun walkway(
+        @QueryMap coordinates: Map<String, Double>,
+        @Query("preference") preference: WalkwayPreference
+    ): JsonObject
+
+    @GET("api/routes/transport")
+    suspend fun transport(@QueryMap coordinates: Map<String, Double>): JsonObject
 }
 
 class ConversationRepository(
@@ -51,6 +62,9 @@ class ConversationRepository(
     private val gson = GsonBuilder().serializeNulls().create()
 
     suspend fun options(): Options = parseOptions(api.options())
+
+    suspend fun routes(origin: Position, destination: Position, name: String): RouteDisplay =
+        api.routes(origin, destination, name)
 
     suspend fun turn(
         conversationId: String,

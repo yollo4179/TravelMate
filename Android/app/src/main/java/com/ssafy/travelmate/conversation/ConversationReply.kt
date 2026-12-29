@@ -41,6 +41,27 @@ data class LocationGuide(
 )
 data class AccessGuide(val label: String, val url: String, val canIgnoreBodyCondition: Boolean)
 data class Section(val items: List<Place>, val placeNotes: List<PlaceNote>?, val line: Cut?)
+
+data class DraftStop(val sequence: Int, val name: String, val stayMinutes: Int, val explanation: String?)
+data class DraftSummary(val title: String, val stops: List<DraftStop>, val warnings: List<String>)
+
+private fun JsonObject.draftSummary(): DraftSummary {
+    val stops = elements("pins").mapIndexed { index, pin ->
+        val stop = pin.asJsonObject
+        DraftStop(
+            sequence = stop.number("sequence") ?: index + 1,
+            name = stop.string("name").orEmpty(),
+            stayMinutes = requireNotNull(stop.number("stayMinutes")) { CONTRACT_ERROR },
+            explanation = stop.string("explanation")
+        )
+    }
+    return DraftSummary(
+        title = string("title").orEmpty(),
+        stops = stops.sortedBy { it.sequence },
+        warnings = elements("warnings").map { it.asString }
+    )
+}
+
 data class SearchChoice(
     val label: String,
     val use: String = PreviousUse.REPEAT.name,
@@ -56,6 +77,11 @@ class Reply(val raw: JsonObject) {
     val emotion = raw.string("emotion").orEmpty()
     val intent = Intent.entries.find { it.name == raw.string("intent") }
     val jobId = raw.objectAt("data")?.string("jobId")
+    val jobStatusText = raw.objectAt("data")?.string("status").orEmpty()
+    val jobStatus = JobStatus.entries.firstOrNull { it.name == jobStatusText }
+    val drafts = if (type == ReplyType.DRAFT) {
+        raw.elements("items").map { it.asJsonObject.draftSummary() }
+    } else emptyList()
     val primaryResultId = raw.string("primaryResultId")
     val location: LocationGuide? = gson.fromJson(raw.get("location"), LocationGuide::class.java)
     val accessGuide: AccessGuide? = gson.fromJson(raw.get("accessGuide"), AccessGuide::class.java)

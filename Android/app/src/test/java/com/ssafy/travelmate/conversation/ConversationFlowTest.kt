@@ -26,6 +26,7 @@ import org.junit.Test
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.UUID
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -406,6 +407,14 @@ class ConversationFlowTest {
         assertEquals(gson.toJsonTree(position.current), location.get("current"))
         assertEquals(json("""{"jobId":"$jobId","use":"REPEAT"}"""), location.objectAt("previous"))
         assertTrue(repeated.objectAt("searchContext")!!.get("area").isJsonNull)
+        repeat(2) { server.enqueue(MockResponse().setBody("""{"status":"UNKNOWN"}""")) }
+        viewModel.showRoute(Place(11, "정원", latitude = 37.58, longitude = 126.99))
+        await { it.route?.summary?.contains("경로 없음") == true }
+        repeat(2) {
+            val url = nextRequest().requestUrl!!
+            assertEquals(state.filters.center.latitude.toString(), url.queryParameter("originLatitude"))
+            assertEquals(state.filters.center.longitude.toString(), url.queryParameter("originLongitude"))
+        }
     }
 
     @Test
@@ -499,6 +508,111 @@ class ConversationFlowTest {
         val body = body(nextRequest())
         assertEquals(WITHOUT_BODY, body.string("message"))
         assertEquals("WITHOUT_BODY_CONDITION", body.objectAt("location")!!.objectAt("previous")!!.string("use"))
+    }
+
+    @Test
+    fun planningRequestNeedsBothTimesAndRangeAndConvertsDeviceTimeToUtc() = runBlocking {
+        start()
+        val times = PlanningTimes("2027-01-15T00:30", "2027-01-15T02:00")
+        listOf(PlanningTimes(), times.copy(startAt = ""), times.copy(endAt = "")).forEach { incomplete ->
+            viewModel.setTimes(incomplete)
+            server.enqueue(stream(answer()))
+            send("일정 만들기")
+            assertTrue(body(nextRequest()).get("planningRequest").isJsonNull)
+        }
+        viewModel.setTimes(times)
+        val requestCount = server.requestCount
+        val missingArea = send("일정 만들기")
+        assertEquals("일정 생성을 위해 기준 핀과 반경을 설정해 주세요.", missingArea.error)
+        assertEquals("일정 만들기", missingArea.draft)
+        assertEquals(requestCount, server.requestCount)
+
+        viewModel.setFilters(SearchFilters(useArea = true, themes = "궁궐, 산책", radius = 1800))
+        viewModel.movePin(Position(37.58, 126.99))
+        viewModel.setTimes(times.copy(endAt = times.startAt))
+        assertEquals("일정 시작·종료 시간을 확인해 주세요.", send("일정 만들기").error)
+        assertEquals(requestCount, server.requestCount)
+        viewModel.setTimes(times)
+        val originalZone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Seoul"))
+            server.enqueue(stream(answer()))
+            send("일정 만들기")
+            val plan = body(nextRequest()).objectAt("planningRequest")
+            assertEquals(
+                json("""{
+                    "inputMethod":"TEXT","requiredStops":[],
+                    "context":{
+                        "area":{"type":"CIRCLE","center":{"lat":37.58,"lon":126.99},"radiusMeters":1800,"regionId":null},
+                        "origin":{"coordinate":{"lat":37.58,"lon":126.99},"label":"선택한 기준 핀","source":"SELECTED_POINT"},
+                        "destination":null,"startAt":"2027-01-14T15:30:00.000Z","endAt":"2027-01-14T17:00:00.000Z",
+                        "transportMode":"WALK","objective":"DURATION",
+                        "preferences":{"themes":["궁궐","산책"],"avoid":[],"pace":"RELAXED","partySize":1,"budgetKrw":null},
+                        "categoryRequirements":[],"additionalRequest":null,"unknownHoursPolicy":"ALLOW_WITH_WARNING"
+                    }
+                }"""),
+                plan
+            )
+        } finally {
+            TimeZone.setDefault(originalZone)
+        }
+        viewModel.setTimes(PlanningTimes())
+        server.enqueue(stream(answer()))
+        send("다시 물어보기")
+        assertTrue(body(nextRequest()).get("planningRequest").isJsonNull)
+    }
+
+    @Test
+    fun unfamiliarPlanningJobStatusIsShownVerbatim() = runBlocking {
+        start()
+        val job = answer("일정을 만들고 있어요.", ReplyType.PLANNING_JOB).apply {
+            addProperty("intent", "PLAN")
+            add("data", json("""{"jobId":"${UUID.randomUUID()}","status":"WAITING_FOR_REVIEW"}"""))
+        }
+        server.enqueue(stream(job))
+        val reply = requireNotNull(send("일정을 짜 줘").reply)
+        assertEquals("WAITING_FOR_REVIEW", reply.jobStatusText)
+        assertNull(reply.jobStatus)
+    }
+
+    @Test
+    fun checkingPlanningJobSendsPlanIntentAndDisplaysOrderedDraft() = runBlocking {
+        start()
+        val jobId = UUID.randomUUID().toString()
+        val job = answer("일정을 만들고 있어요.", ReplyType.PLANNING_JOB).apply {
+            addProperty("intent", "PLAN")
+            add("data", json("""{"jobId":"$jobId","status":"RUNNING"}"""))
+        }
+        server.enqueue(stream(job))
+        val pending = send("일정을 짜 줘")
+        assertEquals(jobId, pending.reply?.jobId)
+        assertEquals(JobStatus.RUNNING, pending.reply?.jobStatus)
+        nextRequest()
+        val draft = answer("초안을 만들었어요.", ReplyType.DRAFT).apply {
+            addProperty("intent", "PLAN")
+            getAsJsonArray("items").add(json("""{
+                "planId":42,"title":"궁궐 산책",
+                "pins":[
+                    {"placeId":22,"sequence":2,"name":"정원","stayMinutes":30,"explanation":"산책하기 좋아요."},
+                    {"placeId":11,"sequence":1,"name":"궁","stayMinutes":60,"explanation":null}
+                ],
+                "warnings":["운영시간을 확인하세요."]
+            }"""))
+        }
+        server.enqueue(stream(draft))
+        viewModel.checkPlanningJob()
+        val completed = await { !it.busy }
+        val sent = body(nextRequest())
+        assertEquals("PLAN", sent.string("intentHint"))
+        assertEquals("작업 ${jobId}의 현재 상태와 완성된 초안을 확인해줘.", sent.string("message"))
+        assertEquals(
+            DraftSummary(
+                title = "궁궐 산책",
+                stops = listOf(DraftStop(1, "궁", 60, null), DraftStop(2, "정원", 30, "산책하기 좋아요.")),
+                warnings = listOf("운영시간을 확인하세요.")
+            ),
+            completed.reply?.drafts?.single()
+        )
     }
 
     private fun optionsResponse() = MockResponse().setBody("""{"intents":["AUTO","PLAN","CONVERSATION","RECOMMENDATION"],

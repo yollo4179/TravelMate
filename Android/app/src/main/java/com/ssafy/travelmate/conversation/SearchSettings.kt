@@ -3,17 +3,26 @@ package com.ssafy.travelmate.conversation
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.ssafy.travelmate.BuildConfig
+import com.ssafy.travelmate.common.components.MapContent
+import com.ssafy.travelmate.common.components.MapMarker
+import com.ssafy.travelmate.data.remote.dto.requests.plan.Coordinate
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -114,14 +123,14 @@ internal fun SearchSettings(state: ConversationState, viewModel: ConversationVie
                     val longitude = place.longitude
                     if (latitude != null && longitude != null) {
                         TextButton(
-                            onClick = { viewModel.setFilters(filters.copy(center = Position(latitude, longitude))) },
+                            onClick = { viewModel.movePin(Position(latitude, longitude)) },
                             modifier = Modifier.testTag("conversation_center_place")
                         ) { Text("${place.name}을 기준 위치로") }
                     }
                 }
                 if (filters.center != SearchFilters().center) {
                     TextButton(
-                        onClick = { viewModel.setFilters(filters.copy(center = SearchFilters().center)) },
+                        onClick = { viewModel.movePin(SearchFilters().center) },
                         modifier = Modifier.testTag("conversation_center_reset")
                     ) { Text("서울시청으로 재설정") }
                 }
@@ -144,6 +153,7 @@ internal fun SearchSettings(state: ConversationState, viewModel: ConversationVie
                 } else if (state.optionsError.isNotEmpty()) {
                     Text(state.optionsError, color = MaterialTheme.colorScheme.error)
                 }
+                RangeMap(state, viewModel)
                 TextButton(
                     onClick = { viewModel.toggleExpanded("planning_times") },
                     modifier = Modifier.testTag("conversation_times")
@@ -172,6 +182,55 @@ internal fun SearchSettings(state: ConversationState, viewModel: ConversationVie
                     modifier = Modifier.fillMaxWidth().testTag("conversation_settings_done")
                 ) { Text("확인") }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RangeMap(state: ConversationState, viewModel: ConversationViewModel) {
+    val center = state.filters.center
+    val places = remember(state.reply) {
+        val reply = state.reply
+        (reply?.places.orEmpty() + reply?.partlyConfirmed?.items.orEmpty()).associateBy { it.placeId }
+    }
+    val markers = remember(places) {
+        places.values.mapNotNull { place ->
+            val position = place.position() ?: return@mapNotNull null
+            MapMarker(place.placeId, Coordinate(position.latitude, position.longitude))
+        }
+    }
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(state.route != null) {
+        if (state.route != null) requester.bringIntoView()
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(requester),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text("기준 핀과 검색 범위", style = MaterialTheme.typography.titleSmall)
+        val unavailable = if (BuildConfig.KAKAO_NATIVE_APP_KEY.isBlank()) {
+            "카카오 지도 키가 없어 좌표 보기로 표시합니다."
+        } else state.mapError
+        if (unavailable != null) {
+            Text(unavailable, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("conversation_map_error"))
+        } else {
+            Text("지도를 눌러 핀을 옮기고, 장소 마커를 눌러 경로를 확인하세요.", style = MaterialTheme.typography.bodySmall)
+            MapContent(
+                modifier = Modifier.fillMaxWidth().height(224.dp).testTag("conversation_map"),
+                pins = listOf(center.latitude to center.longitude),
+                markers = markers,
+                focusCoordinate = Coordinate(center.latitude, center.longitude),
+                radiusMeters = state.filters.radius,
+                routePath = state.route?.path.orEmpty(),
+                onPinMoved = { latitude, longitude -> viewModel.movePin(Position(latitude, longitude)) },
+                onPlaceSelected = { id -> places[id]?.let(viewModel::showRoute) },
+                onUnavailable = viewModel::setMapError
+            )
+            Text("원은 검색 반경이며 도로·이동시간을 나타내지 않습니다.", style = MaterialTheme.typography.bodySmall)
+        }
+        state.route?.let {
+            Text(it.summary, modifier = Modifier.testTag("conversation_route_summary"))
         }
     }
 }
