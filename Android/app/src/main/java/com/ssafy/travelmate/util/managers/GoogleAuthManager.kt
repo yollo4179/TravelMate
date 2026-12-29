@@ -46,10 +46,10 @@ class GoogleAuthManager {
             token
         } catch (e: GetCredentialException) {
             // 사용자가 취소했거나, 설정 오류인 경우 여기서 잡힘
-            Log.e(TAG, "Credential Manager 에러 [${e.type}]: ${e.message}")
+            Log.e(TAG, "Credential Manager 에러 [${e.type}]")
             null
         } catch (e: Exception) {
-            Log.e(TAG, "예상치 못한 인증 에러", e)
+            Log.e(TAG, "예상치 못한 인증 에러")
             null
         }
     }
@@ -65,7 +65,7 @@ class GoogleAuthManager {
                 val googleCredential = GoogleIdTokenCredential.createFrom(credential.data)
                 googleCredential.idToken
             } catch (e: Exception) {
-                Log.e(TAG, "GoogleIdTokenCredential 파싱 실패", e)
+                Log.e(TAG, "GoogleIdTokenCredential 파싱 실패")
                 null
             }
         }

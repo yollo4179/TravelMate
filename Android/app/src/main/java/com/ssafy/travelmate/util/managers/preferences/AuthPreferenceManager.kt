@@ -4,9 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.ssafy.travelmate.base.AuthStore
 
-object AuthPreferenceManager {
-private lateinit var sharedPref: SharedPreferences
+object AuthPreferenceManager : AuthStore {
+    private lateinit var sharedPref: SharedPreferences
 
     fun init(context: Context) {
         //마스터키는 KeyStore에
@@ -22,7 +23,7 @@ private lateinit var sharedPref: SharedPreferences
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
     }
-    fun saveTokens(accessToken: String, refreshToken: String) {
+    override fun saveTokens(accessToken: String, refreshToken: String) {
         sharedPref.edit()
             .putString("ACCESS_TOKEN", accessToken)
             .putString("REFRESH_TOKEN", refreshToken)
@@ -31,19 +32,19 @@ private lateinit var sharedPref: SharedPreferences
     fun saveAccessToken(token: String) {
         sharedPref.edit().putString("ACCESS_TOKEN", token).apply()
     }
-    fun getAccessToken(): String? {
+    override fun getAccessToken(): String? {
         return sharedPref.getString("ACCESS_TOKEN", null)
     }
-    fun getRefreshToken(): String? {
+    override fun getRefreshToken(): String? {
         return sharedPref.getString("REFRESH_TOKEN", null)
     }
-    fun saveUid(uid: String) {
+    override fun saveUid(uid: String) {
         sharedPref.edit().putString("USER_UID", uid).commit()
     }
     fun getUid(): String? {
         return sharedPref.getString("USER_UID", null)
     }
-    fun clearUser() {
+    override fun clearUser() {
         sharedPref.edit().clear().apply()
     }
 }

@@ -13,9 +13,13 @@ data class LoginResponse(
     val accessToken : String ,     // 기존 유저용 (신규면 null)
     val refreshToken : String      // 기존 유저용 (신규면 null)
 )
-//RTR방식으로 리프레시는 헤더로, 토큰은 바디로 전송 
-data class RefreshResponse(
-    val refreshToken: String,
-    val accessToken: String
+data class RefreshResponse(val accessToken: String)
+
+data class LocalLoginResponse(
+    val accessToken: String,
+    val uid: String,
+    val nickname: String,
+    val profileImgUrl: String?,
+    val role: String,
+    val email: String?
 )
-//CryptedSharedPreferences에 저장함

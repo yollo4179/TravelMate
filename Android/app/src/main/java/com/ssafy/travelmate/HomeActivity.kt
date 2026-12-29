@@ -3,6 +3,13 @@ package com.ssafy.travelmate
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.ssafy.travelmate.screens.homes.HomeViewModel
+import com.ssafy.travelmate.util.events.GlobalEventBus
+import kotlinx.coroutines.launch
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -50,13 +57,31 @@ class HomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                GlobalEventBus.sessionExpiredEvent.collect {
+                    Toast.makeText(
+                        this@HomeActivity,
+                        "로그인이 만료되었습니다. 다시 로그인해주세요.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    openLogin()
+                }
+            }
+        }
 
         setContent {
             TravelMateTheme(dynamicColor = false) {
-                TravelMateAppHome()
+                TravelMateAppHome(context = this@HomeActivity)
             }
         }
+    }
+
+    internal fun openLogin() {
+        val intent = Intent(this, MainActivity::class.java)
+            .putExtra(OPEN_LOGIN, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        startActivity(intent)
     }
 }
 
@@ -64,11 +89,8 @@ class HomeActivity : ComponentActivity() {
 fun TravelMateAppHome(
     navController : NavHostController = rememberNavController(),
     backgroundBrush : Brush = UtilTheme().generateGradientBackground(),
-    context : ComponentActivity = HomeActivity()
-    ){
-
-
-
+    context: HomeActivity
+) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = { BottomNavigationMenuView(
@@ -83,6 +105,7 @@ fun TravelMateAppHome(
         ){
             NavigatedHomeScreens(
                 navController = navController,
+                onLogout = context::openLogin
             )
 
         }
@@ -123,7 +146,8 @@ fun BottomNavigationMenuView(
 
 @Composable
 fun NavigatedHomeScreens(
-    navController: NavHostController
+    navController: NavHostController,
+    onLogout: () -> Unit
 ){
     val meViewModel: MeViewModel = hiltViewModel()
     val searchViewModel: com.ssafy.travelmate.viewmodels.search.SearchViewModel = hiltViewModel()
@@ -134,14 +158,10 @@ fun NavigatedHomeScreens(
         startDestination = "홈" // from bottom nav
     ) {
         composable("홈") {
-            val context = LocalContext.current
             HomeScreen(
                 meViewModel = meViewModel,
-                onLogout = {
-                    val intent = Intent(context, MainActivity::class.java)
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                    context.startActivity(intent)
-                }
+                homeViewModel = hiltViewModel<HomeViewModel>(),
+                onLogout = onLogout
             )
         }
         composable("알림") {

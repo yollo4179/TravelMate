@@ -14,14 +14,12 @@ class NaverAuthManager {
         val oauthLoginCallback = object : OAuthLoginCallback {
             override fun onSuccess() {
                 val token = NaverIdLoginSDK.getAccessToken()
-                Log.d(TAG, "네이버 로그인 성공:${token}")
                 continuation.resume(token)
             }
 
             override fun onFailure(httpStatus: Int, message: String) {
                 val errorCode = NaverIdLoginSDK.getLastErrorCode().code
-                val errorDescription = NaverIdLoginSDK.getLastErrorDescription()
-                Log.e(TAG, "네이버 로그인 실패: $errorCode, $errorDescription")
+                Log.e(TAG, "네이버 로그인 실패: $errorCode")
                 continuation.resume(null)
             }
 
@@ -40,7 +38,7 @@ class NaverAuthManager {
                 continuation.resume(true)
             }
             override fun onFailure(httpStatus: Int, message: String) {
-                Log.e(TAG, "연동 해제 실패: $message")
+                Log.e(TAG, "연동 해제 실패")
                 continuation.resume(false)
             }
             override fun onError(errorCode: Int, message: String) {

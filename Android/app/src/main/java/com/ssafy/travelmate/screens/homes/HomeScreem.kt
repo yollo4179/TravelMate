@@ -5,15 +5,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.ssafy.travelmate.data.RetrofitUtil
-import com.ssafy.travelmate.util.events.GlobalEventBus
-import com.ssafy.travelmate.util.managers.preferences.AuthPreferenceManager
-import kotlinx.coroutines.launch
 
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -21,10 +17,11 @@ import androidx.compose.runtime.getValue
 @Composable
 fun HomeScreen(
     meViewModel: com.ssafy.travelmate.viewmodels.users.MeViewModel,
-    onLogout: () -> Unit = {}
+    homeViewModel: HomeViewModel,
+    onLogout: () -> Unit
 ){
     val currentUser by meViewModel.currentUser.collectAsState()
-    val scope = rememberCoroutineScope()
+    val loggingOut by homeViewModel.loggingOut.collectAsState()
 
     Text(
         text = "Home Screen",
@@ -47,20 +44,11 @@ fun HomeScreen(
                 Text("유저 정보를 불러오는 중...")
             }
             Spacer(modifier = Modifier.height(32.dp))
-            Button(onClick = {
-                scope.launch {
-                    try {
-
-                        RetrofitUtil.authService.logout("")
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
-                    AuthPreferenceManager.clearUser()
-                    // 전역 이벤트 버스를 통해 로그인 화면으로 이동 publish
-                    GlobalEventBus.emitSessionExpired("LOGOUT")
-                    onLogout()
-                }
-            }) {
+            Button(
+                onClick = { homeViewModel.logout(onLogout) },
+                enabled = !loggingOut,
+                modifier = Modifier.testTag("home_logout")
+            ) {
                 Text("로그아웃")
             }
         }

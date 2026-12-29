@@ -5,6 +5,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.ssafy.travelmate.util.states.LoginState
 import com.ssafy.travelmate.viewmodels.login.LoginViewModel
@@ -15,7 +16,7 @@ fun OAuthNicknameScreen(
     viewModel: LoginViewModel,
     toHome: () -> Unit
 ){
-    var nickname by remember { mutableStateOf("") }
+    val nickname by viewModel.nickname.collectAsState()
     val loginState by viewModel.loginState.collectAsState()
 
     LaunchedEffect(loginState) {
@@ -34,11 +35,16 @@ fun OAuthNicknameScreen(
         Spacer(modifier = Modifier.height(16.dp))
         OutlinedTextField(
             value = nickname,
-            onValueChange = { nickname = it },
+            onValueChange = viewModel::updateNickname,
+            modifier = Modifier.testTag("oauth_nickname"),
             label = { Text("닉네임") }
         )
         Spacer(modifier = Modifier.height(16.dp))
-        Button(onClick = { viewModel.signupOauth(nickname, tempToken) }) {
+        Button(
+            onClick = { viewModel.signupOauth(nickname, tempToken) },
+            modifier = Modifier.testTag("oauth_submit"),
+            enabled = loginState != LoginState.LoggingIn
+        ) {
             Text("가입 완료")
         }
     }

@@ -1,6 +1,8 @@
 package com.ssafy.travelmate.di
 
 import com.ssafy.travelmate.base.MainApplication
+import com.ssafy.travelmate.data.RetrofitUtil
+import com.ssafy.travelmate.util.managers.preferences.AuthPreferenceManager
 import com.ssafy.travelmate.data.db.AppDatabase
 import com.ssafy.travelmate.data.repository.MemberRepository
 import com.ssafy.travelmate.repositories.AuthRepository
@@ -37,8 +39,13 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideAuthRepository(): AuthRepository {
-        return AuthRepository()
+    fun provideAuthRepository(members: MemberRepository): AuthRepository {
+        return AuthRepository(
+            api = RetrofitUtil.authService,
+            userApi = RetrofitUtil.userApi,
+            store = AuthPreferenceManager,
+            saveMember = members::insertMember
+        )
     }
 
     @Provides

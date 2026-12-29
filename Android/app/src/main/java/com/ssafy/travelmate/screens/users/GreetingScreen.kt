@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.ssafy.travelmate.common.components.GoogleLoginButton
@@ -146,7 +147,7 @@ fun GreetingFailedContent(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium
             )
-            Button(onClick = onRetry) {
+            Button(onClick = onRetry, modifier = Modifier.testTag("greeting_retry")) {
                 Text("다시 시도")
             }
         }
@@ -183,13 +184,13 @@ fun GreetingIdleContent(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Button(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("greeting_login"),
                 onClick = onClickLogin
             ) {
                 Text("로그인")
             }
             Button(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("greeting_signup"),
                 onClick = onClickSignUp
             ) {
                 Text("회원가입")

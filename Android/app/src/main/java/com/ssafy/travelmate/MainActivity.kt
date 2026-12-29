@@ -19,6 +19,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat.startActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.ssafy.travelmate.base.SessionExpiry
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
@@ -37,7 +41,7 @@ import com.ssafy.travelmate.viewmodels.greeting.GreetingViewModel
 import com.ssafy.travelmate.viewmodels.login.LoginViewModel
 import dagger.hilt.android.AndroidEntryPoint
 
-private const val TAG = "MainActivity"
+internal const val OPEN_LOGIN = "open_login"
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -52,29 +56,36 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             TravelMateTheme(dynamicColor = false) {
-                TravelMateApp()
+                TravelMateApp(intent.getBooleanExtra(OPEN_LOGIN, false))
             }
         }
     }
 }
 
 @Composable
-fun TravelMateApp() {
+fun TravelMateApp(openLogin: Boolean = false) {
     val navController = rememberNavController()
     val backgroundBrush = UtilTheme().generateGradientBackground()
     val context = LocalContext.current
 
-    LaunchedEffect (Unit) {
-        GlobalEventBus.sessionExpiredEvent.collect { errorCode ->
-            when(errorCode) {
-                "ERR_TEMP_TOKEN_EXPIRED" -> {
-                    Toast.makeText(context, "가입 시간이 초과되었습니다. 처음부터 다시 시도해주세요.", Toast.LENGTH_SHORT).show()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            GlobalEventBus.sessionExpiredEvent.collect { reason ->
+                val message = when (reason) {
+                    SessionExpiry.TEMP_TOKEN -> "가입 시간이 초과되었습니다. 처음부터 다시 시도해주세요."
+                    SessionExpiry.REFRESH_TOKEN -> "로그인이 만료되었습니다. 다시 로그인해주세요."
                 }
-                else -> {
-                    Toast.makeText(context, "로그인이 만료되었습니다. 다시 로그인해주세요.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                if (reason == SessionExpiry.TEMP_TOKEN) {
+                    navController.navigateToGreeting()
+                } else {
+                    navController.navigate("login") {
+                        popUpTo(navController.graph.id)
+                        launchSingleTop = true
+                    }
                 }
             }
-            navController.navigateToGreeting()
         }
     }
 
@@ -88,7 +99,8 @@ fun TravelMateApp() {
         ){
             NavigatedScreens(
                 navController = navController,
-                context = context
+                context = context,
+                openLogin = openLogin
             )
 
         }
@@ -98,19 +110,17 @@ fun TravelMateApp() {
 @Composable
 fun NavigatedScreens(
     navController: NavHostController,
-    context: Context
+    context: Context,
+    openLogin: Boolean
 ){
-
-    val greetingViewModel: GreetingViewModel = hiltViewModel()
-    val loginViewModel: LoginViewModel = hiltViewModel()
 
     NavHost(
         navController = navController,
-        startDestination = "greeting",
+        startDestination = if (openLogin) "login" else "greeting",
     ){
         composable("greeting"){
             GreetingScreen(
-                viewModel = greetingViewModel,
+                viewModel = hiltViewModel<GreetingViewModel>(),
                 toHome = { navController.navigateToHome() },
                 toOAuthSignup = { tempToken -> navController.navigateToOAuthSignup(tempToken) },
                 onClickLogin = {navController.navigate("login")},
@@ -120,7 +130,7 @@ fun NavigatedScreens(
         composable("login"){
             LoginScreen(
                 toHome = {navController.navigateToHome()},
-                toGreeting = {navController.navigateToSignUp()}
+                toGreeting = {navController.navigateToGreeting()}
             )
 
         }
@@ -128,7 +138,7 @@ fun NavigatedScreens(
             val tempToken = backStackEntry.arguments?.getString("tempToken") ?: ""
             OAuthNicknameScreen(
                 tempToken = tempToken,
-                viewModel = loginViewModel,
+                viewModel = hiltViewModel<LoginViewModel>(),
                 toHome = { navController.navigateToHome() }
             )
         }
@@ -169,6 +179,7 @@ fun NavController.navigateToHome() {
 }
 fun NavController.navigateToGreeting() {
     this.navigate("greeting") {
+        popUpTo(graph.id)
         launchSingleTop = true
     }
 }
@@ -179,7 +190,8 @@ fun NavController.navigateToSignUp() {
 }
 fun NavController.navigateToLogin() {
     this.navigate("login") {
-        launchSingleTop = true;
+        popUpTo("signup") { inclusive = true }
+        launchSingleTop = true
     }
 }
 fun NavController.navigateToOAuthSignup(tempToken: String) {

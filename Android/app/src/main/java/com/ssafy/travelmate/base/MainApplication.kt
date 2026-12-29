@@ -10,11 +10,11 @@ import com.google.gson.GsonBuilder
 import com.kakao.sdk.common.KakaoSdk
 import com.navercorp.nid.NaverIdLoginSDK
 import com.ssafy.travelmate.BuildConfig
+import com.ssafy.travelmate.util.events.GlobalEventBus
 import com.ssafy.travelmate.data.SharedPreferencesUtil
 import com.ssafy.travelmate.util.managers.preferences.AuthPreferenceManager
 import dagger.hilt.android.HiltAndroidApp
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
@@ -69,9 +69,14 @@ class MainApplication: Application() {
         val okHttpClient = OkHttpClient.Builder()
             .readTimeout(5000, TimeUnit.MILLISECONDS)
             .connectTimeout(5000, TimeUnit.MILLISECONDS)
-            // 로그캣에 okhttp.OkHttpClient로 검색하면 http 통신 내용을 보여줍니다.
-            .addInterceptor(HttpLoggingInterceptor().setLevel(HttpLoggingInterceptor.Level.BODY))
-            .addInterceptor(AuthInterceptor())
+            .addInterceptor(authHttpLogging(BuildConfig.DEBUG))
+            .addInterceptor(
+                AuthInterceptor(
+                    store = AuthPreferenceManager,
+                    refreshUrl = "${SERVER_URL}api/auth/refresh",
+                    onExpired = GlobalEventBus::emitSessionExpired
+                )
+            )
             .build()
             //GSon은 엄격한 json type을 요구하는데, 느슨하게 하기 위한 설정. success, fail이 json이 아니라 단순 문자열로 리턴될 경우 처리..
         val gson : Gson = GsonBuilder()
