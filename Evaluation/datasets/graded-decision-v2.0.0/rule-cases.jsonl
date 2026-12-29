@@ -18,3 +18,8 @@
 {"id": "R18", "rule": "TIME_LIMIT", "role": "CORE", "condition": "70분 이내에 만들기", "sentence": "만드는 데 80분 걸린다", "grade": "OPPOSED"}
 {"id": "R19", "rule": "TIME_ABOUT_NEAR", "role": "CORE", "condition": "세 시간 정도 만들기", "sentence": "만드는 데 세 시간 반 걸린다", "grade": "UNKNOWN"}
 {"id": "R20", "rule": "TIME_ABOUT_FAR", "role": "CORE", "condition": "세 시간 정도 만들기", "sentence": "만드는 데 일곱 시간 걸린다", "grade": "OPPOSED"}
+{"id": "R21", "rule": "MOOD_WITH_OBJECT", "role": "CORE", "condition": "신비한 물레방아", "sentence": "마당에 물레방아가 돌아간다", "grade": "WEAK"}
+{"id": "R22", "rule": "MOOD_ONLY", "role": "CORE", "condition": "신비한 분위기", "sentence": "마당에 물레방아가 돌아간다", "grade": "UNKNOWN"}
+{"id": "R23", "rule": "TIME_ABOUT_FAR", "role": "CORE", "condition": "세 시간 정도 만들기", "sentence": "만드는 데 한 시간 걸린다", "grade": "OPPOSED"}
+{"id": "R24", "rule": "MOOD_SAID", "role": "CORE", "condition": "신비한 분위기", "sentence": "물레방아 둘레가 참 신비롭다", "grade": "DIRECT"}
+{"id": "R25", "rule": "MOOD_SAID", "role": "MODIFIER", "condition": "신비한 분위기", "sentence": "딴 세상에 온 듯 묘한 기운이 감돈다", "grade": "DIRECT"}
