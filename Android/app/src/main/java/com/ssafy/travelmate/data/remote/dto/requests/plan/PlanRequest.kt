@@ -47,7 +47,7 @@ data class PlanContext(
     val objective: PlanObjective = PlanObjective.DISTANCE,
     val preferences: TravelPreferences = TravelPreferences(),
     val categoryRequirements: List<CategoryRequirement> = emptyList(),
-    val additionalRequest: String = "",
+    val additionalRequest: String? = "",
     val unknownHoursPolicy: UnknownHoursPolicy = UnknownHoursPolicy.EXCLUDE
 )
 

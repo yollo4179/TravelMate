@@ -1,6 +1,12 @@
 package com.ssafy.travelmate.di
 
 import com.ssafy.travelmate.base.MainApplication
+import android.content.Context
+import com.ssafy.travelmate.conversation.ConversationRepository
+import com.ssafy.travelmate.conversation.CurrentPosition
+import com.ssafy.travelmate.conversation.LiLiCatalog
+import com.ssafy.travelmate.conversation.PositionSource
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.ssafy.travelmate.data.RetrofitUtil
 import com.ssafy.travelmate.util.managers.preferences.AuthPreferenceManager
 import com.ssafy.travelmate.data.db.AppDatabase
@@ -19,6 +25,18 @@ import java.util.concurrent.TimeUnit
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
+
+    @Provides
+    @Singleton
+    fun provideConversationRepository(@ApplicationContext context: Context): ConversationRepository {
+        val catalog = context.assets.open("lili/catalog.json").bufferedReader().use {
+            LiLiCatalog.parse(it.readText())
+        }
+        return ConversationRepository(MainApplication.retrofit, catalog)
+    }
+
+    @Provides
+    fun providePositionSource(@ApplicationContext context: Context): PositionSource = CurrentPosition(context)
 
     @Provides
     @Singleton
