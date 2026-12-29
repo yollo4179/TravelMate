@@ -245,9 +245,9 @@ class SingleDecisionAnswerTest {
     }
 
     @Test
-    void theNewFlowIsOffUnlessTheSettingTurnsItOn() {
+    void groupsOfFiveIsTheDefaultAndTheSettingChangesIt() {
         var runner = new ApplicationContextRunner().withInitializer(new ConfigDataApplicationContextInitializer());
-        runner.run(context -> assertThat(context.getEnvironment().getProperty("travelmate.conversation.decision")).isEqualTo("STAGED"));
+        runner.run(context -> assertThat(context.getEnvironment().getProperty("travelmate.conversation.decision")).isEqualTo("GROUPS_OF_5"));
         // 나누어 묻는 호출도 한 번에 물을 때와 같은 모델과 추론 단계를 쓴다
         runner.run(context -> assertThat(List.of(LiliTurnContract.DECISION_NAME, LiliTurnContract.DECISION_CONDITIONS_NAME, LiliTurnContract.DECISION_GRADES_NAME)).allSatisfy(name -> {
             assertThat(context.getEnvironment().getProperty("openai.model-by-output")).contains(name + "=gpt-6-luna");
