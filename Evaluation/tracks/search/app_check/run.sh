@@ -11,8 +11,9 @@ out="${APP_CHECK_OUT:-$root/Server/TravelMate/build/app-check}"; mkdir -p "$out"
 search_config="${SEARCH_CONFIG:-Evaluation/tracks/search/review_comparison/reasons.json}"
 search=app-check-search; redis=app-check-redis; db_port="${DB_PORT:-15433}"
 # 시험 계정과 대화 기록이 시험 DB에 쌓이지 않게 앱은 사본에만 쓴다.
-db_copy=travel_db_app_check
+db_copy="${APP_CHECK_DB:-travel_db_app_check}"
 db_admin() { docker exec travelmate-postgis-test psql -U travel_search -d postgres -v ON_ERROR_STOP=1 -qc "$1"; }
+db_exists() { [ "$(docker exec travelmate-postgis-test psql -U travel_search -d postgres -Atqc "select 1 from pg_database where datname = '$db_copy'")" = 1 ]; }
 
 setting() { grep -E "^$1=" "$root/Server/TravelMate/.env" | head -1 | cut -d= -f2- | tr -d '\r"'; }
 openai() { python -X utf8 -c "import json,sys; print(json.load(open(sys.argv[1], encoding='utf-8'))[sys.argv[2]], end='')" "$root/.env.evaluation.json" "EVAL_OPENAI_$1"; }
@@ -20,14 +21,17 @@ cleanup() {
   [ -z "${web_pid:-}" ] || kill "$web_pid" 2>/dev/null || true
   docker logs "$search" > "$out/search.log" 2>&1 || true
   docker rm -f "$search" "$redis" > /dev/null 2>&1 || true
-  db_admin "drop database if exists $db_copy with (force)" || true
+  # 휴대폰 앱은 가입한 계정을 계속 쓰므로 KEEP_DB를 주면 사본을 남긴다.
+  [ -n "${KEEP_DB:-}" ] || db_admin "drop database if exists $db_copy with (force)" || true
 }
 trap cleanup EXIT
 
 DB_PASSWORD="$(docker inspect travelmate-postgis-test --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^POSTGRES_PASSWORD=//p')"
 export DB_PASSWORD DB_USERNAME=travel_search DB_URL="jdbc:postgresql://127.0.0.1:$db_port/$db_copy"
-db_admin "drop database if exists $db_copy with (force)"
-db_admin "create database $db_copy template travel_db_test"
+if [ -z "${KEEP_DB:-}" ] || ! db_exists; then
+  db_admin "drop database if exists $db_copy with (force)"
+  db_admin "create database $db_copy template travel_db_test"
+fi
 export DATABASE_URL_PREFIX="postgresql://$DB_USERNAME:$DB_PASSWORD@host.docker.internal:$db_port/"
 docker rm -f "$search" "$redis" > /dev/null 2>&1 || true
 docker run -d --name "$redis" -p 127.0.0.1:16379:6379 redis:7-alpine --save "" > /dev/null
