@@ -2,12 +2,14 @@ package com.ssafy.travelmate.base
 
 import com.google.gson.Gson
 import com.google.gson.JsonParseException
+import com.google.gson.JsonParser
 import com.ssafy.travelmate.data.remote.dto.responses.login.RefreshResponse
 import okhttp3.Cookie
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.ByteString.Companion.decodeBase64
 import java.io.IOException
 
 interface AuthStore {
@@ -39,6 +41,7 @@ internal fun parseAuthError(body: String): AuthError? = try {
 class AuthInterceptor(
     private val store: AuthStore,
     private val refreshUrl: String,
+    private val currentTimeSeconds: () -> Long = { System.currentTimeMillis() / 1000L },
     private val onExpired: (SessionExpiry) -> Unit
 ) : Interceptor {
     private val refreshLock = Any()
@@ -59,10 +62,13 @@ class AuthInterceptor(
             original
         }
         val response = chain.proceed(request)
-        if (response.code != 401 || path == "/api/auth/logout") return response
+        if (response.code != 401 && response.code != 403) return response
+        if (path == "/api/auth/logout") return response
 
         val retryToken = try {
-            val code = parseAuthError(response.peekBody(8192).string())?.code
+            val code = if (response.code == 401) {
+                parseAuthError(response.peekBody(8192).string())?.code
+            } else null
             if (code == "ERR_TEMP_TOKEN_EXPIRED") {
                 synchronized(store) {
                     if (store.getAccessToken() == token) expire(SessionExpiry.TEMP_TOKEN)
@@ -71,7 +77,9 @@ class AuthInterceptor(
             }
             if (path == "/api/users/signup/oauth") return response
             if (token == null || request.header("Authorization") != "Bearer $token") return response
-            if (code != "ERR_ACCESS_TOKEN_EXPIRED") {
+            if (response.code == 403) {
+                if (!hasExpired(token)) return response
+            } else if (code != "ERR_ACCESS_TOKEN_EXPIRED") {
                 expireIfCurrent(token)
                 return response
             }
@@ -85,6 +93,24 @@ class AuthInterceptor(
 
         response.close()
         return chain.proceed(original.withBearer(retryToken))
+    }
+
+    private fun hasExpired(token: String): Boolean {
+        val parts = token.split('.', limit = 4)
+        if (parts.size != 3 || parts.any { it.isEmpty() }) return false
+        val payload = parts[1].decodeBase64()?.utf8() ?: return false
+        // 서명 검증은 서버가 담당하고, 앱은 재발급을 시도할지 판단할 때만 exp를 쓴다.
+        return try {
+            val claims = JsonParser.parseString(payload)
+            if (!claims.isJsonObject) return false
+            val exp = claims.asJsonObject.get("exp")
+            if (exp == null || !exp.isJsonPrimitive || !exp.asJsonPrimitive.isNumber) return false
+            exp.asBigDecimal <= currentTimeSeconds().toBigDecimal()
+        } catch (_: JsonParseException) {
+            false
+        } catch (_: NumberFormatException) {
+            false
+        }
     }
 
     private fun retryToken(

@@ -7,6 +7,14 @@ import com.ssafy.travelmate.base.AuthInterceptor
 import com.ssafy.travelmate.base.AuthStore
 import com.ssafy.travelmate.base.SessionExpiry
 import com.ssafy.travelmate.base.authHttpLogging
+import com.ssafy.travelmate.conversation.ConversationRepository
+import com.ssafy.travelmate.conversation.Intent
+import com.ssafy.travelmate.conversation.INTERRUPTED
+import com.ssafy.travelmate.conversation.Phase
+import com.ssafy.travelmate.conversation.SearchFilters
+import com.ssafy.travelmate.conversation.Turn
+import com.ssafy.travelmate.conversation.answer
+import com.ssafy.travelmate.conversation.testCatalog
 import com.ssafy.travelmate.data.db.Member
 import com.ssafy.travelmate.data.remote.dto.requests.login.SignupRequest
 import com.ssafy.travelmate.repositories.AuthRepository
@@ -30,16 +38,21 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
+import okio.ByteString.Companion.encodeUtf8
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+
+private const val NOW_SECONDS = 1_800_000_000L
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AuthFlowTest {
@@ -50,6 +63,7 @@ class AuthFlowTest {
     private val members = mutableListOf<Member>()
     private val gson = Gson()
     private lateinit var client: OkHttpClient
+    private lateinit var retrofit: Retrofit
     private lateinit var repository: AuthRepository
 
     @Before
@@ -59,10 +73,15 @@ class AuthFlowTest {
             .readTimeout(1, TimeUnit.SECONDS)
             .addInterceptor(authHttpLogging(true) { logs.add(it) })
             .addInterceptor(
-                AuthInterceptor(store, server.url("/api/auth/refresh").toString()) { expiries.add(it) }
+                AuthInterceptor(
+                    store = store,
+                    refreshUrl = server.url("/api/auth/refresh").toString(),
+                    currentTimeSeconds = { NOW_SECONDS },
+                    onExpired = { expiries.add(it) }
+                )
             )
             .build()
-        val retrofit = Retrofit.Builder()
+        retrofit = Retrofit.Builder()
             .baseUrl(server.url("/"))
             .client(client)
             .addConverterFactory(GsonConverterFactory.create())
@@ -202,6 +221,182 @@ class AuthFlowTest {
     }
 
     @Test
+    fun expiredJwtOnForbiddenRefreshesAndRetriesOnce() {
+        val access = jwt("""{"exp":${NOW_SECONDS - 1},"sub":"A~"}""")
+        assertTrue('-' in access && '=' !in access)
+        store.access = access
+        server.enqueue(forbidden())
+        server.enqueue(rotated())
+        server.enqueue(MockResponse())
+        assertEquals(200, execute("/api/users/me"))
+        assertEquals("Bearer $access", nextRequest().getHeader("Authorization"))
+        assertEquals("/api/auth/refresh", nextRequest().path)
+        assertEquals("Bearer new", nextRequest().getHeader("Authorization"))
+        assertEquals(3, server.requestCount)
+        assertEquals("new", store.access)
+        assertEquals("rotated", store.refresh)
+        assertTrue(expiries.isEmpty())
+    }
+
+    @Test
+    fun unexpiredJwtOnForbiddenPreservesResponseAndSession() {
+        val access = jwt("""{"exp":${NOW_SECONDS + 1}}""")
+        store.access = access
+        server.enqueue(forbidden().setBody("권한 없음"))
+        val request = Request.Builder().url(server.url("/api/users/me")).build()
+        client.newCall(request).execute().use {
+            assertEquals(403, it.code)
+            assertEquals("권한 없음", it.body?.string())
+        }
+        assertEquals(1, server.requestCount)
+        assertEquals(access, store.access)
+        assertEquals("original", store.refresh)
+        assertTrue(expiries.isEmpty())
+    }
+
+    @Test
+    fun unreadableJwtExpiryNeverTriggersRefresh() {
+        val tokens = listOf(
+            "opaque-token",
+            "header.%.signature",
+            jwt("not json"),
+            jwt("""{"sub":"traveler"}"""),
+            jwt("""{"exp":"$NOW_SECONDS"}"""),
+            jwt("""{"exp":null}"""),
+            jwt("""{"exp":false}"""),
+            jwt("""{"exp":0}""") + ".extra"
+        )
+        tokens.forEach { token ->
+            store.access = token
+            server.enqueue(forbidden())
+            assertEquals(403, execute("/api/users/me"))
+            assertEquals(token, store.access)
+            assertEquals("original", store.refresh)
+        }
+        assertEquals(tokens.size, server.requestCount)
+        assertTrue(expiries.isEmpty())
+    }
+
+    @Test
+    fun forbiddenOutsideStoredSessionRequestsNeverRefreshes() {
+        val access = jwt("""{"exp":0}""")
+        store.access = access
+        val requests = listOf(
+            "/api/auth/login" to null,
+            "/api/auth/refresh" to null,
+            "/api/auth/logout" to null,
+            "/api/users/signup/oauth" to "Bearer temporary",
+            "/api/users/me" to "Bearer another-token"
+        )
+        requests.forEach { (path, authorization) ->
+            server.enqueue(forbidden())
+            assertEquals(403, execute(path, authorization))
+        }
+        assertEquals(requests.size, server.requestCount)
+        assertEquals(access, store.access)
+        assertEquals("original", store.refresh)
+        assertTrue(expiries.isEmpty())
+    }
+
+    @Test
+    fun repeatedUnauthorizedOrForbiddenAfterRefreshIsReturnedWithoutAnotherAttempt() {
+        listOf(403, 401).forEachIndexed { index, status ->
+            val access = jwt("""{"exp":$NOW_SECONDS}""")
+            val renewed = jwt("""{"exp":${NOW_SECONDS - 1}}""")
+            store.saveTokens(access, "original")
+            server.enqueue(forbidden())
+            server.enqueue(rotated(renewed))
+            server.enqueue(if (status == 403) forbidden() else expired())
+            assertEquals(status, execute("/api/users/me"))
+            assertEquals((index + 1) * 3, server.requestCount)
+            assertEquals(renewed, store.access)
+            assertEquals("rotated", store.refresh)
+            assertTrue(expiries.isEmpty())
+        }
+    }
+
+    @Test
+    fun concurrentExpiredJwtForbiddenResponsesShareOneRefresh() = runBlocking {
+        store.access = jwt("""{"exp":${NOW_SECONDS - 1}}""")
+        assertSingleRefresh(rotated(), 200, ::forbidden)
+        assertEquals("new", store.access)
+        assertEquals("rotated", store.refresh)
+        assertTrue(expiries.isEmpty())
+    }
+
+    @Test
+    fun streamRejectedBeforeStartRefreshesOnceAndReusesTurnHeadersAndBody() = runBlocking {
+        val conversation = ConversationRepository(retrofit, testCatalog)
+        val conversationId = UUID.randomUUID().toString()
+        val turn = streamTurn()
+        listOf(expired(), forbidden()).forEachIndexed { index, rejection ->
+            val access = if (index == 0) "opaque-token" else jwt("""{"exp":${NOW_SECONDS - 1}}""")
+            store.saveTokens(access, "original")
+            server.enqueue(rejection)
+            server.enqueue(rotated())
+            val complete = answer()
+            server.enqueue(
+                MockResponse().setHeader("Content-Type", "text/event-stream")
+                    .setBody("event: COMPLETE\ndata: $complete\n\n")
+            )
+            val response = conversation.turn(conversationId, turn, {}, {}, {})
+            assertEquals(complete.get("message").asString, response.message)
+            val original = nextRequest()
+            val refresh = nextRequest()
+            val retry = nextRequest()
+            assertEquals("/api/v1/conversation/turns/stream", original.path)
+            assertEquals("POST", original.method)
+            assertEquals("Bearer $access", original.getHeader("Authorization"))
+            assertEquals("/api/auth/refresh", refresh.path)
+            assertEquals("refreshToken=original", refresh.getHeader("Cookie"))
+            assertEquals("Bearer new", retry.getHeader("Authorization"))
+            assertEquals(original.path, retry.path)
+            assertEquals(original.method, retry.method)
+            assertEquals(conversationId, original.getHeader("X-Conversation-Id"))
+            assertEquals(conversationId, retry.getHeader("X-Conversation-Id"))
+            val key = requireNotNull(original.getHeader("Idempotency-Key"))
+            assertEquals(key, retry.getHeader("Idempotency-Key"))
+            assertEquals(original.body.readUtf8(), retry.body.readUtf8())
+            assertEquals((index + 1) * 3, server.requestCount)
+        }
+        assertTrue(expiries.isEmpty())
+    }
+
+    @Test
+    fun startedStreamNeverRetriesWhenDisconnectedBeforeComplete() = runBlocking {
+        val conversation = ConversationRepository(retrofit, testCatalog)
+        val access = jwt("""{"exp":${NOW_SECONDS - 1}}""")
+        store.access = access
+        val phases = mutableListOf<Phase>()
+        server.enqueue(
+            MockResponse().setHeader("Content-Type", "text/event-stream")
+                .setBody("event: STATUS\ndata: \"ACCEPTED\"\n\nevent: COMPLETE\ndata: ${answer()}\n\n")
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+        )
+        val failure = runCatching {
+            conversation.turn(UUID.randomUUID().toString(), streamTurn(), { phases.add(it) }, {}, {})
+        }.exceptionOrNull()
+        assertEquals(listOf(Phase.ACCEPTED), phases)
+        assertTrue(failure is IOException)
+        assertEquals(INTERRUPTED, failure?.message)
+        assertEquals("Bearer $access", nextRequest().getHeader("Authorization"))
+        assertEquals(1, server.requestCount)
+        assertEquals(access, store.access)
+        assertEquals("original", store.refresh)
+        assertTrue(expiries.isEmpty())
+    }
+
+    private fun streamTurn() = Turn(
+        message = "여행지 추천",
+        history = emptyList(),
+        searchContext = SearchFilters().context(null),
+        intentHint = Intent.AUTO,
+        planningRequest = null,
+        displayedResult = null,
+        location = null
+    )
+
+    @Test
     fun overlappingFailuresRefreshOnce() = runBlocking {
         assertSingleRefresh(rotated(), 200)
     }
@@ -214,7 +409,8 @@ class AuthFlowTest {
 
     private suspend fun assertSingleRefresh(
         refreshResponse: MockResponse,
-        expectedStatus: Int
+        expectedStatus: Int,
+        rejection: () -> MockResponse = { expired() }
     ) = coroutineScope {
         val count = 4
         val originals = CountDownLatch(count)
@@ -228,7 +424,7 @@ class AuthFlowTest {
                 if (request.getHeader("Authorization") == "Bearer new") return MockResponse()
                 originals.countDown()
                 if (!originals.await(2, TimeUnit.SECONDS)) return MockResponse().setResponseCode(500)
-                return expired()
+                return rejection()
             }
         }
         val statuses = List(count) { async(Dispatchers.IO) { execute("/api/users/me") } }.awaitAll()
@@ -402,8 +598,16 @@ class AuthFlowTest {
     private fun expired(code: String = "ERR_ACCESS_TOKEN_EXPIRED") =
         MockResponse().setResponseCode(401).setBody("""{"code":"$code"}""")
 
-    private fun rotated() = MockResponse()
-        .setBody("""{"accessToken":"new"}""")
+    private fun forbidden() = MockResponse().setResponseCode(403)
+
+    private fun jwt(payload: String): String {
+        val header = """{"alg":"HS256"}""".encodeUtf8().base64Url().trimEnd('=')
+        val claims = payload.encodeUtf8().base64Url().trimEnd('=')
+        return "$header.$claims.signature"
+    }
+
+    private fun rotated(access: String = "new") = MockResponse()
+        .setBody("""{"accessToken":"$access"}""")
         .addHeader("Set-Cookie", "refreshToken=rotated; HttpOnly")
 
     private fun loginResponse() = MockResponse().setBody(
