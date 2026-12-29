@@ -3,6 +3,8 @@ package com.ssafy.travelmate.conversation
 import android.content.ActivityNotFoundException
 import android.content.Intent as AndroidIntent
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.*
@@ -13,107 +15,86 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import com.ssafy.travelmate.common.components.base.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+
+internal data class PlaceActions(
+    val onSelect: (Place) -> Unit,
+    val onRoute: (Place) -> Unit,
+    val onExpand: (String) -> Unit,
+    val onOpen: (Place) -> Unit
+)
 
 @Composable
 internal fun PlaceStrip(
     places: List<Place>,
     notes: List<PlaceNote>?,
     state: ConversationState,
-    viewModel: ConversationViewModel
+    actions: PlaceActions
 ) {
     LazyRow(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(ChatStyle.gap)
     ) {
         items(places, key = { it.placeId }) { place ->
             val lines = notes.linesFor(place.placeId)
-            val texts = remember(place, lines) { placeTexts(place.description, lines) }
-            PlaceCard(place, texts, state, viewModel)
+            PlaceCard(place, remember(place, lines) { cardLines(placeTexts(place.description, lines).lines) }, state, actions)
         }
     }
 }
 
+/** 카드에는 첫 줄과, 조심하거나 확실하지 않다는 줄 하나만 싣는다. 나머지는 자세히 보기에 있다. */
+internal fun cardLines(lines: List<NoteLine>): List<NoteLine> =
+    listOfNotNull(
+        lines.firstOrNull(),
+        lines.drop(1).firstOrNull { it.kind in setOf("CAUTION", "UNCERTAIN", "UNVERIFIED") }
+    )
+
+internal fun lineColor(kind: String): Color = when (kind) {
+    "CONFIRMED" -> ChatStyle.green
+    "CAUTION" -> ChatStyle.caution
+    "UNCERTAIN", "UNVERIFIED" -> ChatStyle.muted
+    else -> ChatStyle.ink
+}
+
 @Composable
-private fun PlaceCard(
-    place: Place,
-    texts: PlaceTexts,
-    state: ConversationState,
-    viewModel: ConversationViewModel
-) {
-    val key = "place_${place.placeId}"
-    val selected = state.selected?.placeId == place.placeId
+private fun PlaceCard(place: Place, lines: List<NoteLine>, state: ConversationState, actions: PlaceActions) {
+    val small = MaterialTheme.typography.bodySmall
     val distance = placeDistance(place, state.reply?.location, state.here)
-    OutlinedCard(
-        modifier = Modifier.width(248.dp).testTag(key),
-        colors = CardDefaults.outlinedCardColors(containerColor = Color.White)
+    val where = listOf(districtLabel(place.city), distance).filter { it.isNotEmpty() }.joinToString(" · ")
+    Column(
+        modifier = Modifier
+            .width(184.dp)
+            .clip(RoundedCornerShape(ChatStyle.bubbleRadius))
+            .background(Color.White)
+            .clickable(onClickLabel = "자세히 보기", role = Role.Button) { actions.onOpen(place) }
+            .testTag("place_${place.placeId}")
+            .padding(ChatStyle.gap),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            place.imageUrl?.takeIf { isWebUrl(it) }?.let {
-                AsyncImage(
-                    model = it,
-                    contentDescription = place.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().height(114.dp).clip(RoundedCornerShape(10.dp))
-                )
-            }
-            Text(place.name, style = MaterialTheme.typography.titleMedium)
-            Text(areaLabel(place.region, place.city), style = MaterialTheme.typography.bodySmall)
-            if (distance.isNotEmpty()) Text(distance, color = Color(0xff176ec1))
-            place.walkableFact?.let { Text(it, color = Color(0xff1f6b4a)) }
-            place.closingNotice?.let { Text(it, color = Color(0xffa4541c)) }
-            place.visitCondition?.let { condition ->
-                Text(condition.type?.label.orEmpty(), color = Color(0xff8a5a00))
-                ExternalLink("출처: ${condition.source}", condition.sourceUrl, "${key}_source")
-                condition.quote?.let { Text(plainText(it), style = MaterialTheme.typography.bodySmall) }
-            }
-            FilterChip(
-                selected = selected,
-                onClick = { viewModel.select(place) },
-                modifier = Modifier.testTag("${key}_pick"),
-                label = { Text(if (selected) "기준으로 고름" else "여기를 기준으로") }
+        place.imageUrl?.takeIf { isWebUrl(it) }?.let {
+            AsyncImage(
+                model = it,
+                contentDescription = place.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(ChatStyle.inset))
             )
-            if (place.position() != null) {
-                OutlinedButton(
-                    onClick = { viewModel.showRoute(place) },
-                    enabled = !state.busy,
-                    modifier = Modifier.testTag("${key}_route")
-                ) { Text("경로 보기") }
-            }
-            texts.lines.forEachIndexed { index, line ->
-                val color = when (line.kind) {
-                    "CONFIRMED" -> Color(0xff1f6b4a)
-                    "CAUTION" -> Color(0xffa4541c)
-                    "UNCERTAIN", "UNVERIFIED" -> Color(0xff536878)
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
-                Text(line.text, color = color, style = MaterialTheme.typography.bodyMedium)
-                Quotes("원문", line.citations, "${key}_note_$index", state, viewModel)
-            }
-            if (texts.introduction.isNotEmpty()) {
-                val introKey = "${key}_intro"
-                val expanded = introKey in state.expanded
-                val cut = introKey in state.clipped
-                Text(
-                    text = texts.introduction,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = if (expanded) Int.MAX_VALUE else 3,
-                    overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { if (!expanded) viewModel.setClipped(introKey, it.hasVisualOverflow) }
-                )
-                if (cut || expanded) {
-                    TextButton(
-                        onClick = { viewModel.toggleExpanded(introKey) },
-                        modifier = Modifier.testTag(introKey)
-                    ) { Text(if (expanded) "접기" else "더 보기") }
-                }
-            }
         }
+        Text(place.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (where.isNotEmpty()) Text(where, color = ChatStyle.muted, style = small, maxLines = 1)
+        if (state.selected?.placeId == place.placeId) Text("기준으로 고름", color = ChatStyle.blue, style = small)
+        place.closingNotice?.let { Text(it, color = ChatStyle.caution, style = small) }
+        place.visitCondition?.type?.let { Text(it.label, color = ChatStyle.visit, style = small) }
+        lines.forEach {
+            Text(it.text, color = lineColor(it.kind), style = small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Text("자세히 보기", color = ChatStyle.blue, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -122,27 +103,27 @@ internal fun Quotes(
     label: String,
     citations: List<Citation>,
     key: String,
-    state: ConversationState,
-    viewModel: ConversationViewModel
+    expanded: Set<String>,
+    onExpand: (String) -> Unit
 ) {
     if (citations.isEmpty()) return
     val tag = "${key}_quotes"
     TextButton(
-        onClick = { viewModel.toggleExpanded(tag) },
+        onClick = { onExpand(tag) },
         modifier = Modifier.testTag(tag)
     ) { Text("$label ${citations.size}개") }
-    if (tag in state.expanded) {
+    if (tag in expanded) {
         citations.forEach {
             Text(
                 plainText(it.quote),
-                modifier = Modifier.padding(start = 10.dp, bottom = 6.dp),
+                modifier = Modifier.padding(start = ChatStyle.gap, bottom = ChatStyle.small),
                 style = MaterialTheme.typography.bodySmall
             )
         }
     }
 }
 
-private fun isWebUrl(url: String): Boolean {
+internal fun isWebUrl(url: String): Boolean {
     val uri = Uri.parse(url)
     return uri.scheme.orEmpty().lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank()
 }

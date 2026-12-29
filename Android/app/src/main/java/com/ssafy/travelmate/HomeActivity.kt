@@ -9,11 +9,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Face
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.ui.res.vectorResource
+import com.ssafy.travelmate.common.components.base.*
+import com.ssafy.travelmate.conversation.MapScreen
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -21,7 +26,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,16 +81,37 @@ class HomeActivity : ComponentActivity() {
     }
 }
 
-private enum class HomeTab(val label: String, val icon: ImageVector) {
-    CHAT("대화", Icons.Default.Face),
-    PLAN("일정", Icons.Default.DateRange),
-    PROFILE("나", Icons.Default.Person)
+private enum class HomeTab(val label: String) {
+    CHAT("대화"),
+    MAP("지도"),
+    PLAN("일정"),
+    PROFILE("me");
+
+    val tag get() = "tab_$name"
+
+    @Composable
+    fun item(): BottomItem {
+        val icon = when (this) {
+            CHAT -> ImageVector.vectorResource(R.drawable.ic_chat)
+            MAP -> ImageVector.vectorResource(R.drawable.ic_map)
+            PLAN -> Icons.Default.DateRange
+            PROFILE -> Icons.Default.Person
+        }
+        return BottomItem(label, icon, tag)
+    }
 }
 
 @Composable
 fun TravelMateAppHome(onLogout: () -> Unit) {
     val navController = rememberNavController()
     val entry by navController.currentBackStackEntryAsState()
+    fun select(tab: HomeTab) {
+        navController.navigate(tab.name) {
+            popUpTo(navController.graph.startDestinationId) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
     val conversation = hiltViewModel<ConversationViewModel>()
     val search = hiltViewModel<SearchViewModel>()
     val planning = hiltViewModel<TravelPlanningViewModel>()
@@ -105,33 +130,24 @@ fun TravelMateAppHome(onLogout: () -> Unit) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            NavigationBar {
-                HomeTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        modifier = Modifier.testTag("tab_${tab.name}"),
-                        selected = entry?.destination?.route == tab.name,
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) },
-                        onClick = {
-                            navController.navigate(tab.name) {
-                                popUpTo(navController.graph.startDestinationId) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        }
-                    )
-                }
+            val selected = HomeTab.entries.firstOrNull { it.name == entry?.destination?.route }
+            BaseBottomBar(HomeTab.entries.map { it.item() }, selected?.tag) { item ->
+                select(HomeTab.entries.first { it.tag == item.tag })
             }
         }
     ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = HomeTab.CHAT.name,
-            modifier = Modifier.padding(padding)
-        ) {
-            composable(HomeTab.CHAT.name) { ConversationScreen(conversation) }
-            composable(HomeTab.PLAN.name) { TravelPlanningScreen(planning, search) }
-            composable(HomeTab.PROFILE.name) { MeScreen(profile, onLogout) }
+        val page = Modifier.padding(padding).consumeWindowInsets(padding)
+        // 대화 화면은 배경 그림이 시계 뒤까지 이어지게 아래쪽만 비운다.
+        val bottom = PaddingValues(bottom = padding.calculateBottomPadding())
+        NavHost(navController = navController, startDestination = HomeTab.CHAT.name) {
+            composable(HomeTab.CHAT.name) {
+                Box(Modifier.padding(bottom).consumeWindowInsets(bottom)) {
+                    ConversationScreen(conversation) { select(HomeTab.MAP) }
+                }
+            }
+            composable(HomeTab.MAP.name) { Box(page) { MapScreen(conversation) } }
+            composable(HomeTab.PLAN.name) { Box(page) { TravelPlanningScreen(planning, search) } }
+            composable(HomeTab.PROFILE.name) { Box(page) { MeScreen(profile, onLogout) } }
         }
     }
 }

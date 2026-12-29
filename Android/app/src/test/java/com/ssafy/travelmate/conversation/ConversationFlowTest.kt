@@ -411,7 +411,9 @@ class ConversationFlowTest {
         assertTrue(repeated.objectAt("searchContext")!!.get("area").isJsonNull)
         repeat(2) { server.enqueue(MockResponse().setBody("""{"status":"UNKNOWN"}""")) }
         viewModel.showRoute(Place(11, "정원", latitude = 37.58, longitude = 126.99))
-        await { it.route?.summary?.contains("경로 없음") == true }
+        val routed = await { it.route?.summary?.contains("경로 없음") == true }
+        assertFalse(routed.settingsOpen)
+        assertEquals(11L, routed.mapPlaceId)
         repeat(2) {
             val url = nextRequest().requestUrl!!
             assertEquals(state.filters.center.latitude.toString(), url.queryParameter("originLatitude"))
@@ -440,6 +442,26 @@ class ConversationFlowTest {
         assertEquals("내 주변", unavailable.draft)
         assertEquals(1, position.reads)
         assertEquals(5, server.requestCount)
+    }
+
+    @Test
+    fun nextSearchSendsTheExactUseWithThePreviousJob() = runBlocking {
+        start()
+        val jobId = UUID.randomUUID().toString()
+        val result = answer("다른 조건도 볼까요?", ReplyType.PLACES).apply {
+            add("nextSearches", JsonParser.parseString("""[{"label":"비슷한 곳 보기","use":"SIMILAR_TYPES"}]"""))
+        }
+        server.enqueue(jobStream(jobId))
+        server.enqueue(success(result))
+        val choice = send("물가").choices.single()
+        nextRequest()
+        nextRequest()
+        server.enqueue(stream(answer()))
+        viewModel.choose(choice)
+        await { !it.busy }
+        val previous = body(nextRequest()).objectAt("location")!!.objectAt("previous")!!
+        assertEquals("SIMILAR_TYPES", previous.string("use"))
+        assertEquals(jobId, previous.string("jobId"))
     }
 
     @Test

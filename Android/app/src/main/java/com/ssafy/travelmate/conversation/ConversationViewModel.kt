@@ -50,11 +50,11 @@ data class ConversationState(
     val here: Position? = null,
     val selected: Place? = null,
     val route: RouteDisplay? = null,
+    val mapPlaceId: Long? = null,
     val mapError: String? = null,
     val permissionRequested: Boolean = false,
     val settingsOpen: Boolean = false,
     val menu: SearchMenu? = null,
-    val clipped: Set<String> = emptySet(),
     val expanded: Set<String> = emptySet()
 ) {
     val busy get() = progress.isNotEmpty()
@@ -158,13 +158,6 @@ class ConversationViewModel @Inject constructor(
         _state.update { it.copy(menu = menu) }
     }
 
-    fun setClipped(key: String, clipped: Boolean) {
-        _state.update {
-            if (clipped == (key in it.clipped)) return@update it
-            it.copy(clipped = if (clipped) it.clipped + key else it.clipped - key)
-        }
-    }
-
     fun toggleExpanded(key: String) {
         _state.update {
             it.copy(expanded = if (key in it.expanded) it.expanded - key else it.expanded + key)
@@ -191,13 +184,19 @@ class ConversationViewModel @Inject constructor(
         _state.update { it.copy(mapError = message) }
     }
 
+    fun focusPlace(place: Place) {
+        if (_state.value.mapPlaceId == place.placeId) return
+        clearRoute()
+        _state.update { it.copy(mapPlaceId = place.placeId) }
+    }
+
     fun showRoute(place: Place) {
         val destination = place.position() ?: return
         val origin = _state.value.filters.center
-        if (!_state.value.settingsOpen) openSettings(true)
         routeJob?.cancel()
         _state.update {
             it.copy(
+                mapPlaceId = place.placeId,
                 route = RouteDisplay("${place.name}까지 경로를 찾는 중…")
             )
         }

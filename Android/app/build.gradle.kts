@@ -102,7 +102,7 @@ abstract class GenerateLiLiAssets : DefaultTask() {
         destination.listFiles()?.filter { it.name !in files && it.name != catalog.name }?.forEach { it.delete() }
         catalog.copyTo(destination.resolve(catalog.name), overwrite = true)
         val images = files.map { name -> name to ImageIO.read(source.resolve(name)) }
-        var height = 334
+        var height = 1200
         do {
             images.forEach { (name, original) ->
                 val width = original.width * height / original.height
@@ -117,7 +117,7 @@ abstract class GenerateLiLiAssets : DefaultTask() {
                 ImageIO.write(scaled, "png", destination.resolve(name))
             }
             height = height * 9 / 10
-        } while (destination.listFiles().orEmpty().sumOf { it.length() } > 2_000_000 && height >= 128)
+        } while (destination.listFiles().orEmpty().sumOf { it.length() } > 20_000_000 && height >= 128)
     }
 }
 

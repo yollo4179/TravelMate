@@ -190,10 +190,23 @@ fun MapContent(
             ))
         }
     }
-    LaunchedEffect(kakaoMap, focusCoordinate, radiusMeters, routePath) {
+    LaunchedEffect(kakaoMap, focusCoordinate, radiusMeters, routePath, markers) {
         val map = kakaoMap ?: return@LaunchedEffect
         val center = focusCoordinate ?: return@LaunchedEffect
-        val radius = radiusMeters ?: return@LaunchedEffect
+        val layer = map.shapeManager?.layer
+        layer?.removeAll()
+        if (radiusMeters == null) {
+            val points = if (routePath.size >= 2) {
+                routePath.map { LatLng.from(it.lat, it.lon) }.also { layer?.addRoute(it) }
+            } else {
+                (listOf(LatLng.from(center.lat, center.lon)) +
+                    markers.map { LatLng.from(it.coordinate.lat, it.coordinate.lon) }).distinct()
+            }
+            if (points.size == 1) map.moveCamera(CameraUpdateFactory.newCenterPosition(points.first()))
+            else map.moveCamera(CameraUpdateFactory.fitMapPoints(points.toTypedArray(), 100))
+            return@LaunchedEffect
+        }
+        val radius = radiusMeters
         val angularRadius = radius / 6371000.0
         val latitude = Math.toRadians(center.lat)
         val longitude = Math.toRadians(center.lon)
@@ -209,15 +222,14 @@ fun MapContent(
             )
             LatLng.from(Math.toDegrees(ringLatitude), Math.toDegrees(ringLongitude))
         }
-        map.shapeManager?.layer?.apply {
-            removeAll()
+        layer?.apply {
             addPolygon(com.kakao.vectormap.shape.PolygonOptions.from(
                 MapPoints.fromLatLng(boundary),
                 com.kakao.vectormap.shape.PolygonStyles.from(0x220878F9, 3f, 0xFF0878F9.toInt())
             ))
             if (routePath.size >= 2) {
                 val points = routePath.map { LatLng.from(it.lat, it.lon) }
-                addPolyline(PolylineOptions.from(MapPoints.fromLatLng(points), 5f, 0xD93478F6.toInt()))
+                addRoute(points)
                 map.moveCamera(CameraUpdateFactory.fitMapPoints(points.toTypedArray(), 24))
                 return@LaunchedEffect
             }
@@ -244,6 +256,10 @@ fun MapContent(
         },
         modifier = modifier
     )
+}
+
+private fun com.kakao.vectormap.shape.ShapeLayer.addRoute(points: List<LatLng>) {
+    addPolyline(PolylineOptions.from(MapPoints.fromLatLng(points), 5f, 0xD93478F6.toInt()))
 }
 
 private fun mapFailureMessage(error: Exception): String {
