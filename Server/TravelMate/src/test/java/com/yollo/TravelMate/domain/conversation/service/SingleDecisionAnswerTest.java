@@ -8,11 +8,14 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -25,7 +28,9 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.yollo.TravelMate.ai.llm.base.LlmClient;
 import com.yollo.TravelMate.ai.llm.base.LlmMessage;
 import com.yollo.TravelMate.ai.llm.base.LlmTurn;
@@ -52,6 +57,7 @@ class SingleDecisionAnswerTest {
     private final LlmClient llm = mock(LlmClient.class);
     private final PlaceCardRepository cards = mock(PlaceCardRepository.class);
     private final PlaceContainmentRepository containments = mock(PlaceContainmentRepository.class);
+    private DecisionMethod method = DecisionMethod.SINGLE_CALL;
     private boolean walkableOnly;
     private List<String> similarTypes = List.of();
 
@@ -176,17 +182,88 @@ class SingleDecisionAnswerTest {
         assertThat(input.path("places")).hasSize(15);
     }
 
+    /** 조건을 나누는 호출 하나 뒤에 검색 순위대로 5곳씩 묻고, 합친 답으로는 한 번에 물었을 때와 똑같이 정한다. */
+    @Test
+    void groupsOfFiveDecideTheSameAsOneCallWithTheSameGrades() {
+        String categories = String.join(",", Collections.nCopies(12, "고궁"));
+        String answer = answer("배 타기 CORE,조용함 MODIFIER", null, null, "1 2:1W 3 4 5 6:1D 7 8 9 10 11 12:1D2D");
+        var single = run("조용히 배 타는 곳", categories, answer);
+        method = DecisionMethod.GROUPS_OF_5;
+        List<List<Long>> groups = answersInGroups(answer, given -> given);
+        var grouped = run("조용히 배 타는 곳", categories, answer);
+        assertThat(grouped.items()).extracting(card -> card.path("placeId").asLong()).containsExactly(12L, 6L, 2L);
+        assertThat(lines(grouped)).isEqualTo(lines(single));
+        assertThat(groups).containsExactlyInAnyOrder(List.of(1L, 2L, 3L, 4L, 5L), List.of(6L, 7L, 8L, 9L, 10L), List.of(11L, 12L));
+    }
+
+    @Test
+    void aPlaceFromAnotherGroupIsIgnored() {
+        method = DecisionMethod.GROUPS_OF_5;
+        answersInGroups(answer("조용함 MODIFIER", null, null, "1 2 3 4 5 6:1D"), given -> given.contains(6L) ? given : List.of(1L, 2L, 3L, 4L, 6L));
+        assertThat(run("조용한 곳", "고궁,고궁,고궁,고궁,고궁,고궁", null).items()).extracting(card -> card.path("placeId").asLong()).containsExactly(6L);
+    }
+
+    @Test
+    void oneFailedGroupMeansNoRecommendationAndNothingIsAskedAgain() {
+        method = DecisionMethod.GROUPS_OF_5;
+        answersInGroups(answer("조용함 MODIFIER", null, null, "1:1D 2 3 4 5 6:1D"), given -> {
+            if (given.contains(6L)) throw new IllegalStateException("호출 실패");
+            return given;
+        });
+        var response = run("조용한 곳", "고궁,고궁,고궁,고궁,고궁,고궁", null);
+        assertThat(response.items()).isEmpty();
+        assertThat(response.message()).isEqualTo(LiliFixedLines.line(LiliFixedLines.Line.JUDGMENT_UNAVAILABLE).text());
+        verify(llm, times(3)).chat(anyList(), anyList(), any(StructuredOutput.class));
+    }
+
+    /** @param answered 받은 장소 번호로 답할 장소 번호를 정한다. @return 묶음마다 받은 장소 번호 */
+    private List<List<Long>> answersInGroups(
+            String whole,
+            UnaryOperator<List<Long>> answered
+    ) {
+        List<List<Long>> groups = Collections.synchronizedList(new ArrayList<>());
+        when(llm.chat(anyList(), anyList(), any(StructuredOutput.class))).thenAnswer(call -> {
+            ObjectNode answer = (ObjectNode) mapper.readTree(whole);
+            if (call.getArgument(2, StructuredOutput.class).name().equals(LiliTurnContract.DECISION_CONDITIONS_NAME)) {
+                return LlmTurn.builder().content(answer.without(List.of("places", "none")).toString()).build();
+            }
+            List<LlmMessage> messages = call.getArgument(0);
+            var input = mapper.readTree(messages.get(1).content());
+            List<Long> given = input.path("places").findValues("placeId").stream().map(JsonNode::asLong).toList();
+            groups.add(given);
+            assertThat(input.path("conditions")).hasSameSizeAs(answer.path("conditions"));
+            var kept = mapper.createObjectNode();
+            var places = kept.putArray("places");
+            List<Long> told = answered.apply(given);
+            answer.path("places").forEach(place -> {
+                if (told.contains(place.path("placeId").asLong())) places.add(place);
+            });
+            kept.putArray("none");
+            return LlmTurn.builder().content(kept.toString()).build();
+        });
+        return groups;
+    }
+
     @Test
     void theNewFlowIsOffUnlessTheSettingTurnsItOn() {
         var runner = new ApplicationContextRunner().withInitializer(new ConfigDataApplicationContextInitializer());
         runner.run(context -> assertThat(context.getEnvironment().getProperty("travelmate.conversation.decision")).isEqualTo("STAGED"));
+        // 나누어 묻는 호출도 한 번에 물을 때와 같은 모델과 추론 단계를 쓴다
+        runner.run(context -> assertThat(List.of(LiliTurnContract.DECISION_NAME, LiliTurnContract.DECISION_CONDITIONS_NAME, LiliTurnContract.DECISION_GRADES_NAME)).allSatisfy(name -> {
+            assertThat(context.getEnvironment().getProperty("openai.model-by-output")).contains(name + "=gpt-6-luna");
+            assertThat(context.getEnvironment().getProperty("openai.reasoning-by-output")).contains(name + "=LOW");
+        }));
         runner.withPropertyValues("CONVERSATION_DECISION=SINGLE_CALL")
                 .run(context -> assertThat(context.getEnvironment().getProperty("travelmate.conversation.decision")).isEqualTo("SINGLE_CALL"));
         var staged = mock(RecommendationFlow.class);
         var single = mock(RecommendationFlow.class);
         when(staged.supports(DecisionMethod.STAGED)).thenReturn(true);
         when(single.supports(DecisionMethod.SINGLE_CALL)).thenReturn(true);
+        when(single.supports(DecisionMethod.GROUPS_OF_5)).thenReturn(true);
         assertThat(new RecommendationFlows(List.of(staged, single), DecisionMethod.STAGED).selected()).isSameAs(staged);
+        assertThat(new RecommendationFlows(List.of(staged, single), DecisionMethod.STAGED).offersNextSearches()).isFalse();
+        assertThat(new RecommendationFlows(List.of(staged, single), DecisionMethod.GROUPS_OF_5).selected()).isSameAs(single);
+        assertThat(new RecommendationFlows(List.of(staged, single), DecisionMethod.GROUPS_OF_5).offersNextSearches()).isTrue();
         assertThat(new RecommendationFlows(List.of(staged, single), DecisionMethod.SINGLE_CALL).selected()).isSameAs(single);
     }
 
@@ -200,15 +277,17 @@ class SingleDecisionAnswerTest {
             String answer
     ) {
         String[] category = categories.split(",");
-        when(llm.chat(anyList(), anyList(), any(StructuredOutput.class))).thenReturn(LlmTurn.builder().content(answer).build());
+        if (method == DecisionMethod.SINGLE_CALL) when(llm.chat(anyList(), anyList(), any(StructuredOutput.class))).thenReturn(LlmTurn.builder().content(answer).build());
         when(cards.findByIds(any())).thenReturn(IntStream.rangeClosed(1, category.length)
                 .mapToObj(id -> new PlaceCard((long) id, category[id - 1], null, null, null))
                 .collect(Collectors.toMap(PlaceCard::placeId, card -> card)));
-        var types = new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper, DecisionMethod.SINGLE_CALL);
+        var types = new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper, method);
         var lili = new LiliTurns(ConversationGenerationPipeline.defaults(llm), mapper);
         var reviews = new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST);
         var shared = new RecommendationAnswer(reviews, null, null, null, null, null, new ConversationAnswerRenderer(mapper), mock(PlaceCoverageService.class), mapper);
-        return new SingleDecisionAnswer(reviews, new SingleDecision(lili, types, cards, containments, mapper), shared, types).execute(
+        var inputs = new DecisionInputs(types, mapper);
+        List<DecisionReading> readings = List.of(new SingleCallReading(lili, inputs), new GroupedReading(lili, inputs));
+        return new SingleDecisionAnswer(reviews, new SingleDecision(readings, types, cards, containments, mapper, method), shared, types).execute(
                 new ConversationRequest(message, null, List.of()),
                 message,
                 new RecommendationSearch.Found(new ConversationEvidencePreparation.Prepared(ConversationEvidencePreparation.State.READY,

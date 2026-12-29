@@ -26,6 +26,8 @@ public final class LiliTurnContract {
     public static final String REPLY_NAME = "lili_reply_v1";
     public static final String JUDGMENT_NAME = "recommendation_judgment_v1";
     public static final String DECISION_NAME = "recommendation_decision_v1";
+    public static final String DECISION_CONDITIONS_NAME = "decision_conditions_v1";
+    public static final String DECISION_GRADES_NAME = "decision_grades_v1";
     public static final String BODY_GUIDE_NAME = "body_condition_v2";
     public static final String BODY_CONDITION_NAME = "body_condition_v4";
     /** 시험한 방법과 같은 요청이 되도록 시험 때의 이름을 그대로 쓴다. */
@@ -132,20 +134,41 @@ public final class LiliTurnContract {
 
     /** 조건을 먼저 나누고 장소마다 등급을 고르게 한다. 적을 것이 없는 장소도 번호는 적어, 읽지 않고 넘어간 곳을 알 수 있게 한다. */
     public static JsonNode decisionSchema(List<String> placeTypes) {
+        var properties = new LinkedHashMap<String, JsonNode>(decisionConditions(placeTypes));
+        properties.putAll(decisionGrades(DecisionMethod.SINGLE_CALL.candidates()));
+        return ToolSchemas.object(properties);
+    }
+
+    /** 조건과 장소 종류만 나누게 한다. */
+    public static JsonNode decisionConditionsSchema(List<String> placeTypes) {
+        return ToolSchemas.object(decisionConditions(placeTypes));
+    }
+
+    /** 이미 나눈 조건으로 받은 장소의 등급만 고르게 한다. */
+    public static JsonNode decisionGradesSchema(int places) {
+        return ToolSchemas.object(decisionGrades(places));
+    }
+
+    private static Map<String, JsonNode> decisionConditions(List<String> placeTypes) {
         var condition = new LinkedHashMap<String, JsonNode>();
         condition.put("text", ToolSchemas.text(MAX_CONDITION_LENGTH));
         condition.put("role", enumeration(Arrays.asList(DecisionRole.values())));
+        var properties = new LinkedHashMap<String, JsonNode>();
+        properties.put("conditions", array(ToolSchemas.object(condition), 1, MAX_DECISION_CONDITIONS));
+        properties.put("placeTypes", placeTypeIds(placeTypes));
+        properties.put("excludedPlaceTypes", placeTypeIds(placeTypes));
+        return properties;
+    }
+
+    private static Map<String, JsonNode> decisionGrades(int places) {
         var place = new LinkedHashMap<String, JsonNode>();
         place.put("placeId", placeId());
         place.put("inside", array(ToolSchemas.integer(1, MAX_SENTENCE_ID), 0, 1));
         place.put("grades", array(JSON.objectNode().put("type", "string").put("pattern", GRADE_PATTERN), 0, MAX_DECISION_CONDITIONS));
         var properties = new LinkedHashMap<String, JsonNode>();
-        properties.put("conditions", array(ToolSchemas.object(condition), 1, MAX_DECISION_CONDITIONS));
-        properties.put("placeTypes", placeTypeIds(placeTypes));
-        properties.put("excludedPlaceTypes", placeTypeIds(placeTypes));
-        properties.put("places", array(ToolSchemas.object(place), 0, DecisionMethod.SINGLE_CALL.candidates()));
-        properties.put("none", array(placeId(), 0, DecisionMethod.SINGLE_CALL.candidates()));
-        return ToolSchemas.object(properties);
+        properties.put("places", array(ToolSchemas.object(place), 0, places));
+        properties.put("none", array(placeId(), 0, places));
+        return properties;
     }
 
     private static JsonNode placeId() {

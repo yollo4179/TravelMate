@@ -41,12 +41,14 @@ class SingleDecisionReplayRunTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(System.getenv("PLACE_TEST_JDBC_URL")));
     private final LiliTurns lili = mock(LiliTurns.class);
+    private final PlaceTypes types = new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper, DecisionMethod.SINGLE_CALL);
     private final SingleDecision decision = new SingleDecision(
-            lili,
-            new PlaceTypes(new LclsSystemCodeLookup(mapper), mapper, DecisionMethod.SINGLE_CALL),
+            List.of(new SingleCallReading(lili, new DecisionInputs(types, mapper))),
+            types,
             new PlaceCardRepository(jdbc),
             new PlaceContainmentRepository(jdbc),
-            mapper
+            mapper,
+            DecisionMethod.SINGLE_CALL
     );
 
     @Test
@@ -73,7 +75,7 @@ class SingleDecisionReplayRunTest {
         return mapper.createObjectNode().put("id", saved.path("id").asText()).put("ms", (System.nanoTime() - began) / 1e6).set("decision", events.get(0).path("payload")).toString();
     }
 
-    private static RecommendationEvidence evidence(JsonNode saved) {
+    static RecommendationEvidence evidence(JsonNode saved) {
         List<Place> places = stream(saved).map(place -> new Place(place.path("placeId").asLong(), place.path("name").asText(),
                 stream(place.path("sentences")).map(sentence -> new Sentence(sentence.path("id").asInt(), kind(sentence.path("from").asText()),
                         new Citation(place.path("placeId").asLong(), "saved", "saved", sentence.path("text").asText()))).toList())).toList();
@@ -85,7 +87,7 @@ class SingleDecisionReplayRunTest {
         return Stream.of(Kind.values()).filter(kind -> kind.label().equals(label)).findFirst().orElseThrow();
     }
 
-    private static List<String> texts(JsonNode array) {
+    static List<String> texts(JsonNode array) {
         return stream(array).map(JsonNode::asText).toList();
     }
 

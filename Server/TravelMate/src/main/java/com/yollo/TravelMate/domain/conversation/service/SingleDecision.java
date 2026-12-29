@@ -11,13 +11,14 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yollo.TravelMate.ai.llm.observation.ObservationContext;
 import com.yollo.TravelMate.domain.conversation.data.ConversationRequest;
-import com.yollo.TravelMate.domain.conversation.pipeline.LiliPrompts;
+import com.yollo.TravelMate.domain.conversation.pipeline.ModuleSelection;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationEvidence.Place;
 import com.yollo.TravelMate.domain.conversation.service.RecommendationEvidence.Sentence;
 import com.yollo.TravelMate.domain.place.data.internal.PlaceCard;
@@ -25,21 +26,35 @@ import com.yollo.TravelMate.domain.place.data.internal.PlaceContainment;
 import com.yollo.TravelMate.domain.place.repository.PlaceCardRepository;
 import com.yollo.TravelMate.domain.place.repository.PlaceContainmentRepository;
 
-import lombok.RequiredArgsConstructor;
-
 /**
- * 조건 나누기와 장소마다의 등급을 LLM 호출 한 번으로 받는다. LLM은 등급만 고르고 점수, 순서, 추천할 곳은 코드가 정한다.
+ * 조건 나누기와 장소마다의 등급을 설정에서 고른 방법으로 LLM에게 받는다. LLM은 등급만 고르고 점수, 순서, 추천할 곳은 코드가 정한다.
  * 문 닫은 곳과 다른 지역은 검색에서 이미 빠졌다.
  */
 @Component
-@RequiredArgsConstructor
 public class SingleDecision {
     private static final Pattern GRADE = Pattern.compile("(\\d)(\\p{Upper})([\\d,]+)");
-    private final LiliTurns lili;
+    private final List<DecisionReading> readings;
     private final PlaceTypes types;
     private final PlaceCardRepository cards;
     private final PlaceContainmentRepository containments;
     private final ObjectMapper mapper;
+    private final DecisionMethod method;
+
+    public SingleDecision(
+            List<DecisionReading> readings,
+            PlaceTypes types,
+            PlaceCardRepository cards,
+            PlaceContainmentRepository containments,
+            ObjectMapper mapper,
+            @Value("${travelmate.conversation.decision:STAGED}") DecisionMethod method
+    ) {
+        this.readings = readings;
+        this.types = types;
+        this.cards = cards;
+        this.containments = containments;
+        this.mapper = mapper;
+        this.method = method;
+    }
 
     /** 찾는 종류가 이 장소와 맞는 방식과 그 점수. */
     enum TypeMatch {
@@ -149,14 +164,8 @@ public class SingleDecision {
     ) {
         if (evidence.isEmpty()) return new Decided(List.of(), List.of(), List.of(), List.of(), List.of());
         List<String> spoken = types.spoken(types.words().keySet(), request.message());
-        JsonNode answer = lili.answer(
-                LiliTurns.Stage.DECISION,
-                LiliPrompts.Prompt.DECISION,
-                request,
-                input(request.message(), applied, evidence, spoken),
-                LiliTurnContract.DECISION_NAME,
-                LiliTurnContract.decisionSchema(spoken)
-        );
+        JsonNode answer = ModuleSelection.requireOne(readings, reading -> reading.supports(method), "decision reading")
+                .execute(request, applied, evidence, spoken);
         Question question = question(answer, applied);
         List<Read> read = ranked(read(answer, question, evidence, similarTypes, needsReason));
         record(answer, question, read);
@@ -167,21 +176,6 @@ public class SingleDecision {
                 types.similar(question.placeTypes(), question.excludedPlaceTypes()),
                 read.stream().filter(place -> place.outcome() == Outcome.RECOMMENDED).toList()
         );
-    }
-
-    private JsonNode input(
-            String message,
-            AppliedConditions applied,
-            RecommendationEvidence evidence,
-            List<String> spoken
-    ) {
-        var input = mapper.createObjectNode().put("message", message);
-        if (!applied.labels().isEmpty()) input.set("appliedByServer", mapper.valueToTree(applied.labels()));
-        var table = input.putObject("placeTypeTable");
-        spoken.forEach(id -> table.putObject(id).set("words", mapper.valueToTree(types.words().get(id))));
-        var places = input.putArray("places");
-        evidence.places().stream().filter(place -> !place.sentences().isEmpty()).forEach(place -> places.add(RecommendationJudge.view(mapper, place)));
-        return input;
     }
 
     private static Question question(

@@ -23,7 +23,7 @@ public class RecommendationFlows {
 
     /** 추천할 곳이 없을 때 고를 다음 검색을 보일 것인가. 옛 흐름은 확인 안 된 곳을 따로 보인다. */
     boolean offersNextSearches() {
-        return method == DecisionMethod.SINGLE_CALL;
+        return method.gradesPlaces();
     }
 
     RecommendationFlow selected() {

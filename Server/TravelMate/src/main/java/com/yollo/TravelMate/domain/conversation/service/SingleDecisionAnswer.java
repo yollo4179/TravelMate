@@ -39,7 +39,7 @@ public class SingleDecisionAnswer implements RecommendationFlow {
 
     @Override
     public boolean supports(DecisionMethod method) {
-        return method == DecisionMethod.SINGLE_CALL;
+        return method.gradesPlaces();
     }
 
     @Override
