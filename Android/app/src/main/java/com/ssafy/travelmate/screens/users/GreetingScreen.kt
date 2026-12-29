@@ -183,6 +183,8 @@ fun GreetingIdleContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // 아이디 로그인과 회원가입은 잠시 숨긴다. 되살리려면 아래 주석만 푼다.
+            /*
             Button(
                 modifier = Modifier.fillMaxWidth().testTag("greeting_login"),
                 onClick = onClickLogin
@@ -195,6 +197,7 @@ fun GreetingIdleContent(
             ) {
                 Text("회원가입")
             }
+            */
         }
 
         Spacer(modifier = Modifier.weight(0.3f))
