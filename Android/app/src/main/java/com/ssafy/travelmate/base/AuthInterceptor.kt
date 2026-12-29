@@ -9,6 +9,7 @@ import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.ByteString.Companion.decodeBase64
 import java.io.IOException
 
@@ -61,8 +62,10 @@ class AuthInterceptor(
         } else {
             original
         }
-        val response = chain.proceed(request)
-        if (response.code != 401 && response.code != 403) return response
+        val received = chain.proceed(request)
+        if (received.code != 401 && received.code != 403) return received
+        // OkHttp는 앞 응답을 다 읽기 전에 새 요청을 보내면 앱을 멈춘다. 재발급 요청을 보내기 전에 본문을 모두 읽어 둔다.
+        val response = received.buffered()
         if (path == "/api/auth/logout") return response
 
         val retryToken = try {
@@ -93,6 +96,12 @@ class AuthInterceptor(
 
         response.close()
         return chain.proceed(original.withBearer(retryToken))
+    }
+
+    private fun Response.buffered(): Response {
+        val unread = body ?: return this
+        val type = unread.contentType()
+        return newBuilder().body(unread.bytes().toResponseBody(type)).build()
     }
 
     private fun hasExpired(token: String): Boolean {

@@ -598,7 +598,9 @@ class AuthFlowTest {
     private fun expired(code: String = "ERR_ACCESS_TOKEN_EXPIRED") =
         MockResponse().setResponseCode(401).setBody("""{"code":"$code"}""")
 
+    // 실제 서버의 403에는 본문이 있다. 비워 두면 앞 응답을 닫지 않고 재발급하는 잘못을 잡지 못한다.
     private fun forbidden() = MockResponse().setResponseCode(403)
+        .setBody("""{"status":403,"error":"Forbidden"}""")
 
     private fun jwt(payload: String): String {
         val header = """{"alg":"HS256"}""".encodeUtf8().base64Url().trimEnd('=')
