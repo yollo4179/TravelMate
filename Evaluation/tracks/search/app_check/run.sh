@@ -54,5 +54,7 @@ export LLM_PROVIDER=OPENAI OPENAI_API_KEY="$(openai API_KEY)" OPENAI_BASE_URL="$
 export OPENAI_MODEL="$(openai MODEL)" OPENAI_CONTEXT_TOKENS="${OPENAI_CONTEXT_TOKENS:-$(openai CONTEXT_TOKENS)}" OPENAI_MODEL_OUTPUT_LIMIT="$(openai MODEL_OUTPUT_LIMIT)"
 export OPENAI_LIMITS_MODEL="$(openai LIMITS_MODEL)" OPENAI_LIMITS_SOURCE="$(openai LIMITS_SOURCE)"
 export EXECUTION_OBSERVATION_DIRECTORY="$out/observations"
+# 추천을 정하는 방법은 V3다. 이전 방식(D)으로 띄우려면 CONVERSATION_DECISION=STAGED를 앞에 붙인다.
+export CONVERSATION_DECISION="${CONVERSATION_DECISION:-GROUPS_OF_5}"
 echo "준비되면 http://localhost:5173 을 여세요. 서버 로그: $out/server.log, 검색 단계별 시간: $out/stage-times.jsonl, 검색 로그(끌 때 저장): $out/search.log"
 cd "$root/Server/TravelMate" && ./gradlew bootRun --offline --console=plain ${GRADLE_ARGS:-} > "$out/server.log" 2>&1
