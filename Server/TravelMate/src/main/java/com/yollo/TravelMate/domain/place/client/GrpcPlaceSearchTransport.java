@@ -153,6 +153,9 @@ public class GrpcPlaceSearchTransport implements PlaceSearchTransport {
                 .setFilters(filters)
                 .setRankingMode(RankingMode.valueOf(query.rankingMode().name()))
                 .setLimit(query.limit());
+        if (query.spokenQuery() != null && !query.spokenQuery().isBlank()) {
+            request.setSpokenQuery(query.spokenQuery());
+        }
         W3CTraceContextPropagator.getInstance().inject(Context.current(), request, (carrier, key, value) -> {
             if ("traceparent".equals(key)) carrier.setTraceparent(value);
             if ("tracestate".equals(key)) carrier.setTracestate(value);

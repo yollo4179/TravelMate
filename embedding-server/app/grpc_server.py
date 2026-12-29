@@ -45,7 +45,7 @@ def request_payload(request: pb.RecommendRequest) -> dict[str, Any]:
                        if filters.area.HasField("center") else None),
             "radius_meters": _optional(filters.area, "radius_meters"),
         }
-    return {
+    payload = {
         "query": request.query,
         "ranking_mode": pb.RankingMode.Name(request.ranking_mode),
         "limit": request.limit,
@@ -60,6 +60,9 @@ def request_payload(request: pb.RecommendRequest) -> dict[str, Any]:
         "traceparent": _optional(request, "traceparent"),
         "tracestate": _optional(request, "tracestate"),
     }
+    if request.HasField("spoken_query"):
+        payload["spoken_query"] = request.spoken_query
+    return payload
 
 
 def _place_item(item: dict[str, Any]) -> pb.PlaceItem:

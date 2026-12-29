@@ -57,8 +57,16 @@ public class LocationSearchService {
             LocationQuery query,
             LocationSearchRequest request
     ) {
+        return search(query, request, null);
+    }
+
+    public LocationSearchResponse search(
+            LocationQuery query,
+            LocationSearchRequest request,
+            String spokenQuery
+    ) {
         try {
-            return find(query, request);
+            return find(query, request, spokenQuery);
         } catch (LocationSearchStoppedException stop) {
             log.info("위치 검색 중단: type={}, status={}", query.location().type(), stop.status());
             return LocationSearchResponse.stopped(stop);
@@ -119,7 +127,8 @@ public class LocationSearchService {
 
     private LocationSearchResponse find(
             LocationQuery query,
-            LocationSearchRequest request
+            LocationSearchRequest request,
+            String spokenQuery
     ) {
         if (query.range().travelMode() == TravelMode.OTHER) {
             throw new LocationSearchStoppedException(LocationSearchStatus.UNSUPPORTED_TRAVEL_MODE);
@@ -129,7 +138,7 @@ public class LocationSearchService {
         List<Long> excluded = excludedIds(query, request, anchor);
         String city = anchor.city() == null ? request.city() : anchor.city();
         List<String> districtCodes = districtCodes(request.region(), city);
-        List<Item> results = results(query.semanticQuery(), request, city, anchor, range, excluded);
+        List<Item> results = results(query.semanticQuery(), request, city, anchor, range, excluded, spokenQuery);
         long candidateCount = places.countCandidates(
                 anchor.center(),
                 range == null ? 0 : range.countedMeters(),
@@ -201,19 +210,34 @@ public class LocationSearchService {
             String city,
             SearchAnchor anchor,
             SearchRange range,
-            List<Long> excluded
+            List<Long> excluded,
+            String spokenQuery
     ) {
         boolean limitedByWalk = range != null && range.walkMinutes() != null;
-        List<PlaceSemanticSearchResult> ranked = searchClient.search(
-                semanticQuery,
-                request.region(),
-                city,
-                request.category(),
-                limitedByWalk ? WALK_CANDIDATE_COUNT : request.resultCount(),
-                range == null ? null : circle(anchor.center(), range.radiusMeters()),
-                RankingMode.RERANKED,
-                excluded
-        );
+        int limit = limitedByWalk ? WALK_CANDIDATE_COUNT : request.resultCount();
+        var area = range == null ? null : circle(anchor.center(), range.radiusMeters());
+        List<PlaceSemanticSearchResult> ranked = spokenQuery == null
+                ? searchClient.search(
+                        semanticQuery,
+                        request.region(),
+                        city,
+                        request.category(),
+                        limit,
+                        area,
+                        RankingMode.RERANKED,
+                        excluded
+                )
+                : searchClient.search(
+                        semanticQuery,
+                        request.region(),
+                        city,
+                        request.category(),
+                        limit,
+                        area,
+                        RankingMode.RERANKED,
+                        excluded,
+                        spokenQuery
+                );
         if (limitedByWalk) return withinWalk(ranked, anchor, range.walkMinutes(), request.resultCount());
         return ranked.stream().map(place -> item(place, anchor.center())).toList();
     }

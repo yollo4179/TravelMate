@@ -27,8 +27,23 @@ public record PlaceSearchQuery(
         int limit,
         PlanContext.Area area,
         RankingMode rankingMode,
-        List<Long> excludePlaceIds
+        List<Long> excludePlaceIds,
+        String spokenQuery
 ) {
+    public PlaceSearchQuery(
+            String query,
+            String region,
+            String city,
+            List<String> legalDistrictCodes,
+            String category,
+            int limit,
+            PlanContext.Area area,
+            RankingMode rankingMode,
+            List<Long> excludePlaceIds
+    ) {
+        this(query, region, city, legalDistrictCodes, category, limit, area, rankingMode, excludePlaceIds, null);
+    }
+
     public PlaceSearchQuery {
         legalDistrictCodes = List.copyOf(legalDistrictCodes);
         excludePlaceIds = List.copyOf(excludePlaceIds);

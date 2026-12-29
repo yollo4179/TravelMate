@@ -16,7 +16,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class PlaceSearchCriteriaResolver {
     public enum Origin { TOOL_ARGUMENT, SEARCH_CONTEXT, LEGACY_PLAN_AREA, UNION, UNSPECIFIED }
-    public record Resolved(PlaceSearchRequest criteria, Map<String, Origin> provenance) {}
+    public record Resolved(PlaceSearchRequest criteria, Map<String, Origin> provenance, String spokenQuery) {
+        public Resolved(PlaceSearchRequest criteria, Map<String, Origin> provenance) {
+            this(criteria, provenance, null);
+        }
+    }
 
     public Resolved resolve(ConversationRequest request, JsonNode arguments) {
         SearchPlacesContract.validate(arguments);

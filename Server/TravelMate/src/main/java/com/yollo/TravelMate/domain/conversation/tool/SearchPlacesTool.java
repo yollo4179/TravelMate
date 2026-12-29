@@ -44,6 +44,11 @@ public class SearchPlacesTool implements ConversationTool {
     @Override
     public Result execute(Invocation invocation) {
         var resolved = criteriaResolver.resolve(invocation.request(), invocation.arguments());
-        return pipeline.execute(resolved);
+        if (invocation.spokenQuery() == null) return pipeline.execute(resolved);
+        return pipeline.execute(new PlaceSearchCriteriaResolver.Resolved(
+                resolved.criteria(),
+                resolved.provenance(),
+                invocation.spokenQuery()
+        ));
     }
 }

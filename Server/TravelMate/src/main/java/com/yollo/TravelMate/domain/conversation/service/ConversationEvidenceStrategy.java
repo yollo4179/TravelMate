@@ -8,11 +8,21 @@ import com.yollo.TravelMate.domain.conversation.tool.ConversationToolRegistry;
 public interface ConversationEvidenceStrategy {
     boolean supports(ConversationToolRegistry registry);
 
-    ConversationTool.Result prepare(
+    default ConversationTool.Result prepare(
             String userUid,
             UUID turnKey,
             ConversationRequest request,
             ConversationToolRegistry registry
+    ) {
+        return prepare(userUid, turnKey, request, registry, null);
+    }
+
+    ConversationTool.Result prepare(
+            String userUid,
+            UUID turnKey,
+            ConversationRequest request,
+            ConversationToolRegistry registry,
+            String spokenQuery
     );
 
     ConversationTool.Name source();

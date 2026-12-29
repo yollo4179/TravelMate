@@ -46,7 +46,8 @@ public class PlaceConversationEvidence implements ConversationEvidenceStrategy {
             String userUid,
             UUID turnKey,
             ConversationRequest request,
-            ConversationToolRegistry registry
+            ConversationToolRegistry registry,
+            String spokenQuery
     ) {
         var arguments = mapper.createObjectNode().put("query", query(request)).put("limit", candidates());
         return registry.resolve(source().wireName()).execute(ConversationTool.Invocation.builder()
@@ -54,6 +55,7 @@ public class PlaceConversationEvidence implements ConversationEvidenceStrategy {
                 .turnKey(turnKey)
                 .request(request)
                 .arguments(arguments)
+                .spokenQuery(spokenQuery)
                 .build());
     }
 

@@ -9,9 +9,11 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -43,14 +45,16 @@ import com.yollo.TravelMate.domain.place.repository.PlaceCardRepository;
 import com.yollo.TravelMate.domain.place.repository.WalkablePlaceRepository;
 import com.yollo.TravelMate.domain.place.service.PlaceSemanticSearchService.RankingMode;
 
-import lombok.RequiredArgsConstructor;
-
 /** 추천할 후보를 찾는다. 말에 위치가 있으면 그 기준과 범위로, 없으면 앱에서 고른 필터로 찾는다. */
 @Component
-@RequiredArgsConstructor
 public class RecommendationSearch {
 
+    public enum QueryMode { ROUTED, ROUTED_AND_SPOKEN }
+
     private static final String CONTENT_TYPE = "관광지";
+    private static final Pattern COORDINATES = Pattern.compile(
+            "[-+]?\\d{1,3}\\.\\d+\\s*[,;]\\s*[-+]?\\d{1,3}\\.\\d+");
+    private static final Pattern LOCATION_PARTICLES = Pattern.compile("(?<!\\S)(구)?(에서|에서는|에|에는|의|으로|로)(?=\\s|$)");
     private static final PlaceSearchContext NO_FILTERS = new PlaceSearchContext(null, null, null, List.of(), null);
     /** 위치를 묻는 말에 역 이름으로만 한 답: "서울역", "음... 서울역이요". */
     private static final Pattern STATION_ANSWER = Pattern.compile(
@@ -71,6 +75,35 @@ public class RecommendationSearch {
     private final WalkablePlaceRepository walkable;
     private final RepeatedQuestions repeated;
     private final ObjectMapper mapper;
+    private final QueryMode queryMode;
+
+    public RecommendationSearch(
+            LocationQueryParser parser,
+            LocationSearchService locations,
+            ConversationEvidencePreparation evidence,
+            PlaceConversationEvidence themes,
+            ConversationSearchPipeline pipeline,
+            ConversationToolRegistry registry,
+            PlaceCardRepository cards,
+            VisitClosures closures,
+            WalkablePlaceRepository walkable,
+            RepeatedQuestions repeated,
+            ObjectMapper mapper,
+            @Value("${travelmate.search.query-mode:ROUTED}") QueryMode queryMode
+    ) {
+        this.parser = parser;
+        this.locations = locations;
+        this.evidence = evidence;
+        this.themes = themes;
+        this.pipeline = pipeline;
+        this.registry = registry;
+        this.cards = cards;
+        this.closures = closures;
+        this.walkable = walkable;
+        this.repeated = repeated;
+        this.mapper = mapper;
+        this.queryMode = queryMode;
+    }
 
     /**
      * @param location 위치로 찾지 않았으면 null
@@ -172,20 +205,23 @@ public class RecommendationSearch {
         VisitClosures.Closed closed = closures.execute(request);
         ConversationRequest open = request.withExcludedPlaces(closed.placeIds())
                 .withExcludedPlaces(walkableOnly ? walkable.findUnconfirmedIds() : List.of());
+        String spokenQuery = spokenQuery(request, wanted);
         if (wanted.location().type() == LocationType.NONE) {
             // 구에서 찾을 때 이름으로 뺀 곳은 전체로 넓혀도 뺀다.
             if (request.location() != null && request.location().previous() != null && request.location().previous().use().isSearchOption()) {
                 open = open.withExcludedPlaces(locations.named(wanted.excludePlaceNames()));
             }
-            Prepared prepared = evidence.prepare(userUid, turnKey, open.withMessage(query), registry);
+            Prepared prepared = spokenQuery == null
+                    ? evidence.prepare(userUid, turnKey, open.withMessage(query), registry)
+                    : evidence.prepare(userUid, turnKey, open.withMessage(query), registry, spokenQuery);
             return withCardDetails(prepared, null, closed, walkableOnly);
         }
         LocationSearchRequest locationRequest = locationRequest(open).toBuilder().resultCount(themes.candidates()).build();
         String searchText = themes.query(request.withMessage(wanted.semanticQuery()));
-        LocationSearchResponse response = locations.search(
-                new LocationQuery(searchText, wanted.location(), wanted.range(), wanted.excludePlaceNames()),
-                locationRequest
-        );
+        var criteria = new LocationQuery(searchText, wanted.location(), wanted.range(), wanted.excludePlaceNames());
+        LocationSearchResponse response = spokenQuery == null
+                ? locations.search(criteria, locationRequest)
+                : locations.search(criteria, locationRequest, spokenQuery);
         return withCardDetails(prepared(searchText, locationRequest, response), LocationGuide.of(response), closed, walkableOnly);
     }
 
@@ -241,6 +277,23 @@ public class RecommendationSearch {
             LocationQuery.Location location
     ) {
         return Stream.of(location.name(), location.city()).filter(Objects::nonNull).reduce(message, (text, name) -> text.replace(name, " "));
+    }
+
+    String spokenQuery(ConversationRequest request, LocationQuery wanted) {
+        if (queryMode != QueryMode.ROUTED_AND_SPOKEN) return null;
+        String message = without(COORDINATES.matcher(request.message()).replaceAll(" "), wanted.location());
+        if (request.searchContext() != null) {
+            var filters = request.searchContext();
+            message = without(message, new LocationQuery.Location(LocationType.NONE, filters.region(), filters.city()));
+        }
+        if (wanted.location().type() == LocationType.NONE) {
+            message = Arrays.stream(message.split("\\s+"))
+                    .filter(word -> !word.isBlank() && !locations.isWholeRegion(word))
+                    .collect(Collectors.joining(" "));
+        }
+        String withoutRange = AppliedConditions.RANGE.matcher(message).replaceAll(" ");
+        String cleaned = FollowUpWords.withoutNear(LOCATION_PARTICLES.matcher(withoutRange).replaceAll(" "));
+        return cleaned.isBlank() || FollowUpWords.saysNoCondition(cleaned) ? null : cleaned;
     }
 
     private static LocationQuery.Location station(Matcher said) {

@@ -45,19 +45,38 @@ class RecommendationSearchTest {
     private final ConversationEvidencePreparation evidence = mock(ConversationEvidencePreparation.class);
     private final VisitClosures closures = mock(VisitClosures.class);
     private final WalkablePlaceRepository walkable = mock(WalkablePlaceRepository.class);
-    private final RecommendationSearch search = new RecommendationSearch(
-            parser,
-            locations,
-            evidence,
-            mock(PlaceConversationEvidence.class),
-            mock(ConversationSearchPipeline.class),
-            new ConversationToolRegistry(List.of()),
-            mock(PlaceCardRepository.class),
-            closures,
-            walkable,
-            mock(RepeatedQuestions.class),
-            new ObjectMapper()
-    );
+    private final RecommendationSearch search = searchWith(RecommendationSearch.QueryMode.ROUTED);
+
+    private RecommendationSearch searchWith(RecommendationSearch.QueryMode mode) {
+        return new RecommendationSearch(
+                parser,
+                locations,
+                evidence,
+                mock(PlaceConversationEvidence.class),
+                mock(ConversationSearchPipeline.class),
+                new ConversationToolRegistry(List.of()),
+                mock(PlaceCardRepository.class),
+                closures,
+                walkable,
+                mock(RepeatedQuestions.class),
+                new ObjectMapper(),
+                mode
+        );
+    }
+
+    @Test
+    void onlyTheEnabledModeSendsTheOriginalWordsWithoutLocationTerms() {
+        var request = new ConversationRequest("별빛역 근처 도보 5분 안에 새소리를 들을 수 있는 숲", null, List.of());
+        var wanted = named("별빛역");
+        assertThat(search.spokenQuery(request, wanted)).isNull();
+        var enabled = searchWith(RecommendationSearch.QueryMode.ROUTED_AND_SPOKEN);
+        assertThat(enabled.spokenQuery(request, wanted)).isEqualTo("새소리를 들을 수 있는 숲");
+        assertThat(enabled.spokenQuery(request.withMessage("별빛역 근처"), wanted)).isNull();
+        assertThat(enabled.spokenQuery(request.withMessage("별빛역에서 37.123, 126.456 근처 나무가 많은 숲"), wanted))
+                .isEqualTo("나무가 많은 숲");
+        assertThat(enabled.spokenQuery(request.withMessage("갈대가 흔들리는 곳"), named(null)))
+                .isEqualTo("갈대가 흔들리는 곳");
+    }
 
     @BeforeEach
     void nothingIsClosed() {

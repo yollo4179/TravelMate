@@ -30,12 +30,22 @@ public class ConversationEvidencePreparation {
             ConversationRequest request,
             ConversationToolRegistry registry
     ) {
+        return prepare(userUid, turnKey, request, registry, null);
+    }
+
+    public Prepared prepare(
+            String userUid,
+            UUID turnKey,
+            ConversationRequest request,
+            ConversationToolRegistry registry,
+            String spokenQuery
+    ) {
         var applicable = strategies.stream().filter(strategy -> strategy.supports(registry)).toList();
         if (applicable.isEmpty()) return new Prepared(State.SKIPPED, null, null);
         if (applicable.size() != 1) throw new IllegalStateException("대화 근거 준비 전략은 하나만 선택되어야 합니다.");
         var strategy = applicable.get(0);
         try {
-            var result = strategy.prepare(userUid, turnKey, request, registry);
+            var result = strategy.prepare(userUid, turnKey, request, registry, spokenQuery);
             if (result == null || result.type() != ResultType.PLACES || result.publicData() == null
                     || !result.publicData().isArray() || result.modelData() == null || !result.modelData().isObject()) {
                 throw new IllegalStateException("장소 검색 근거 준비 결과가 올바르지 않습니다.");

@@ -26,6 +26,7 @@ public class PlaceSemanticSearchClient {
     private static final Logger log = LoggerFactory.getLogger(PlaceSemanticSearchClient.class);
 
     private final PlaceSearchTransport transport;
+    private final PlaceSearchTransport.Kind kind;
     private final LegalDistrictRepository legalDistricts;
 
     public PlaceSemanticSearchClient(
@@ -35,6 +36,7 @@ public class PlaceSemanticSearchClient {
     ) {
         this.transport = ModuleSelection.requireOne(transports, candidate -> candidate.supports(kind), "place search transport");
         this.legalDistricts = legalDistricts;
+        this.kind = kind;
     }
 
     public List<PlaceSemanticSearchResult> search(
@@ -59,6 +61,20 @@ public class PlaceSemanticSearchClient {
             RankingMode rankingMode,
             List<Long> excludePlaceIds
     ) {
+        return search(query, region, city, category, limit, area, rankingMode, excludePlaceIds, null);
+    }
+
+    public List<PlaceSemanticSearchResult> search(
+            String query,
+            String region,
+            String city,
+            String category,
+            int limit,
+            PlanContext.Area area,
+            RankingMode rankingMode,
+            List<Long> excludePlaceIds,
+            String spokenQuery
+    ) {
         String regionName = blankToNull(region);
         String districtName = blankToNull(city);
         boolean regionRequested = regionName != null || districtName != null;
@@ -77,7 +93,8 @@ public class PlaceSemanticSearchClient {
                 limit,
                 area,
                 rankingMode,
-                excludePlaceIds
+                excludePlaceIds,
+                kind == PlaceSearchTransport.Kind.GRPC ? blankToNull(spokenQuery) : null
         ));
     }
 

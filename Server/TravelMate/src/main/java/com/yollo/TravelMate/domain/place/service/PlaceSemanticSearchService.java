@@ -28,8 +28,24 @@ public class PlaceSemanticSearchService {
     private final PlaceSemanticSearchClient placeSemanticSearchClient;
 
     public List<PlaceSemanticSearchResult> search(PlaceSearchRequest request) {
+        return search(request, null);
+    }
+
+    public List<PlaceSemanticSearchResult> search(PlaceSearchRequest request, String spokenQuery) {
         PlaceSearchCategories.validate(request.category());
         if (!VALIDATOR.validate(request).isEmpty()) throw new IllegalArgumentException("Invalid search criteria");
+        if (spokenQuery == null) {
+            return placeSemanticSearchClient.search(
+                    request.query(),
+                    request.region(),
+                    request.city(),
+                    request.category(),
+                    request.limit(),
+                    request.area() == null ? null : request.area().toPlanArea(),
+                    request.rankingMode(),
+                    request.excludePlaceIds()
+            );
+        }
         return placeSemanticSearchClient.search(
                 request.query(),
                 request.region(),
@@ -38,7 +54,8 @@ public class PlaceSemanticSearchService {
                 request.limit(),
                 request.area() == null ? null : request.area().toPlanArea(),
                 request.rankingMode(),
-                request.excludePlaceIds()
+                request.excludePlaceIds(),
+                spokenQuery
         );
     }
 

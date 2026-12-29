@@ -8,6 +8,7 @@ import time
 import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
+from itertools import zip_longest
 from typing import Any
 
 from anyio import to_thread
@@ -104,62 +105,19 @@ class RecommendationSearch:
                 metadata_span.set_attribute("search.eligible_place_count", len(eligible_ids))
             # Freeze eligibility for this request; filters are also rechecked during vector lookup.
             payload = {**payload, "eligible_place_ids": eligible_ids}
-            embedding_started_at = time.perf_counter()
-            with tracer().start_as_current_span("embedding.model_inference") as embedding_span:
-                embedding_span.set_attribute("embedding.device", embedder.device)
-                embedding_span.set_attribute("embedding.text_count", 1 if eligible_ids else 0)
-                embedding_span.set_attribute("embedding.skipped", not eligible_ids)
-                embedding_span.set_attribute("embedding.query", query)
-                query_embedding = (await to_thread.run_sync(lambda: embedder.embed([query])))[0] if eligible_ids else []
-                embedding_span.set_attribute("embedding.dimension", embedder.getDimension())
-                embedding_span.set_attribute(
-                    "embedding.elapsed_ms",
-                    (time.perf_counter() - embedding_started_at) * 1000,
-                )
-
-            vector = "[" + ",".join(map(str, query_embedding)) + "]"
-            observation = ObservationFilter.from_mapping(payload.get("filters", {}).get("observation"))
             candidate_mode = getattr(self, "candidate_mode", CandidateMode.NEAREST_CHUNK)
             pipeline_span.set_attribute("search.candidate_mode", candidate_mode.value)
-            selection = resolve_candidate_selection(candidate_mode, observation)
-            candidates = await selection.execute(self, payload, vector) if eligible_ids else []
-            pipeline_span.set_attribute("search.candidate_count", len(candidates))
-
-            if candidates and ranking_mode == RankingMode.RERANKED:
-                evidence_count = getattr(self, "evidence_count", EvidenceCount.ONE)
-                input_mode = getattr(self, "rerank_input_mode", RerankInputMode.NEAREST_CHUNK)
-                input_strategy = resolve_rerank_input(input_mode, observation)
-                inputs = await input_strategy.build(self, reranker, query, candidates, vector, observation)
-                texts = [entry.text for entry in inputs]
-                reranking_started_at = time.perf_counter()
-                with tracer().start_as_current_span("reranking.model_inference") as reranking_span:
-                    reranking_span.set_attribute("reranking.device", reranker.device)
-                    reranking_span.set_attribute("reranking.model", reranker.model_name)
-                    reranking_span.set_attribute("reranking.query", query)
-                    reranking_span.set_attribute("reranking.candidate_count", len(texts))
-                    reranking_span.set_attribute("reranking.evidence_per_place", int(evidence_count))
-                    reranking_span.set_attribute("reranking.input_mode", input_mode.value)
-                    reranking_span.set_attribute("reranking.place_count", len(candidates))
-                    worker_dispatch_at = time.perf_counter()
-
-                    def run_reranker() -> list[float]:
-                        execution_wait_ms = (time.perf_counter() - worker_dispatch_at) * 1000
-                        return reranker.rerank(query, texts, execution_wait_ms)
-
-                    scores = await to_thread.run_sync(run_reranker)
-                    reranking_span.set_attribute("reranking.score_count", len(scores))
-                    reranking_span.set_attribute("reranking.elapsed_ms", (time.perf_counter() - reranking_started_at) * 1000)
-                    reranking_span.set_attribute("reranking.batch_size", reranker.batch_size)
-                    reranking_span.set_attribute("reranking.batch_count", reranker.batch_count(len(texts)))
-                    reranking_span.set_attribute("reranking.execution_mode", reranker.execution_mode)
-                    if scores:
-                        reranking_span.set_attribute("reranking.score_min", min(scores))
-                        reranking_span.set_attribute("reranking.score_max", max(scores))
-                ranked = input_strategy.rank(self, candidates, inputs, scores)
-                rerank_status = "APPLIED"
-            else:
-                ranked = [(row, None) for row in candidates]
-                rerank_status = "SKIPPED" if candidates else "EMPTY"
+            ranked = await self._rank_query(payload, ranking_mode, candidate_mode)
+            candidate_count = len(ranked)
+            spoken = payload.get("spoken_query")
+            if isinstance(spoken, str) and spoken.strip() and spoken.strip() != query.strip():
+                spoken_ranked = await self._rank_query({**payload, "query": spoken}, ranking_mode, candidate_mode)
+                ranked = [entry for pair in zip_longest(ranked, spoken_ranked) for entry in pair if entry is not None]
+                candidate_count = len({place["place_id"] for place, _ in ranked})
+            pipeline_span.set_attribute("search.candidate_count", candidate_count)
+            rerank_status = "EMPTY"
+            if ranked:
+                rerank_status = "APPLIED" if ranking_mode == RankingMode.RERANKED else "SKIPPED"
             # 자르기 전에 겹친 장소를 빼야 빈자리가 다음 순위로 채워진다.
             final = one_per_linked_place(ranked)[: payload["limit"]]
             items = [self._to_result_item(row, rank, score) for rank, (row, score) in enumerate(final, 1)]
@@ -184,7 +142,7 @@ class RecommendationSearch:
                 "rerank_status": rerank_status,
                 "fallback_reason": None,
                 "applied_filters": payload.get("filters", {}),
-                "candidate_count": len(candidates),
+                "candidate_count": candidate_count,
                 "returned_count": len(items),
                 "items": items,
                 "warnings": [],
@@ -201,6 +159,65 @@ class RecommendationSearch:
             ]
             pipeline_span.set_attribute("search.results_preview", json.dumps(output_preview, ensure_ascii=False))
             return result
+
+    async def _rank_query(
+        self,
+        payload: dict[str, Any],
+        ranking_mode: RankingMode,
+        candidate_mode: CandidateMode,
+    ) -> list[tuple[dict[str, Any], float | None]]:
+        query = payload["query"]
+        eligible_ids = payload["eligible_place_ids"]
+        embedding_started_at = time.perf_counter()
+        with tracer().start_as_current_span("embedding.model_inference") as embedding_span:
+            embedding_span.set_attribute("embedding.device", embedder.device)
+            embedding_span.set_attribute("embedding.text_count", 1 if eligible_ids else 0)
+            embedding_span.set_attribute("embedding.skipped", not eligible_ids)
+            embedding_span.set_attribute("embedding.query", query)
+            query_embedding = (await to_thread.run_sync(lambda: embedder.embed([query])))[0] if eligible_ids else []
+            embedding_span.set_attribute("embedding.dimension", embedder.getDimension())
+            embedding_span.set_attribute(
+                "embedding.elapsed_ms",
+                (time.perf_counter() - embedding_started_at) * 1000,
+            )
+
+        vector = "[" + ",".join(map(str, query_embedding)) + "]"
+        observation = ObservationFilter.from_mapping(payload.get("filters", {}).get("observation"))
+        selection = resolve_candidate_selection(candidate_mode, observation)
+        candidates = await selection.execute(self, payload, vector) if eligible_ids else []
+
+        if candidates and ranking_mode == RankingMode.RERANKED:
+            evidence_count = getattr(self, "evidence_count", EvidenceCount.ONE)
+            input_mode = getattr(self, "rerank_input_mode", RerankInputMode.NEAREST_CHUNK)
+            input_strategy = resolve_rerank_input(input_mode, observation)
+            inputs = await input_strategy.build(self, reranker, query, candidates, vector, observation)
+            texts = [entry.text for entry in inputs]
+            reranking_started_at = time.perf_counter()
+            with tracer().start_as_current_span("reranking.model_inference") as reranking_span:
+                reranking_span.set_attribute("reranking.device", reranker.device)
+                reranking_span.set_attribute("reranking.model", reranker.model_name)
+                reranking_span.set_attribute("reranking.query", query)
+                reranking_span.set_attribute("reranking.candidate_count", len(texts))
+                reranking_span.set_attribute("reranking.evidence_per_place", int(evidence_count))
+                reranking_span.set_attribute("reranking.input_mode", input_mode.value)
+                reranking_span.set_attribute("reranking.place_count", len(candidates))
+                worker_dispatch_at = time.perf_counter()
+
+                def run_reranker() -> list[float]:
+                    execution_wait_ms = (time.perf_counter() - worker_dispatch_at) * 1000
+                    return reranker.rerank(query, texts, execution_wait_ms)
+
+                scores = await to_thread.run_sync(run_reranker)
+                reranking_span.set_attribute("reranking.score_count", len(scores))
+                reranking_span.set_attribute("reranking.elapsed_ms", (time.perf_counter() - reranking_started_at) * 1000)
+                reranking_span.set_attribute("reranking.batch_size", reranker.batch_size)
+                reranking_span.set_attribute("reranking.batch_count", reranker.batch_count(len(texts)))
+                reranking_span.set_attribute("reranking.execution_mode", reranker.execution_mode)
+                if scores:
+                    reranking_span.set_attribute("reranking.score_min", min(scores))
+                    reranking_span.set_attribute("reranking.score_max", max(scores))
+            return input_strategy.rank(self, candidates, inputs, scores)
+        return [(row, None) for row in candidates]
 
     async def _eligible_place_ids(self, payload: dict[str, Any]) -> list[int]:
         return await PlaceMetadataFilter.build(payload.get("filters", {})).execute(self.database_pool)

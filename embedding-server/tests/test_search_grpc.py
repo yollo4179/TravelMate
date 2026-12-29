@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
 import grpc
 
-from app.grpc_server import start_grpc_server
+from app.grpc_server import request_payload, start_grpc_server
 from app.search_grpc import recommendation_pb2 as pb
 from app.search_grpc import recommendation_pb2_grpc as pb_grpc
 
@@ -43,6 +43,14 @@ def completed(*items: dict[str, Any]) -> dict[str, Any]:
 
 
 class SearchGrpcTests(unittest.IsolatedAsyncioTestCase):
+    def test_optional_spoken_query_survives_wire_encoding_only_when_present(self) -> None:
+        request = pb.RecommendRequest(query="나무 그늘", ranking_mode=pb.RERANKED, limit=5)
+        self.assertNotIn("spoken_query", request_payload(request))
+        request.spoken_query = "나무 그늘에 앉아 쉴 곳"
+        decoded = pb.RecommendRequest.FromString(request.SerializeToString())
+        self.assertEqual(request_payload(decoded)["spoken_query"], request.spoken_query)
+        self.assertEqual(decoded.DESCRIPTOR.fields_by_name["spoken_query"].number, 8)
+
     async def call(self, search: FakeSearch, request: pb.RecommendRequest) -> pb.RecommendResponse:
         server, port = await start_grpc_server(search, "127.0.0.1:0")
         self.addAsyncCleanup(server.stop, None)

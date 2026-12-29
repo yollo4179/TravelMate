@@ -375,7 +375,7 @@ class RecommendationJobServiceTest {
 
             @Override
             public ConversationTool.Result prepare(String userUid, UUID turnKey, ConversationRequest request,
-                                                   ConversationToolRegistry registry) {
+                                                   ConversationToolRegistry registry, String spokenQuery) {
                 searched.set(request.message());
                 return ConversationTool.Result.builder().type(ResultType.PLACES).publicData(cards)
                         .modelData(modelData).sources(sources).build();
@@ -401,7 +401,7 @@ class RecommendationJobServiceTest {
                 .collect(Collectors.toMap(id -> id, id -> new WalkablePlace(id, WalkablePlace.Basis.OFFICIAL, "출입구까지 턱이 없음"))));
         var searches = new RecommendationSearch(parser, mock(LocationSearchService.class), evidence,
                 mock(PlaceConversationEvidence.class), mock(ConversationSearchPipeline.class), new ConversationToolRegistry(List.of()),
-                mock(PlaceCardRepository.class), closures, walkable, mock(RepeatedQuestions.class), mapper);
+                mock(PlaceCardRepository.class), closures, walkable, mock(RepeatedQuestions.class), mapper, RecommendationSearch.QueryMode.ROUTED);
         var calls = new RetriedCalls(java.time.Duration.ofSeconds(5));
         var answers = new RecommendationAnswer(new JudgmentReviews(List.of(new NearestReview()), JudgmentReviewScope.NEAREST), new RecommendationJudge(lili, mapper), new SupportCheck(List.of(check), SupportCheckMethod.RERANKER, mapper), new SkippedModifiers(null, null, null, null, mapper, false), new PartlyConfirmedPlaces(null, null, null, null, null, mapper, false, false, java.time.Duration.ZERO), new RecommendationExplainer(lili, check, mapper),
                         new ConversationAnswerRenderer(mapper), coverage, mapper);

@@ -80,6 +80,7 @@ class GrpcPlaceSearchTransportTest {
 
         RecommendRequest request = received.get();
         assertEquals("서울역 근처 공원", request.getQuery());
+        assertFalse(request.hasSpokenQuery());
         assertEquals("서울", request.getFilters().getRegion());
         assertFalse(request.getFilters().hasCity());
         assertEquals(List.of(378L), request.getFilters().getExcludePlaceIdsList());
@@ -97,6 +98,28 @@ class GrpcPlaceSearchTransportTest {
         assertNull(result.rerankScore());
         assertEquals(0.9, result.place().similarity());
         assertEquals(evidence, result.evidenceChunks().get(0).toJson());
+    }
+
+    @Test
+    void sendsTheOptionalSpokenQuerySeparatelyFromTheRoutedQuery() throws Exception {
+        var transport = transportAnswering(observer -> {
+            observer.onNext(RecommendResponse.getDefaultInstance());
+            observer.onCompleted();
+        });
+        transport.execute(new PlaceSearchQuery(
+                "조용한 숲",
+                null,
+                null,
+                List.of(),
+                null,
+                5,
+                null,
+                RankingMode.RERANKED,
+                List.of(),
+                "새소리가 들리는 조용한 숲"
+        ));
+        assertEquals("조용한 숲", received.get().getQuery());
+        assertEquals("새소리가 들리는 조용한 숲", received.get().getSpokenQuery());
     }
 
     @Test

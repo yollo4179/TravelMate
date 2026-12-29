@@ -1,6 +1,7 @@
 package com.yollo.TravelMate.domain.place.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -26,6 +27,15 @@ class PlaceSemanticSearchClientTest {
     void setUp() {
         when(transport.supports(PlaceSearchTransport.Kind.GRPC)).thenReturn(true);
         client = new PlaceSemanticSearchClient(List.of(transport), districts, PlaceSearchTransport.Kind.GRPC);
+    }
+
+    @Test
+    void kafkaReceivesOnlyTheRoutedQuery() {
+        when(transport.supports(PlaceSearchTransport.Kind.KAFKA)).thenReturn(true);
+        client = new PlaceSemanticSearchClient(List.of(transport), districts, PlaceSearchTransport.Kind.KAFKA);
+        client.search("숲", null, null, null, 5, null, RankingMode.RERANKED, List.of(), "새소리가 들리는 숲");
+        assertEquals("숲", sentQuery().query());
+        assertNull(sentQuery().spokenQuery());
     }
 
     @Test
