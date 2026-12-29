@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ssafy.travelmate.data.remote.dto.responses.login.LoginResponse
 import com.ssafy.travelmate.repositories.AuthRepository
-import com.ssafy.travelmate.util.managers.preferences.AuthPreferenceManager
 import com.ssafy.travelmate.util.states.LoginState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,106 +11,70 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-import com.ssafy.travelmate.data.db.Member
-import com.ssafy.travelmate.data.repository.MemberRepository
-
-
 @HiltViewModel
 class LoginViewModel @Inject constructor(
-    private val repository: AuthRepository,
-    private val memberRepository: MemberRepository
+    private val repository: AuthRepository
 ) : ViewModel() {
-
     private val _loginState = MutableStateFlow<LoginState>(LoginState.Idle)
     val loginState = _loginState.asStateFlow()
+    private val _userId = MutableStateFlow("")
+    val userId = _userId.asStateFlow()
+    private val _password = MutableStateFlow("")
+    val password = _password.asStateFlow()
 
-    fun resetState(){
+    private val _nickname = MutableStateFlow("")
+    val nickname = _nickname.asStateFlow()
+
+    fun updateNickname(value: String) {
+        _nickname.value = value
+    }
+
+    fun updateUserId(value: String) {
+        _userId.value = value
+    }
+
+    fun updatePassword(value: String) {
+        _password.value = value
+    }
+
+    fun resetState() {
         _loginState.value = LoginState.Idle
     }
 
-    private suspend fun fetchAndSaveUserProfile() {
-        repository.getUserProfile().onSuccess { userInfo ->
-            AuthPreferenceManager.saveUid(userInfo.uid)
-            val member = Member(
-                uid = userInfo.uid,
-                name = userInfo.nickname,
-                email = userInfo.email ?: "",
-                profileImageUrl = userInfo.profileImgUrl ?: ""
-            )
-            if (memberRepository.exists(userInfo.uid)) {
-                memberRepository.updateMember(member)
-            } else {
-                memberRepository.insertMember(member)
-            }
-        }.onFailure {
-            // 프로필 조회 실패 시 예외 처리 (필요에 따라)
+    fun loginLocal() {
+        if (_userId.value.isEmpty() || _password.value.isEmpty()) {
+            _loginState.value = LoginState.Failed("아이디와 비밀번호를 모두 입력해주세요.")
+            return
         }
+        submit { repository.loginLocal(_userId.value, _password.value) }
     }
 
     fun login(idToken: String, provider: String) {
-        viewModelScope.launch {
-            _loginState.value = LoginState.LoggingIn
-            repository.login(idToken, provider)
-                .onSuccess {
-                    if (!it.isNewUser) {
-                        AuthPreferenceManager.saveTokens(it.accessToken, it.refreshToken)
-                        fetchAndSaveUserProfile()
-                    }
-                    _loginState.value = LoginState.LoggedIn(it)
-                }
-                .onFailure {
-                    _loginState.value = LoginState.Failed(it.message ?: "Unknown Error")
-                }
+        submit {
+            repository.login(idToken, provider).onSuccess {
+                if (!it.isNewUser) repository.getUserProfile()
+            }
         }
     }
 
     fun signupOauth(nickname: String, tempToken: String) {
-        viewModelScope.launch {
-            _loginState.value = LoginState.LoggingIn
-            repository.signupOauth(tempToken, nickname)
-                .onSuccess {
-                    AuthPreferenceManager.saveTokens(it.accessToken, it.refreshToken)
-                    fetchAndSaveUserProfile()
-                    _loginState.value = LoginState.LoggedIn(it)
-                }
-                .onFailure {
-                    _loginState.value = LoginState.Failed(it.message ?: "Signup Failed")
-                }
+        submit {
+            repository.signupOauth(tempToken, nickname).onSuccess { repository.getUserProfile() }
         }
     }
 
     fun checkAutoLogin() {
-        val refreshToken = AuthPreferenceManager.getRefreshToken()
-        if (refreshToken != null) {
-            viewModelScope.launch {
-                _loginState.value = LoginState.LoggingIn
-                repository.getUserProfile()
-                    .onSuccess { userInfo ->
-                        AuthPreferenceManager.saveUid(userInfo.uid)
-                        val member = Member(
-                            uid = userInfo.uid,
-                            name = userInfo.nickname,
-                            email = userInfo.email ?: "",
-                            profileImageUrl = userInfo.profileImgUrl ?: ""
-                        )
-                        if (memberRepository.exists(userInfo.uid)) {
-                            memberRepository.updateMember(member)
-                        } else {
-                            memberRepository.insertMember(member)
-                        }
+        submit { repository.autoLogin() }
+    }
 
-                        val loginResponse = LoginResponse(
-                            isNewUser = false,
-                            accessToken = AuthPreferenceManager.getAccessToken() ?: "",
-                            refreshToken = refreshToken,
-                            tempToken = ""
-                        )
-                        _loginState.value = LoginState.LoggedIn(loginResponse)
-                    }
-                    .onFailure {
-                        _loginState.value = LoginState.Failed(it.message ?: "Auto Login Failed")
-                    }
-            }
+    private fun submit(request: suspend () -> Result<LoginResponse>?) {
+        if (_loginState.value == LoginState.LoggingIn) return
+        _loginState.value = LoginState.LoggingIn
+        viewModelScope.launch {
+            _loginState.value = request()?.fold(
+                onSuccess = { LoginState.LoggedIn(it) },
+                onFailure = { LoginState.Failed(it.message ?: "로그인에 실패했습니다.") }
+            ) ?: LoginState.Idle
         }
     }
 }

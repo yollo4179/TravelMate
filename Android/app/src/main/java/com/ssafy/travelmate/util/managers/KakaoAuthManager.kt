@@ -37,11 +37,10 @@ class KakaoAuthManager {
         continuation: kotlin.coroutines.Continuation<String?>
     ) {
         if (error != null) {
-            Log.e(TAG, "카카오 로그인 실패", error)
+            Log.e(TAG, "카카오 로그인 실패")
             continuation.resume(null)
         } else if (token != null) {
             val idToken = token.idToken
-            Log.d(TAG, "카카오 로그인 성공 (idToken): $idToken")
             continuation.resume(idToken)
         }
     }

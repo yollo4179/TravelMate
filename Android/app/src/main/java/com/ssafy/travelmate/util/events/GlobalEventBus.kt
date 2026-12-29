@@ -1,13 +1,14 @@
 package com.ssafy.travelmate.util.events
 
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import com.ssafy.travelmate.base.SessionExpiry
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 
 object GlobalEventBus {
-    private val _sessionExpiredEvent = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val sessionExpiredEvent = _sessionExpiredEvent.asSharedFlow()
+    private val expiryEvents = Channel<SessionExpiry>(Channel.BUFFERED)
+    val sessionExpiredEvent = expiryEvents.receiveAsFlow()
 
-    fun emitSessionExpired(errorCode: String) {
-        _sessionExpiredEvent.tryEmit(errorCode)
+    fun emitSessionExpired(reason: SessionExpiry) {
+        expiryEvents.trySend(reason)
     }
 }

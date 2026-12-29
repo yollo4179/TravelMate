@@ -4,13 +4,29 @@ import com.ssafy.travelmate.data.remote.dto.requests.login.LoginRequest
 import com.ssafy.travelmate.data.remote.dto.requests.login.OAuthSignupRequest
 import com.ssafy.travelmate.data.remote.dto.responses.login.LoginResponse
 import com.ssafy.travelmate.data.remote.dto.responses.login.RefreshResponse
-
+import com.ssafy.travelmate.data.remote.dto.requests.login.LocalLoginRequest
+import com.ssafy.travelmate.data.remote.dto.requests.login.SignupRequest
+import com.ssafy.travelmate.data.remote.dto.requests.login.CheckUserIdRequest
+import com.ssafy.travelmate.data.remote.dto.requests.login.CheckNicknameRequest
+import com.ssafy.travelmate.data.remote.dto.responses.login.LocalLoginResponse
+import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.Header
 import retrofit2.http.POST
 
 interface AuthApi {
+    @POST("api/auth/login")
+    suspend fun loginLocal(@Body request: LocalLoginRequest): Response<LocalLoginResponse>
+
+    @POST("api/users/checkUserId")
+    suspend fun checkUserId(@Body request: CheckUserIdRequest): Response<ResponseBody>
+
+    @POST("api/users/checkNickname")
+    suspend fun checkNickname(@Body request: CheckNicknameRequest): Response<ResponseBody>
+
+    @POST("api/users/signup")
+    suspend fun signup(@Body request: SignupRequest): Response<ResponseBody>
 
     @POST("api/auth/login/oauth")
     suspend fun Login(
@@ -29,7 +45,7 @@ interface AuthApi {
     @POST("api/auth/logout")
     suspend fun logout(
         @Header("Authorization") bearerToken: String
-    ): Response<String>
+    ): Response<ResponseBody>
 
     // RTR 토큰 갱신: 쿠키 형식 refreshToken으로 헤더에 .
     @POST("api/auth/refresh")

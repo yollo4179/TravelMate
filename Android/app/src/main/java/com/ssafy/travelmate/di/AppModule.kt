@@ -1,6 +1,18 @@
 package com.ssafy.travelmate.di
 
 import com.ssafy.travelmate.base.MainApplication
+import android.content.Context
+import com.ssafy.travelmate.conversation.AndroidSpeechToText
+import com.ssafy.travelmate.conversation.AndroidTextToSpeechPlayer
+import com.ssafy.travelmate.conversation.ConversationRepository
+import com.ssafy.travelmate.conversation.CurrentPosition
+import com.ssafy.travelmate.conversation.LiLiCatalog
+import com.ssafy.travelmate.conversation.PositionSource
+import com.ssafy.travelmate.conversation.SpeechToText
+import com.ssafy.travelmate.conversation.TextToSpeechPlayer
+import dagger.hilt.android.qualifiers.ApplicationContext
+import com.ssafy.travelmate.data.RetrofitUtil
+import com.ssafy.travelmate.util.managers.preferences.AuthPreferenceManager
 import com.ssafy.travelmate.data.db.AppDatabase
 import com.ssafy.travelmate.data.repository.MemberRepository
 import com.ssafy.travelmate.repositories.AuthRepository
@@ -17,6 +29,25 @@ import java.util.concurrent.TimeUnit
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
+
+    @Provides
+    @Singleton
+    fun provideConversationRepository(@ApplicationContext context: Context): ConversationRepository {
+        val catalog = context.assets.open("lili/catalog.json").bufferedReader().use {
+            LiLiCatalog.parse(it.readText())
+        }
+        return ConversationRepository(MainApplication.retrofit, catalog)
+    }
+
+    @Provides
+    fun providePositionSource(@ApplicationContext context: Context): PositionSource = CurrentPosition(context)
+
+    @Provides
+    fun provideSpeechToText(@ApplicationContext context: Context): SpeechToText = AndroidSpeechToText(context)
+
+    @Provides
+    fun provideTextToSpeechPlayer(@ApplicationContext context: Context): TextToSpeechPlayer =
+        AndroidTextToSpeechPlayer(context)
 
     @Provides
     @Singleton
@@ -37,8 +68,13 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideAuthRepository(): AuthRepository {
-        return AuthRepository()
+    fun provideAuthRepository(members: MemberRepository): AuthRepository {
+        return AuthRepository(
+            api = RetrofitUtil.authService,
+            userApi = RetrofitUtil.userApi,
+            store = AuthPreferenceManager,
+            saveMember = members::insertMember
+        )
     }
 
     @Provides

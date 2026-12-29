@@ -1,48 +1,51 @@
 package com.ssafy.travelmate
 
-import android.content.Context
+import android.Manifest
 import android.content.Intent
 import android.os.Bundle
-import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.ui.res.vectorResource
+import com.ssafy.travelmate.common.components.base.*
+import com.ssafy.travelmate.conversation.MapScreen
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.navigation.NavController
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.rememberNavController
-import com.google.android.material.bottomnavigation.BottomNavigationMenuView
-import com.kakao.sdk.common.util.Utility
-import com.ssafy.travelmate.ui.theme.TravelMateTheme
-import com.ssafy.travelmate.util.ui.UtilTheme
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import com.ssafy.travelmate.screens.homes.HomeScreen
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.ssafy.travelmate.conversation.ConversationScreen
+import com.ssafy.travelmate.conversation.ConversationViewModel
+import com.ssafy.travelmate.screens.me.MeScreen
+import com.ssafy.travelmate.screens.me.TravelPlanningScreen
+import com.ssafy.travelmate.ui.theme.TravelMateTheme
+import com.ssafy.travelmate.util.events.GlobalEventBus
+import com.ssafy.travelmate.viewmodels.search.SearchViewModel
+import com.ssafy.travelmate.viewmodels.search.TravelPlanningViewModel
 import com.ssafy.travelmate.viewmodels.users.MeViewModel
-import androidx.hilt.navigation.compose.hiltViewModel
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class HomeActivity : ComponentActivity() {
@@ -50,111 +53,101 @@ class HomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                GlobalEventBus.sessionExpiredEvent.collect {
+                    Toast.makeText(
+                        this@HomeActivity,
+                        "로그인이 만료되었습니다. 다시 로그인해주세요.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    openLogin()
+                }
+            }
+        }
 
         setContent {
             TravelMateTheme(dynamicColor = false) {
-                TravelMateAppHome()
+                TravelMateAppHome(onLogout = ::openLogin)
             }
         }
+    }
+
+    internal fun openLogin() {
+        val intent = Intent(this, MainActivity::class.java)
+            .putExtra(OPEN_LOGIN, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        startActivity(intent)
+    }
+}
+
+private enum class HomeTab(val label: String) {
+    CHAT("대화"),
+    MAP("지도"),
+    PLAN("일정"),
+    PROFILE("me");
+
+    val tag get() = "tab_$name"
+
+    @Composable
+    fun item(): BottomItem {
+        val icon = when (this) {
+            CHAT -> ImageVector.vectorResource(R.drawable.ic_chat)
+            MAP -> ImageVector.vectorResource(R.drawable.ic_map)
+            PLAN -> Icons.Default.DateRange
+            PROFILE -> Icons.Default.Person
+        }
+        return BottomItem(label, icon, tag)
     }
 }
 
 @Composable
-fun TravelMateAppHome(
-    navController : NavHostController = rememberNavController(),
-    backgroundBrush : Brush = UtilTheme().generateGradientBackground(),
-    context : ComponentActivity = HomeActivity()
-    ){
-
-
+fun TravelMateAppHome(onLogout: () -> Unit) {
+    val navController = rememberNavController()
+    val entry by navController.currentBackStackEntryAsState()
+    fun select(tab: HomeTab) {
+        navController.navigate(tab.name) {
+            popUpTo(navController.graph.startDestinationId) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+    val conversation = hiltViewModel<ConversationViewModel>()
+    val search = hiltViewModel<SearchViewModel>()
+    val planning = hiltViewModel<TravelPlanningViewModel>()
+    val profile = hiltViewModel<MeViewModel>()
+    val state by conversation.state.collectAsStateWithLifecycle()
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        conversation.onPermissionResult(it.values.any { granted -> granted })
+    }
+    LaunchedEffect(state.permissionRequested) {
+        if (state.permissionRequested) {
+            conversation.permissionLaunched()
+            permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        bottomBar = { BottomNavigationMenuView(
-            navController, context) }
-
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(backgroundBrush)
-                .padding(innerPadding)
-        ){
-            NavigatedHomeScreens(
-                navController = navController,
-            )
-
-        }
-
-    }
-}
-@Composable
-fun BottomNavigationMenuView(
-    navController : NavHostController,
-    context : Context
-) {
-    val items = listOf("홈", "알림", "나")
-    var selectedItem by remember { mutableStateOf(0) }
-
-    NavigationBar {
-        items.forEachIndexed { index, item ->
-            NavigationBarItem(
-                icon = {
-                    when (item) {
-                        "홈" -> Icon(Icons.Filled.Home, contentDescription = item)
-                        "나" -> Icon(Icons.Filled.Search, contentDescription = item)
-                        "알림" -> Icon(Icons.Filled.Settings, contentDescription = item) // 예시
-                    }
-                },
-                label = { Text(item) },
-                selected = selectedItem == index,
-                onClick = {
-                    selectedItem = index
-                    // TODO: navController를 이용해 해당 아이템의 목적지로 이동
-                     navController.navigate(item.lowercase()) {
-                        popUpTo(navController.graph.startDestinationId)
-                        launchSingleTop = true
-                     }
-                })
-        }
-    }
-}
-
-@Composable
-fun NavigatedHomeScreens(
-    navController: NavHostController
-){
-    val meViewModel: MeViewModel = hiltViewModel()
-    val searchViewModel: com.ssafy.travelmate.viewmodels.search.SearchViewModel = hiltViewModel()
-    val planningViewModel: com.ssafy.travelmate.viewmodels.search.TravelPlanningViewModel = hiltViewModel()
-
-    NavHost(
-        navController = navController,
-        startDestination = "홈" // from bottom nav
-    ) {
-        composable("홈") {
-            val context = LocalContext.current
-            HomeScreen(
-                meViewModel = meViewModel,
-                onLogout = {
-                    val intent = Intent(context, MainActivity::class.java)
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                    context.startActivity(intent)
-                }
-            )
-        }
-        composable("알림") {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Text("알림 화면", modifier = Modifier.padding(16.dp))
+        bottomBar = {
+            val selected = HomeTab.entries.firstOrNull { it.name == entry?.destination?.route }
+            BaseBottomBar(HomeTab.entries.map { it.item() }, selected?.tag) { item ->
+                select(HomeTab.entries.first { it.tag == item.tag })
             }
         }
-        composable("나") {
-            com.ssafy.travelmate.screens.me.MeScreen(
-                viewModel = meViewModel,
-                searchViewModel = searchViewModel,
-                planningViewModel = planningViewModel
-            )
+    ) { padding ->
+        val page = Modifier.padding(padding).consumeWindowInsets(padding)
+        // 대화 화면은 배경 그림이 시계 뒤까지 이어지게 아래쪽만 비운다.
+        val bottom = PaddingValues(bottom = padding.calculateBottomPadding())
+        NavHost(navController = navController, startDestination = HomeTab.CHAT.name) {
+            composable(HomeTab.CHAT.name) {
+                Box(Modifier.padding(bottom).consumeWindowInsets(bottom)) {
+                    ConversationScreen(conversation) { select(HomeTab.MAP) }
+                }
+            }
+            composable(HomeTab.MAP.name) { Box(page) { MapScreen(conversation) } }
+            composable(HomeTab.PLAN.name) { Box(page) { TravelPlanningScreen(planning, search) } }
+            composable(HomeTab.PROFILE.name) { Box(page) { MeScreen(profile, onLogout) } }
         }
     }
 }

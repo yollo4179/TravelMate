@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ssafy.travelmate.common.components.*
+import com.ssafy.travelmate.common.components.base.BaseTag
 import com.ssafy.travelmate.data.remote.dto.requests.plan.*
 import com.ssafy.travelmate.util.states.*
 import com.ssafy.travelmate.viewmodels.search.SearchViewModel
@@ -74,7 +75,21 @@ fun TravelPlanningScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 when (state.step) {
-                    PlanningStep.LOCATION -> LocationContent(state, map, search, planningViewModel, searchViewModel)
+                    PlanningStep.LOCATION -> LocationContent(
+                        state,
+                        map,
+                        search,
+                        planningViewModel::showError,
+                        planningViewModel::selectLocation,
+                        planningViewModel::chooseLocation,
+                        planningViewModel::changeRadius,
+                        planningViewModel::targetLocation,
+                        planningViewModel::clearDestination,
+                        searchViewModel::updateQuery,
+                        { searchViewModel.searchLocations() },
+                        searchViewModel::selectPlace,
+                        searchViewModel::updateMapStatus
+                    )
                     PlanningStep.CONDITIONS -> ConditionsContent(state.conditions, planningViewModel::updateConditions)
                     PlanningStep.PLACES -> {
                         Text("장소를 하나씩 담기", style = MaterialTheme.typography.headlineSmall)
@@ -187,8 +202,16 @@ private fun LocationContent(
     state: TravelPlanningState,
     mapState: MapState,
     searchState: SearchState,
-    planningViewModel: TravelPlanningViewModel,
-    searchViewModel: SearchViewModel
+    onError: (String) -> Unit,
+    onLocation: (Coordinate, String, LocationSource) -> Unit,
+    onChoose: (LocationChoice) -> Unit,
+    onRadius: (Int) -> Unit,
+    onTarget: (LocationTarget) -> Unit,
+    onClear: () -> Unit,
+    onQuery: (String) -> Unit,
+    onSearch: (String) -> Unit,
+    onSelect: (Long) -> Unit,
+    onStatus: (MapStatus) -> Unit
 ) {
     val context = LocalContext.current
     var locating by remember { mutableStateOf(false) }
@@ -202,7 +225,7 @@ private fun LocationContent(
             kotlinx.coroutines.delay(15_000)
             activeListener?.let(locationManager::removeUpdates)
             locating = false
-            planningViewModel.showError("현재 위치를 확인하지 못했습니다. 다시 시도하거나 지도에서 선택해 주세요.")
+            onError("현재 위치를 확인하지 못했습니다. 다시 시도하거나 지도에서 선택해 주세요.")
         }
     }
     val requestLocation = {
@@ -210,18 +233,18 @@ private fun LocationContent(
         val provider = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
             .firstOrNull { manager.isProviderEnabled(it) }
         if (provider == null) {
-            planningViewModel.showError("휴대폰 위치 서비스를 켜거나 원하는 위치를 지도에서 선택해 주세요.")
+            onError("휴대폰 위치 서비스를 켜거나 원하는 위치를 지도에서 선택해 주세요.")
         } else {
             activeListener?.let(manager::removeUpdates)
             locating = true
             val listener = object : android.location.LocationListener {
                 override fun onLocationChanged(location: android.location.Location) {
                     locating = false
-                    planningViewModel.selectLocation(Coordinate(location.latitude, location.longitude), "현재 위치", LocationSource.GPS)
+                    onLocation(Coordinate(location.latitude, location.longitude), "현재 위치", LocationSource.GPS)
                 }
                 override fun onProviderDisabled(provider: String) {
                     locating = false
-                    planningViewModel.showError("현재 위치를 확인할 수 없습니다.")
+                    onError("현재 위치를 확인할 수 없습니다.")
                 }
                 override fun onProviderEnabled(provider: String) = Unit
                 @Deprecated("Deprecated in Android")
@@ -234,29 +257,29 @@ private fun LocationContent(
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.any { it }) requestLocation()
-        else planningViewModel.showError("위치 권한이 없어 현재 위치를 가져올 수 없습니다. 지도에서 원하는 위치를 선택해 주세요.")
+        else onError("위치 권한이 없어 현재 위치를 가져올 수 없습니다. 지도에서 원하는 위치를 선택해 주세요.")
     }
     Text("어디를 여행할까요?", style = MaterialTheme.typography.headlineSmall)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        FilterChip(
+        BaseTag(
             selected = state.locationChoice == LocationChoice.CURRENT,
             onClick = {
-                planningViewModel.chooseLocation(LocationChoice.CURRENT)
+                onChoose(LocationChoice.CURRENT)
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) requestLocation()
                 else permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             },
-            label = { Text(if (locating) "위치 확인 중…" else "현재 위치") }
+            text = if (locating) "위치 확인 중…" else "현재 위치"
         )
-        FilterChip(
+        BaseTag(
             selected = state.locationChoice == LocationChoice.SELECTED,
-            onClick = { planningViewModel.chooseLocation(LocationChoice.SELECTED) },
-            label = { Text("원하는 위치") }
+            onClick = { onChoose(LocationChoice.SELECTED) },
+            text = "원하는 위치"
         )
     }
     SearchBar(
         query = searchState.context.query,
-        onQueryChange = searchViewModel::updateQuery,
-        onSearch = { searchViewModel.searchLocations() },
+        onQueryChange = onQuery,
+        onSearch = onSearch,
         modifier = Modifier.testTag("placeSearchInput")
     )
     if (searchState.status == SearchStatus.LOADING) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -266,8 +289,8 @@ private fun LocationContent(
             val latitude = place.latitude
             val longitude = place.longitude
             if (latitude != null && longitude != null) {
-                planningViewModel.selectLocation(Coordinate(latitude, longitude), place.name)
-                searchViewModel.selectPlace(place.placeId)
+                onLocation(Coordinate(latitude, longitude), place.name, LocationSource.SELECTED_POINT)
+                onSelect(place.placeId)
             }
         }) { Icon(Icons.Default.Place, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(place.name) }
     }
@@ -280,15 +303,15 @@ private fun LocationContent(
             focusCoordinate = state.areaCenter,
             radiusMeters = state.radiusMeters,
             onPinAdded = { latitude, longitude ->
-                planningViewModel.selectLocation(Coordinate(latitude, longitude), "지도에서 선택한 위치")
+                onLocation(Coordinate(latitude, longitude), "지도에서 선택한 위치", LocationSource.SELECTED_POINT)
             },
             onPlaceSelected = { placeId ->
-                searchViewModel.selectPlace(placeId)
+                onSelect(placeId)
                 searchState.places.firstOrNull { it.placeId == placeId }?.let { place ->
-                    if (place.latitude != null && place.longitude != null) planningViewModel.selectLocation(Coordinate(place.latitude, place.longitude), place.name)
+                    if (place.latitude != null && place.longitude != null) onLocation(Coordinate(place.latitude, place.longitude), place.name, LocationSource.SELECTED_POINT)
                 }
             },
-            onStatusChanged = searchViewModel::updateMapStatus
+            onStatusChanged = onStatus
         )
     }
     if (mapState.status == MapStatus.ERROR) PlanningError("지도를 불러오지 못했습니다. 네트워크 연결을 확인해 주세요.")
@@ -301,7 +324,7 @@ private fun LocationContent(
         Text("주변 ${String.format(Locale.KOREA, "%.1f", state.radiusMeters / 1000f)} km", style = MaterialTheme.typography.titleSmall)
         Slider(
             value = state.radiusMeters.toFloat(),
-            onValueChange = { planningViewModel.changeRadius((it / 500).toInt() * 500) },
+            onValueChange = { onRadius((it / 500).toInt() * 500) },
             valueRange = 500f..10000f,
             steps = 18
         )
@@ -316,14 +339,14 @@ private fun LocationContent(
             LocationTarget.ORIGIN -> "출발 지점  ·  ${state.origin?.label ?: "선택 필요"}"
             LocationTarget.DESTINATION -> "마지막 도착지  ·  ${state.destination?.label ?: "선택 사항"}"
         }
-        OutlinedButton(
-            onClick = { planningViewModel.targetLocation(target) },
+        BaseTag(
+            text = label,
+            selected = state.locationTarget == target,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.outlinedButtonColors(containerColor = if (state.locationTarget == target) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
-        ) { Text(label, style = MaterialTheme.typography.bodySmall) }
+            onClick = { onTarget(target) }
+        )
     }
-    if (state.destination != null) TextButton(onClick = planningViewModel::clearDestination) { Text("도착지 선택 해제") }
+    if (state.destination != null) TextButton(onClick = onClear) { Text("도착지 선택 해제") }
 }
 
 @Composable
@@ -356,24 +379,24 @@ private fun ConditionsContent(
     PlanningSection("이동 수단") {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TransportMode.entries.forEach { mode ->
-                FilterChip(selected = conditions.transportMode == mode, onClick = { onChange(conditions.copy(transportMode = mode)) }, label = { Text(if (mode == TransportMode.WALK) "도보" else "자동차") })
+                BaseTag(selected = conditions.transportMode == mode, onClick = { onChange(conditions.copy(transportMode = mode)) }, text = if (mode == TransportMode.WALK) "도보" else "자동차")
             }
         }
     }
     PlanningSection("일정 최적화 기준") {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PlanObjective.entries.forEach { objective ->
-                FilterChip(selected = conditions.objective == objective, onClick = { onChange(conditions.copy(objective = objective)) }, label = { Text(if (objective == PlanObjective.DISTANCE) "짧은 거리" else "짧은 이동시간") })
+                BaseTag(selected = conditions.objective == objective, onClick = { onChange(conditions.copy(objective = objective)) }, text = if (objective == PlanObjective.DISTANCE) "짧은 거리" else "짧은 이동시간")
             }
         }
     }
     PlanningSection("관심 테마 · 복수 선택 가능") {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TravelTheme.entries.forEach { theme ->
-                FilterChip(
+                BaseTag(
                     selected = theme in conditions.themes,
                     onClick = { onChange(conditions.copy(themes = if (theme in conditions.themes) conditions.themes - theme else conditions.themes + theme)) },
-                    label = { Text(theme.label) }
+                    text = theme.label
                 )
             }
         }

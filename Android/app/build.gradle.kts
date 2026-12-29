@@ -1,4 +1,8 @@
 import java.util.Properties
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
+import groovy.json.JsonSlurper
 
 plugins {
     alias(libs.plugins.android.application)
@@ -75,6 +79,59 @@ android {
         compose = true
         buildConfig = true
     }
+}
+
+@CacheableTask
+abstract class GenerateLiLiAssets : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val originals: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val source = originals.get().asFile
+        val destination = output.get().asFile.resolve("lili")
+        destination.mkdirs()
+        val catalog = source.resolve("catalog.json")
+        val entries = (JsonSlurper().parse(catalog) as Map<*, *>)["assets"] as List<*>
+        val files = entries.map { (it as Map<*, *>)["file"] as String }
+        require(files.distinct().size == files.size)
+        destination.listFiles()?.filter { it.name !in files && it.name != catalog.name }?.forEach { it.delete() }
+        catalog.copyTo(destination.resolve(catalog.name), overwrite = true)
+        val images = files.map { name -> name to ImageIO.read(source.resolve(name)) }
+        var height = 1200
+        do {
+            images.forEach { (name, original) ->
+                val width = original.width * height / original.height
+                val scaled = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+                val graphics = scaled.createGraphics()
+                try {
+                    graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+                    graphics.drawImage(original, 0, 0, width, height, null)
+                } finally {
+                    graphics.dispose()
+                }
+                ImageIO.write(scaled, "png", destination.resolve(name))
+            }
+            height = height * 9 / 10
+        } while (destination.listFiles().orEmpty().sumOf { it.length() } > 20_000_000 && height >= 128)
+    }
+}
+
+val liLiOriginals = rootProject.layout.projectDirectory.dir("../Resouces/Images/LiLi")
+val generateLiLiAssets = tasks.register<GenerateLiLiAssets>("generateLiLiAssets") {
+    originals.set(liLiOriginals)
+    output.set(layout.buildDirectory.dir("generated/liliAssets"))
+}
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(generateLiLiAssets, GenerateLiLiAssets::output)
+}
+tasks.withType<Test>().configureEach {
+    systemProperty("lili.originals", liLiOriginals.asFile.absolutePath)
+    inputs.dir(liLiOriginals)
 }
 
 dependencies {
