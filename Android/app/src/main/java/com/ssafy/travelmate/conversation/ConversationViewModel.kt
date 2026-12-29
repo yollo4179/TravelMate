@@ -76,11 +76,17 @@ private data class Question(
 @HiltViewModel
 class ConversationViewModel @Inject constructor(
     private val repository: ConversationRepository,
-    private val positionSource: PositionSource
+    private val positionSource: PositionSource,
+    recognizer: SpeechToText,
+    player: TextToSpeechPlayer
 ) : ViewModel() {
     val catalog get() = repository.catalog
     private val _state = MutableStateFlow(ConversationState())
     val state = _state.asStateFlow()
+    private val voice = ConversationVoice(recognizer, player) { text ->
+        _state.update { it.copy(draft = appendSpeech(it.draft, text)) }
+    }
+    val voiceState = voice.state
     private val conversationId = UUID.randomUUID().toString()
     private var lastQuestion: Question? = null
     private var lastJobId: String? = null
@@ -116,7 +122,27 @@ class ConversationViewModel @Inject constructor(
     }
 
     fun setDraft(text: String) {
-        if (!_state.value.busy && text.length <= 4000) _state.update { it.copy(draft = text) }
+        if (!_state.value.busy && text.length <= MAX_DRAFT_LENGTH) _state.update { it.copy(draft = text) }
+    }
+
+    fun onVoiceScreenVisible() = voice.onVisible()
+
+    fun onVoiceScreenHidden() = voice.onHidden()
+
+    fun microphonePressed(granted: Boolean): Boolean {
+        if (_state.value.busy) return false
+        return voice.microphonePressed(granted)
+    }
+
+    fun microphonePermissionResult(granted: Boolean, canAskAgain: Boolean) {
+        voice.permissionResult(granted, canAskAgain)
+    }
+
+    fun toggleReading() = voice.toggleReading()
+
+    override fun onCleared() {
+        voice.onHidden()
+        super.onCleared()
     }
 
     fun setIntent(intent: Intent) {
@@ -271,10 +297,12 @@ class ConversationViewModel @Inject constructor(
     }
 
     fun cancel() {
+        voice.stopForTurn()
         activeTurn?.cancel()
     }
 
     private fun ask(question: Question, said: Bubble, restoreDraft: Boolean = false) {
+        voice.stopForTurn()
         val before = _state.value
         val previousJob = lastJobId
         val previousAnchor = kakaoPlaceId
@@ -448,6 +476,7 @@ class ConversationViewModel @Inject constructor(
                 citations = if (index == reply.cuts.lastIndex && reply.notes.isEmpty()) reply.citations else emptyList()
             )
         }
+        val previousText = _state.value.messages.lastOrNull()?.text
         _state.update {
             val messages = if (replaceLast) it.messages.dropLast(1) + bubbles.last() else it.messages + bubbles
             val displayed = if (reply.type == ReplyType.PLACES) {
@@ -461,6 +490,11 @@ class ConversationViewModel @Inject constructor(
                 searchedLocation = if (jobId != null) rememberScope(reply.location, it.searchedLocation)
                     else it.searchedLocation
             )
+        }
+        if (!replaceLast) {
+            voice.readVerified(bubbles.map { it.text })
+        } else if (bubbles.last().text != previousText) {
+            voice.readVerified(listOf(bubbles.last().text))
         }
     }
 }

@@ -1,5 +1,10 @@
 package com.ssafy.travelmate.conversation
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -19,13 +24,23 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 
 @Composable
 fun ConversationScreen(viewModel: ConversationViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LifecycleStartEffect(viewModel) {
+        viewModel.onVoiceScreenVisible()
+        onStopOrDispose { viewModel.onVoiceScreenHidden() }
+    }
     val list = rememberLazyListState()
     val avatar = viewModel.catalog.avatar(
         if (state.busy) "THINKING" else state.reply?.emotion ?: "HAPPY"
@@ -260,9 +275,83 @@ private fun Composer(state: ConversationState, viewModel: ConversationViewModel)
                     onClick = viewModel::send,
                     enabled = !state.busy && state.draft.isNotBlank(),
                     modifier = Modifier.testTag("conversation_send")
-                ) { Icon(Icons.Default.Send, contentDescription = "메시지 전송") }
+                ) {
+                    val description = when {
+                        state.busy -> "메시지 전송, 답변 대기 중"
+                        state.draft.isBlank() -> "메시지 전송, 입력 필요"
+                        else -> "메시지 전송, 전송 가능"
+                    }
+                    Icon(Icons.Default.Send, contentDescription = description)
+                }
             }
-            Text("버튼은 고르지 않아도 돼요.", style = MaterialTheme.typography.labelSmall)
+            VoiceControls(state.busy, viewModel)
         }
+    }
+}
+
+@Composable
+private fun VoiceControls(busy: Boolean, viewModel: ConversationViewModel) {
+    val voice by viewModel.voiceState.collectAsStateWithLifecycle()
+    val activity = LocalActivity.current
+    val permission = Manifest.permission.RECORD_AUDIO
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        viewModel.microphonePermissionResult(
+            granted = granted,
+            canAskAgain = activity?.shouldShowRequestPermissionRationale(permission) == true
+        )
+    }
+    val listening = voice.microphone == MicrophoneState.LISTENING
+    val requesting = voice.microphone == MicrophoneState.REQUESTING_PERMISSION
+    val microphoneDescription = when {
+        busy -> "마이크, 답변 대기 중 사용 불가"
+        requesting -> "마이크, 권한 확인 중"
+        listening -> "마이크, 듣는 중, 음성 입력 멈추기"
+        else -> "마이크, 대기 중, 음성 입력 시작"
+    }
+    val readingDescription = when (voice.reading) {
+        ReadingState.OFF -> "LiLi 읽기 꺼짐, 켜기"
+        ReadingState.PREPARING -> "LiLi 읽기 켜짐, 음성 준비 중, 끄기"
+        ReadingState.PLAYING -> "LiLi 읽기 켜짐, 읽는 중, 끄기"
+        ReadingState.READY, ReadingState.PAUSED -> "LiLi 읽기 켜짐, 끄기"
+    }
+    if (voice.message.isNotEmpty()) {
+        Text(
+            voice.message,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("voice_error").semantics { liveRegion = LiveRegionMode.Polite }
+        )
+    }
+    if (listening) {
+        Text(
+            "듣는 중… ${voice.partial}",
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            modifier = Modifier.testTag("voice_partial")
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(
+            enabled = !busy && !requesting,
+            onClick = {
+                val granted = activity != null &&
+                    ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED
+                if (viewModel.microphonePressed(granted)) launcher.launch(permission)
+            },
+            modifier = Modifier.testTag("voice_microphone").semantics { contentDescription = microphoneDescription }
+        ) { Text(if (listening) "멈추기" else "말하기") }
+        Text(
+            "버튼은 고르지 않아도 돼요.",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelSmall
+        )
+        TextButton(
+            onClick = viewModel::toggleReading,
+            modifier = Modifier.testTag("voice_reading").semantics { contentDescription = readingDescription }
+        ) { Text(if (voice.readingEnabled) "읽기 끄기" else "읽기 켜기") }
     }
 }

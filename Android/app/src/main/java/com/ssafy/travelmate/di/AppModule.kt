@@ -2,10 +2,14 @@ package com.ssafy.travelmate.di
 
 import com.ssafy.travelmate.base.MainApplication
 import android.content.Context
+import com.ssafy.travelmate.conversation.AndroidSpeechToText
+import com.ssafy.travelmate.conversation.AndroidTextToSpeechPlayer
 import com.ssafy.travelmate.conversation.ConversationRepository
 import com.ssafy.travelmate.conversation.CurrentPosition
 import com.ssafy.travelmate.conversation.LiLiCatalog
 import com.ssafy.travelmate.conversation.PositionSource
+import com.ssafy.travelmate.conversation.SpeechToText
+import com.ssafy.travelmate.conversation.TextToSpeechPlayer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.ssafy.travelmate.data.RetrofitUtil
 import com.ssafy.travelmate.util.managers.preferences.AuthPreferenceManager
@@ -37,6 +41,13 @@ object AppModule {
 
     @Provides
     fun providePositionSource(@ApplicationContext context: Context): PositionSource = CurrentPosition(context)
+
+    @Provides
+    fun provideSpeechToText(@ApplicationContext context: Context): SpeechToText = AndroidSpeechToText(context)
+
+    @Provides
+    fun provideTextToSpeechPlayer(@ApplicationContext context: Context): TextToSpeechPlayer =
+        AndroidTextToSpeechPlayer(context)
 
     @Provides
     @Singleton

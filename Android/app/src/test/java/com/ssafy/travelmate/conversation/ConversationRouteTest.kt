@@ -184,7 +184,7 @@ class ConversationRouteTest {
         viewModel = ConversationViewModel(repository, object : PositionSource {
             override fun hasPermission() = false
             override suspend fun locate(): Position? = error("현재 위치를 사용하면 안 됩니다.")
-        })
+        }, FakeSpeechToText(), FakeTextToSpeechPlayer())
         await { it.options != null }
         viewModel.movePin(origin)
     }

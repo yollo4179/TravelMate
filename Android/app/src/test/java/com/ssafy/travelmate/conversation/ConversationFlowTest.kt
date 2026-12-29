@@ -33,6 +33,8 @@ import java.util.concurrent.TimeUnit
 class ConversationFlowTest {
     private val server = MockWebServer()
     private val position = FakePosition()
+    private val recognizer = FakeSpeechToText()
+    private val player = FakeTextToSpeechPlayer()
     private val gson = GsonBuilder().serializeNulls().create()
     private lateinit var repository: ConversationRepository
     private lateinit var viewModel: ConversationViewModel
@@ -70,7 +72,7 @@ class ConversationFlowTest {
     @Test
     fun invalidOptionsDisableRangeAndShowWebError() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"intents":["AUTO"]}"""))
-        viewModel = ConversationViewModel(repository, position)
+        viewModel = ConversationViewModel(repository, position, recognizer, player)
         val state = await { it.optionsError.isNotEmpty() }
         assertEquals(OPTIONS_ERROR, state.optionsError)
         assertNull(state.options)
@@ -80,7 +82,7 @@ class ConversationFlowTest {
     @Test
     fun openingSettingsRetriesMissingOptionsOnlyOnceWhileLoading() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(503))
-        viewModel = ConversationViewModel(repository, position)
+        viewModel = ConversationViewModel(repository, position, recognizer, player)
         await { it.optionsError == OPTIONS_ERROR }
         nextRequest()
         viewModel.openSettings(true)
@@ -619,9 +621,129 @@ class ConversationFlowTest {
             "radiusMeters":{"min":800,"max":6500},"catalog":{"areas":[
             {"region":"서울","available":true,"cities":["종로","중"]},{"region":"부산","available":false,"cities":[]}]}}""")
 
+    @Test
+    fun recognitionAppendsOnlyFinalTextWithoutSendingAndRespectsDraftLimit() = runBlocking {
+        start()
+        viewModel.setDraft("서울에서  ")
+        assertTrue(viewModel.microphonePressed(granted = false))
+        viewModel.microphonePermissionResult(granted = true, canAskAgain = false)
+        recognizer.emit(RecognitionEvent.Partial("산책"))
+        assertEquals("산책", viewModel.voiceState.value.partial)
+        assertEquals("서울에서  ", viewModel.state.value.draft)
+        recognizer.emit(RecognitionEvent.Final("산책할 곳"))
+        assertEquals("서울에서 산책할 곳", viewModel.state.value.draft)
+        assertEquals(MicrophoneState.IDLE, viewModel.voiceState.value.microphone)
+        val prefix = "가".repeat(MAX_DRAFT_LENGTH - 3)
+        viewModel.setDraft(prefix)
+        viewModel.microphonePressed(granted = true)
+        recognizer.emit(RecognitionEvent.Final("공원 추천"))
+        assertEquals("$prefix 공원", viewModel.state.value.draft)
+        assertTrue(viewModel.state.value.messages.isEmpty())
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun onlyValidatedDialogueIsReadAndReturningDoesNotReplayIt() = runBlocking {
+        start()
+        server.enqueue(stream(answer("지난 대화")))
+        send("첫 질문")
+        viewModel.toggleReading()
+        player.emit(PlayerEvent.READY)
+        assertTrue(player.spoken.isEmpty())
+        val reply = answer("원문", ReplyType.PLACES).apply {
+            add("dialogue", JsonParser.parseString(
+                """[{"text":"찾았어!","emotion":"HAPPY"},{"text":"여기야.","emotion":"GUIDING"}]"""
+            ))
+            add("items", JsonParser.parseString("""[{"placeId":1,"name":"정원"}]"""))
+            add("placeNotes", JsonParser.parseString(
+                """[{"placeId":1,"lines":[{"kind":"REASON","text":"판단 근거","citations":[]}]}]"""
+            ))
+        }
+        val delta = frame("ANSWER_DELTA", gson.toJson("""{"message":"작성 중"}"""))
+        val partial = frame("STATUS", "\"SEARCHING\"") + delta
+        server.enqueue(
+            sse(partial + frame("COMPLETE", reply.toString()))
+                .throttleBody(partial.toByteArray().size.toLong(), 200, TimeUnit.MILLISECONDS)
+        )
+        viewModel.setDraft("다음 질문")
+        viewModel.send()
+        await { it.live == "작성 중" }
+        assertTrue(player.spoken.isEmpty())
+        await { !it.busy }
+        val expected = listOf("찾았어!", "여기야.")
+        assertEquals(expected, player.spoken)
+        viewModel.onVoiceScreenHidden()
+        viewModel.onVoiceScreenVisible()
+        player.emit(PlayerEvent.READY)
+        assertEquals(expected, player.spoken)
+        server.enqueue(sse(delta + frame("COMPLETE", answer().apply {
+            addProperty("emotion", "UNKNOWN")
+        }.toString())))
+        assertTrue(send("잘못된 응답").error.isNotEmpty())
+        assertEquals(expected, player.spoken)
+    }
+
+    @Test
+    fun sendingAnotherQuestionStopsPlaybackBeforeNewAnswer() = runBlocking {
+        start()
+        viewModel.toggleReading()
+        player.emit(PlayerEvent.READY)
+        server.enqueue(stream(answer("첫 답")))
+        send("첫 질문")
+        assertEquals(ReadingState.PLAYING, viewModel.voiceState.value.reading)
+        server.enqueue(stream(answer("다음 답")))
+        send("다음 질문")
+        assertEquals(1, player.stopCount)
+        assertEquals(listOf("첫 답", "다음 답"), player.spoken)
+    }
+
+    @Test
+    fun stoppingReadingLeavesJobRunningAndBusyBlocksMicrophone() = runBlocking {
+        start()
+        viewModel.toggleReading()
+        player.emit(PlayerEvent.READY)
+        server.enqueue(jobStream(UUID.randomUUID().toString()))
+        viewModel.setDraft("추천")
+        viewModel.send()
+        nextRequest()
+        nextRequest()
+        assertEquals(listOf("찾아볼게"), player.spoken)
+        assertFalse(viewModel.microphonePressed(granted = false))
+        assertFalse(viewModel.microphonePressed(granted = true))
+        assertTrue(recognizer.callbacks.isEmpty())
+        viewModel.toggleReading()
+        assertEquals(1, player.stopCount)
+        assertTrue(viewModel.state.value.busy)
+        server.enqueue(success(answer("완료")))
+        assertEquals("완료", await { !it.busy }.messages.last().text)
+        assertEquals(listOf("찾아볼게"), player.spoken)
+    }
+
+    @Test
+    fun completionReadsOnlyChangedLastLineAfterConfirmedAnswer() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Default)
+        start()
+        viewModel.toggleReading()
+        player.emit(PlayerEvent.READY)
+        val confirmed = answer("확인했어", ReplyType.PLACES)
+        confirmed.getAsJsonArray("items").add(json("""{"placeId":47,"name":"궁"}"""))
+        val expected = mutableListOf<String>()
+        for (lastLine in listOf("확인했어", "다른 곳도 있어.")) {
+            val completed = confirmed.deepCopy().apply { addProperty("message", lastLine) }
+            server.enqueue(jobStream(UUID.randomUUID().toString()))
+            server.enqueue(MockResponse().setBody("""{"status":"RUNNING","preview":{"answer":$confirmed}}"""))
+            server.enqueue(success(completed))
+            assertEquals(lastLine, send("추천해 줘").messages.last().text)
+            expected.addAll(listOf("찾아볼게", "확인했어"))
+            if (lastLine != "확인했어") expected.add(lastLine)
+            assertEquals(expected, player.spoken)
+        }
+    }
+
     private suspend fun start() {
         server.enqueue(optionsResponse())
-        viewModel = ConversationViewModel(repository, position)
+        viewModel = ConversationViewModel(repository, position, recognizer, player)
+        viewModel.onVoiceScreenVisible()
         await { it.options != null }
         assertEquals("/api/v1/conversation/options", nextRequest().path)
     }
